@@ -1,0 +1,165 @@
+import Foundation
+import Network
+
+/// 프레임을 주고받는 연결. session 은 이것만 안다.
+public protocol FrameConnection: Sendable {
+    func send(_ body: Data) async throws
+    /// 다음 프레임 본문. 받는 쪽은 한 번에 하나만 기다린다.
+    /// 기다리다 취소되면 CancellationError 를 던지고, 그 뒤에 온 프레임은 다음 호출이 받는다.
+    func receive() async throws -> Data
+    func close()
+}
+
+/// NWConnection 위의 프레임 연결. 받은 프레임은 꺼내 갈 때까지 쌓아 둔다.
+public final class DeckConnection: FrameConnection, @unchecked Sendable {
+    private let connection: NWConnection
+    // 아래 상태는 모두 queue 에서만 만진다
+    private let queue = DispatchQueue(label: "dev.tfdeck.transport.connection")
+    private var reader = FrameReader()
+    private var frames: [Data] = []
+    private var failure: Error?
+    private var opening: CheckedContinuation<Void, Error>?
+    private var waiter: (id: UUID, continuation: CheckedContinuation<Data, Error>)?
+    private var cancelled: Set<UUID> = []
+
+    public init(_ connection: NWConnection) {
+        self.connection = connection
+    }
+
+    public convenience init(endpoint: NWEndpoint) {
+        self.init(NWConnection(to: endpoint, using: .tcp))
+    }
+
+    public convenience init(host: String, port: UInt16) {
+        self.init(endpoint: .hostPort(host: NWEndpoint.Host(host), port: NWEndpoint.Port(rawValue: port)!))
+    }
+
+    /// 연결될 때까지 기다린다. 상대가 없으면 다시 시도하지 않고 바로 실패한다.
+    public func open(timeout: Duration = .seconds(5)) async throws {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            queue.async { [self] in
+                opening = continuation
+                connection.stateUpdateHandler = { [weak self] state in self?.changed(state) }
+                connection.start(queue: queue)
+                queue.asyncAfter(deadline: .now() + timeout.seconds) { [weak self] in
+                    guard let self, opening != nil else { return }
+                    finishOpening(.failure(TransportError.timeout))
+                    connection.cancel()
+                }
+            }
+        }
+    }
+
+    public func send(_ body: Data) async throws {
+        let frame = try Frame.encode(body)
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            connection.send(content: frame, completion: .contentProcessed { error in
+                if let error { continuation.resume(throwing: TransportError.failed("\(error)")) } else { continuation.resume() }
+            })
+        }
+    }
+
+    public func receive() async throws -> Data {
+        let id = UUID()
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Data, Error>) in
+                queue.async { [self] in
+                    if cancelled.remove(id) != nil {
+                        continuation.resume(throwing: CancellationError())
+                    } else if !frames.isEmpty {
+                        continuation.resume(returning: frames.removeFirst())
+                    } else if let failure {
+                        continuation.resume(throwing: failure)
+                    } else {
+                        waiter = (id, continuation)
+                    }
+                }
+            }
+        } onCancel: {
+            queue.async { [self] in
+                if let waiting = waiter, waiting.id == id {
+                    waiter = nil
+                    waiting.continuation.resume(throwing: CancellationError())
+                } else {
+                    // 아직 기다리기 전이다. 기다리려 할 때 바로 끝낸다.
+                    cancelled.insert(id)
+                }
+            }
+        }
+    }
+
+    public func close() {
+        connection.cancel()
+    }
+
+    // MARK: queue 에서만 부른다
+
+    private func changed(_ state: NWConnection.State) {
+        switch state {
+        case .ready:
+            finishOpening(.success(()))
+            readMore()
+        case .waiting(let error):
+            // 상대가 없거나 막혔다. 기다리며 다시 시도하는 대신 실패로 본다.
+            finishOpening(.failure(TransportError.failed("\(error)")))
+            connection.cancel()
+        case .failed(let error):
+            finishOpening(.failure(TransportError.failed("\(error)")))
+            fail(TransportError.failed("\(error)"))
+        case .cancelled:
+            finishOpening(.failure(TransportError.closed))
+            fail(TransportError.closed)
+        default:
+            break
+        }
+    }
+
+    private func finishOpening(_ result: Result<Void, Error>) {
+        guard let continuation = opening else { return }
+        opening = nil
+        continuation.resume(with: result)
+    }
+
+    private func readMore() {
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 64 * 1024) { [weak self] data, _, isComplete, error in
+            guard let self else { return }
+            if let data, !data.isEmpty {
+                do {
+                    frames += try reader.push(data)
+                } catch {
+                    fail(error)
+                    connection.cancel()
+                    return
+                }
+                deliver()
+            }
+            if let error {
+                fail(TransportError.failed("\(error)"))
+            } else if isComplete {
+                fail(TransportError.closed)
+            } else {
+                readMore()
+            }
+        }
+    }
+
+    private func deliver() {
+        guard let waiting = waiter, !frames.isEmpty else { return }
+        waiter = nil
+        waiting.continuation.resume(returning: frames.removeFirst())
+    }
+
+    private func fail(_ error: Error) {
+        if failure == nil { failure = error }
+        guard let waiting = waiter else { return }
+        waiter = nil
+        waiting.continuation.resume(throwing: failure!)
+    }
+}
+
+extension Duration {
+    var seconds: Double {
+        let (s, attoseconds) = components
+        return Double(s) + Double(attoseconds) / 1e18
+    }
+}

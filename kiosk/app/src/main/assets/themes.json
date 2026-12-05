@@ -1,0 +1,522 @@
+{
+  "unit": "dp",
+  "themes": [
+    {
+      "id": "vfd",
+      "name": "형광 표시창",
+      "colors": {
+        "plate": "#040706",
+        "legend": "#2E8F7F",
+        "key": "#08100E",
+        "edge": "#17403A",
+        "ink": "#6FFFE0",
+        "well": "#070D0C",
+        "lit": "#6FFFE0",
+        "litInk": "#03110E",
+        "levelFill": "#6FFFE0",
+        "track": "#11302A",
+        "peak": "#FF6A3D",
+        "glass": "#020403",
+        "glassInk": "#6FFFE0",
+        "glassInk2": "#2E8F7F",
+        "progress": "#6FFFE0",
+        "glow": "rgba(111,255,224,.55)"
+      },
+      "shape": {
+        "keyRadius": 6,
+        "windowRadius": 6,
+        "border": 1
+      },
+      "style": {
+        "depth": "flat",
+        "lit": "fill",
+        "level": "segments",
+        "glow": "all",
+        "glowRadius": 7,
+        "texture": "mesh",
+        "ghostDigits": true,
+        "dither": false,
+        "pixelFont": false
+      },
+      "icons": {
+        "mode": "ramp",
+        "dark": "#08100E",
+        "light": "#6FFFE0",
+        "gamma": 1.3
+      },
+      "fonts": {
+        "label": {
+          "families": [
+            "Orbit"
+          ],
+          "weight": 400,
+          "size": 13,
+          "tracking": 0.01
+        },
+        "number": {
+          "families": [
+            "DSEG7-Classic"
+          ],
+          "weight": 700,
+          "size": 34,
+          "sizeCompact": 26,
+          "unitSize": 13
+        },
+        "title": {
+          "families": [
+            "Orbit"
+          ],
+          "weight": 400,
+          "size": 15
+        },
+        "small": {
+          "families": [
+            "Orbit"
+          ],
+          "size": 12
+        }
+      }
+    },
+    {
+      "id": "cockpit",
+      "name": "조종석",
+      "colors": {
+        "plate": "#56646F",
+        "legend": "#E9EDF0",
+        "key": "#0A0C0E",
+        "edge": "#98A4AE",
+        "ink": "#E9EDF0",
+        "well": "#4D5A64",
+        "lit": "#57F287",
+        "litInk": "#57F287",
+        "levelFill": "#37D5FF",
+        "track": "#1D242A",
+        "glass": "#05070A",
+        "glassInk": "#E9EDF0",
+        "glassInk2": "#57F287",
+        "progress": "#37D5FF",
+        "glow": "rgba(87,242,135,.6)"
+      },
+      "shape": {
+        "keyRadius": 4,
+        "windowRadius": 4,
+        "border": 1.5
+      },
+      "style": {
+        "depth": "flat",
+        "lit": "caption",
+        "level": "segments",
+        "glow": "lit",
+        "glowRadius": 6,
+        "texture": "none",
+        "ghostDigits": false,
+        "dither": false,
+        "pixelFont": false
+      },
+      "icons": {
+        "mode": "ramp",
+        "dark": "#0A0C0E",
+        "light": "#E9EDF0",
+        "gamma": 1.2
+      },
+      "fonts": {
+        "label": {
+          "families": [
+            "B612",
+            "Gothic A1"
+          ],
+          "weight": 700,
+          "size": 12.5,
+          "tracking": 0.02
+        },
+        "number": {
+          "families": [
+            "B612 Mono"
+          ],
+          "weight": 700,
+          "size": 36,
+          "sizeCompact": 27,
+          "unitScale": 0.45
+        },
+        "title": {
+          "families": [
+            "B612",
+            "Gothic A1"
+          ],
+          "weight": 700,
+          "size": 15
+        },
+        "small": {
+          "families": [
+            "B612",
+            "Gothic A1"
+          ],
+          "size": 12
+        }
+      }
+    },
+    {
+      "id": "paper",
+      "name": "전자잉크",
+      "colors": {
+        "plate": "#E8E6DE",
+        "legend": "#111111",
+        "key": "#E8E6DE",
+        "edge": "#111111",
+        "ink": "#111111",
+        "well": "transparent",
+        "lit": "#111111",
+        "litInk": "#E8E6DE",
+        "levelFill": "#111111",
+        "track": "transparent",
+        "glass": "#111111",
+        "glassInk": "#E8E6DE",
+        "glassInk2": "#BDBAB0",
+        "progress": "#E8E6DE"
+      },
+      "shape": {
+        "keyRadius": 5,
+        "windowRadius": 5,
+        "border": 2
+      },
+      "style": {
+        "depth": "flat",
+        "lit": "fill",
+        "level": "bar",
+        "glow": "none",
+        "texture": "none",
+        "ghostDigits": false,
+        "dither": true,
+        "pixelFont": false
+      },
+      "icons": {
+        "mode": "threshold",
+        "dark": "#111111",
+        "light": "#E8E6DE",
+        "threshold": 0.6
+      },
+      "fonts": {
+        "label": {
+          "families": [
+            "Gowun Batang"
+          ],
+          "weight": 700,
+          "size": 13.5
+        },
+        "number": {
+          "families": [
+            "Gowun Batang"
+          ],
+          "weight": 700,
+          "size": 42,
+          "sizeCompact": 31,
+          "unitScale": 0.42
+        },
+        "title": {
+          "families": [
+            "Gowun Batang"
+          ],
+          "weight": 700,
+          "size": 16
+        },
+        "small": {
+          "families": [
+            "Gowun Batang"
+          ],
+          "size": 12
+        }
+      }
+    },
+    {
+      "id": "pop",
+      "name": "팝",
+      "colors": {
+        "plate": "#FFFBF0",
+        "legend": "#000000",
+        "key": "#FFFFFF",
+        "keyPalette": [
+          "#FF90E8",
+          "#FFC900",
+          "#8CF0C4",
+          "#90A8ED",
+          "#FF8A65"
+        ],
+        "edge": "#000000",
+        "ink": "#000000",
+        "well": "transparent",
+        "lit": "#000000",
+        "litInk": "#FFFBF0",
+        "levelFill": "#000000",
+        "track": "#FFFFFF",
+        "glass": "#FFFFFF",
+        "glassInk": "#000000",
+        "glassInk2": "#000000",
+        "progress": "#FF90E8"
+      },
+      "shape": {
+        "keyRadius": 10,
+        "windowRadius": 10,
+        "border": 3
+      },
+      "style": {
+        "depth": "offset",
+        "lit": "fill",
+        "level": "bar",
+        "glow": "none",
+        "texture": "none",
+        "ghostDigits": false,
+        "dither": false,
+        "pixelFont": false
+      },
+      "icons": {
+        "mode": "original"
+      },
+      "fonts": {
+        "label": {
+          "families": [
+            "Gothic A1"
+          ],
+          "weight": 800,
+          "size": 13
+        },
+        "number": {
+          "families": [
+            "Archivo Black"
+          ],
+          "weight": 400,
+          "size": 36,
+          "sizeCompact": 27,
+          "unitScale": 0.45
+        },
+        "title": {
+          "families": [
+            "Gothic A1"
+          ],
+          "weight": 800,
+          "size": 15.5
+        },
+        "small": {
+          "families": [
+            "Gothic A1"
+          ],
+          "size": 12
+        }
+      }
+    },
+    {
+      "id": "retro",
+      "name": "레트로 PC",
+      "colors": {
+        "plate": "#008080",
+        "legend": "#FFFFFF",
+        "key": "#C0C0C0",
+        "edge": "#808080",
+        "ink": "#000000",
+        "well": "#007373",
+        "lit": "#E4E4E4",
+        "litInk": "#000000",
+        "levelFill": "#000080",
+        "track": "#FFFFFF",
+        "glass": "#000080",
+        "glassInk": "#FFFFFF",
+        "glassInk2": "#C9CDEA",
+        "progress": "#FFFFFF"
+      },
+      "shape": {
+        "keyRadius": 0,
+        "windowRadius": 0,
+        "border": 0
+      },
+      "style": {
+        "depth": "bevel",
+        "lit": "fill",
+        "level": "segments",
+        "glow": "none",
+        "texture": "none",
+        "ghostDigits": false,
+        "dither": false,
+        "pixelFont": true
+      },
+      "icons": {
+        "mode": "original"
+      },
+      "fonts": {
+        "label": {
+          "families": [
+            "Galmuri14"
+          ],
+          "weight": 400,
+          "size": 15
+        },
+        "number": {
+          "families": [
+            "Galmuri11"
+          ],
+          "weight": 700,
+          "size": 36,
+          "sizeCompact": 24,
+          "unitSize": 12
+        },
+        "title": {
+          "families": [
+            "Galmuri14"
+          ],
+          "weight": 400,
+          "size": 15
+        },
+        "small": {
+          "families": [
+            "Galmuri11"
+          ],
+          "size": 12
+        }
+      }
+    },
+    {
+      "id": "lcd",
+      "name": "도트 LCD",
+      "colors": {
+        "plate": "#9BBC0F",
+        "legend": "#0F380F",
+        "key": "#8BAC0F",
+        "edge": "#306230",
+        "ink": "#0F380F",
+        "well": "transparent",
+        "lit": "#0F380F",
+        "litInk": "#9BBC0F",
+        "levelFill": "#0F380F",
+        "track": "#9BBC0F",
+        "glass": "#0F380F",
+        "glassInk": "#9BBC0F",
+        "glassInk2": "#8BAC0F",
+        "progress": "#9BBC0F"
+      },
+      "shape": {
+        "keyRadius": 0,
+        "windowRadius": 0,
+        "border": 2
+      },
+      "style": {
+        "depth": "flat",
+        "lit": "fill",
+        "level": "segments",
+        "glow": "none",
+        "texture": "pixels",
+        "ghostDigits": false,
+        "dither": false,
+        "pixelFont": true
+      },
+      "icons": {
+        "mode": "steps",
+        "colors": [
+          "#0F380F",
+          "#306230",
+          "#8BAC0F",
+          "#9BBC0F"
+        ],
+        "gamma": 1.7
+      },
+      "fonts": {
+        "label": {
+          "families": [
+            "Galmuri14"
+          ],
+          "weight": 400,
+          "size": 15
+        },
+        "number": {
+          "families": [
+            "Galmuri11"
+          ],
+          "weight": 700,
+          "size": 36,
+          "sizeCompact": 24,
+          "unitSize": 12
+        },
+        "title": {
+          "families": [
+            "Galmuri14"
+          ],
+          "weight": 400,
+          "size": 15
+        },
+        "small": {
+          "families": [
+            "Galmuri11"
+          ],
+          "size": 12
+        }
+      }
+    },
+    {
+      "id": "keypad",
+      "name": "키패드",
+      "colors": {
+        "plate": "#CDD2D6",
+        "legend": "#48515A",
+        "key": "#F5F5F2",
+        "edge": "#A9B0B6",
+        "ink": "#1D2125",
+        "well": "#BEC4C9",
+        "lit": "#FFC629",
+        "litInk": "#1D2125",
+        "litEdge": "#C99700",
+        "levelFill": "#1D2125",
+        "track": "rgba(29,33,37,.13)",
+        "glass": "#20262B",
+        "glassInk": "#EEF1F2",
+        "glassInk2": "#98A3AB",
+        "progress": "#FFC629"
+      },
+      "shape": {
+        "keyRadius": 14,
+        "windowRadius": 12,
+        "border": 0
+      },
+      "style": {
+        "depth": "raised",
+        "lit": "fill",
+        "level": "bar",
+        "glow": "none",
+        "texture": "none",
+        "ghostDigits": false,
+        "dither": false,
+        "pixelFont": false
+      },
+      "icons": {
+        "mode": "original"
+      },
+      "fonts": {
+        "label": {
+          "families": [
+            "IBM Plex Sans KR"
+          ],
+          "weight": 500,
+          "size": 13
+        },
+        "number": {
+          "families": [
+            "IBM Plex Sans Condensed"
+          ],
+          "weight": 600,
+          "size": 40,
+          "sizeCompact": 30,
+          "unitScale": 0.45
+        },
+        "title": {
+          "families": [
+            "IBM Plex Sans KR"
+          ],
+          "weight": 600,
+          "size": 15
+        },
+        "small": {
+          "families": [
+            "IBM Plex Sans KR"
+          ],
+          "size": 12
+        }
+      }
+    }
+  ]
+}

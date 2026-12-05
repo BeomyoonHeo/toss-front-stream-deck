@@ -1,0 +1,156 @@
+import CryptoKit
+import Deck
+import Foundation
+
+/// 규격의 JSON 과 메시지 사이를 바꾼다. 필드 이름은 snake_case 다.
+enum Codec {
+    static func encode(_ message: Outgoing) -> Data {
+        // 객체 하나를 만들고 끝나는 짧은 일이라 [String: Any] 로 충분하다
+        let object: [String: Any] = switch message {
+        case .hello(let hostId, let hostName, let nonce):
+            ["type": "hello", "protocol": protocolVersion, "host_id": hostId, "host_name": hostName, "nonce": nonce.base64EncodedString()]
+        case .auth(let mac):
+            ["type": "auth", "mac": mac.base64EncodedString()]
+        case .pairBegin(let commitment):
+            ["type": "pair_begin", "commitment": commitment.base64EncodedString()]
+        case .pairReveal(let publicKey, let nonce):
+            ["type": "pair_reveal", "public_key": publicKey.base64EncodedString(), "nonce": nonce.base64EncodedString()]
+        case .pairConfirm:
+            ["type": "pair_confirm"]
+        case .layout(let layout, let hash):
+            layoutObject(layout).merging(["type": "layout", "hash": hash]) { $1 }
+        case .asset(let hash, let data):
+            ["type": "asset", "hash": hash, "data": data.base64EncodedString()]
+        case .update(let update):
+            fields(update.set)
+                .merging(Dictionary(uniqueKeysWithValues: update.reset.map { ($0.rawValue, NSNull()) })) { $1 }
+                .merging(["type": "update", "id": update.id]) { $1 }
+        case .media(let info):
+            ["type": "media", "session": info.map(mediaObject) ?? NSNull()]
+        case .ping:
+            ["type": "ping"]
+        case .error(let code, let message):
+            ["type": "error", "code": code, "message": message]
+        }
+        // 같은 내용이면 같은 바이트가 나오게 한다. layout 해시가 이것에 기댄다.
+        return try! JSONSerialization.data(withJSONObject: object, options: [.sortedKeys, .withoutEscapingSlashes])
+    }
+
+    /// 덱의 메시지를 읽는다. 모르는 type 이면 nil 이다.
+    static func decode(_ data: Data) throws -> Incoming? {
+        guard let o = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+            throw SessionError.badMessage("JSON 객체가 아니다")
+        }
+        switch try o.string("type") {
+        case "hello":
+            let screen = try o.object("screen")
+            let themes = try o.array("themes").map { t in
+                guard let t = t as? [String: Any] else { throw SessionError.badMessage("themes 의 항목이 객체가 아니다") }
+                return Theme(id: try t.string("id"), name: try t.string("name"))
+            }
+            return .hello(DeviceHello(
+                protocolVersion: try o.int("protocol"),
+                deviceId: try o.string("device_id"),
+                nonce: try o.bytes("nonce"),
+                screen: Screen(widthPx: try screen.int("width_px"), heightPx: try screen.int("height_px"), density: try screen.double("density")),
+                themes: themes,
+                pairedHostId: o["paired_host_id"] as? String,
+                layoutHash: o["layout_hash"] as? String
+            ))
+        case "auth":
+            return .auth(mac: try o.bytes("mac"))
+        case "pair_public":
+            return .pairPublic(publicKey: try o.bytes("public_key"))
+        case "pair_result":
+            return .pairResult(accepted: try o.bool("accepted"))
+        case "need_assets":
+            let hashes = try o.array("hashes")
+            guard let strings = hashes as? [String] else { throw SessionError.badMessage("hashes 는 문자열 목록이다") }
+            return .needAssets(strings)
+        case "press":
+            return .press(id: try o.string("id"))
+        case "pong":
+            return .pong
+        case "error":
+            return .error(code: try o.string("code"), message: o["message"] as? String ?? "")
+        default:
+            return nil
+        }
+    }
+
+    /// layout 의 해시. 같은 layout 이면 같은 값이라 덱이 이미 가진 layout 을 다시 보내지 않는다.
+    static func hash(_ layout: Layout) -> String {
+        let body = encode(.layout(layout, hash: ""))
+        return SHA256.hash(data: body).prefix(8).map { String(format: "%02x", $0) }.joined()
+    }
+
+    private static func layoutObject(_ layout: Layout) -> [String: Any] {
+        var o: [String: Any] = [
+            "rotation": layout.rotation,
+            "columns": layout.columns,
+            "rows": layout.rows,
+            "pages": layout.pages.map { keys in
+                ["keys": keys.map { key -> Any in
+                    guard let key else { return NSNull() }
+                    return fields(key.appearance).merging(["id": key.id]) { $1 }
+                }]
+            },
+        ]
+        if let theme = layout.theme { o["theme"] = theme }
+        return o
+    }
+
+    /// 들어 있는 모양 값만
+    private static func fields(_ a: Appearance) -> [String: Any] {
+        var o: [String: Any] = [:]
+        if let v = a.icon { o["icon"] = v }
+        if let v = a.tint { o["tint"] = v }
+        if let v = a.label { o["label"] = v }
+        if let v = a.value { o["value"] = v }
+        if let v = a.on { o["on"] = v }
+        if let v = a.level { o["level"] = v }
+        return o
+    }
+
+    private static func mediaObject(_ m: MediaInfo) -> [String: Any] {
+        var o: [String: Any] = ["playing": m.playing]
+        if let v = m.app { o["app"] = v }
+        if let v = m.title { o["title"] = v }
+        if let v = m.artist { o["artist"] = v }
+        if let v = m.art { o["art"] = v }
+        if let v = m.positionMs { o["position_ms"] = v }
+        if let v = m.durationMs { o["duration_ms"] = v }
+        return o
+    }
+}
+
+private extension Dictionary where Key == String, Value == Any {
+    func need<T>(_ name: String, as type: T.Type) throws -> T {
+        guard let v = self[name] as? T else { throw SessionError.badMessage("\(name) 가 없거나 형식이 다르다") }
+        return v
+    }
+
+    func string(_ name: String) throws -> String { try need(name, as: String.self) }
+    func object(_ name: String) throws -> [String: Any] { try need(name, as: [String: Any].self) }
+    func array(_ name: String) throws -> [Any] { try need(name, as: [Any].self) }
+    func double(_ name: String) throws -> Double { try need(name, as: NSNumber.self).doubleValue }
+
+    func int(_ name: String) throws -> Int {
+        let n = try need(name, as: NSNumber.self)
+        guard CFGetTypeID(n) != CFBooleanGetTypeID(), n.doubleValue == n.doubleValue.rounded() else {
+            throw SessionError.badMessage("\(name) 는 정수다")
+        }
+        return n.intValue
+    }
+
+    func bool(_ name: String) throws -> Bool {
+        let n = try need(name, as: NSNumber.self)
+        guard CFGetTypeID(n) == CFBooleanGetTypeID() else { throw SessionError.badMessage("\(name) 는 참거짓이다") }
+        return n.boolValue
+    }
+
+    func bytes(_ name: String) throws -> Data {
+        guard let d = Data(base64Encoded: try string(name)) else { throw SessionError.badMessage("\(name) 가 base64 가 아니다") }
+        return d
+    }
+}

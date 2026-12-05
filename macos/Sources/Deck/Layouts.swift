@@ -1,0 +1,146 @@
+import Foundation
+
+extension Action {
+    /// 키 이름을 따로 정하지 않았을 때 쓰는 이름
+    public var defaultLabel: String {
+        switch self {
+        case .app(let path): URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent
+        case .volume: "볼륨"
+        case .volumeUp: "볼륨 크게"
+        case .volumeDown: "볼륨 작게"
+        case .mic: "마이크"
+        case .cpu: "CPU"
+        case .memory: "메모리"
+        }
+    }
+
+    public var icon: IconSource {
+        switch self {
+        case .app(let path): .app(path: path)
+        case .volume: .symbol("speaker.wave.2.fill")
+        case .volumeUp: .symbol("speaker.plus.fill")
+        case .volumeDown: .symbol("speaker.minus.fill")
+        case .mic: .symbol("mic.fill")
+        case .cpu: .symbol("cpu")
+        case .memory: .symbol("memorychip")
+        }
+    }
+
+    /// 상태를 보여 주는 키인지. 이런 키만 update 를 받는다.
+    var hasStatus: Bool {
+        switch self {
+        case .volume, .mic, .cpu, .memory: true
+        case .app, .volumeUp, .volumeDown: false
+        }
+    }
+
+    /// layout 에 넣는 기본 모양. 연결 직후와 끊긴 동안 이 모양으로 보인다.
+    func base(label: String?, icon hash: String?) -> Appearance {
+        var look = Appearance(icon: hash, label: label ?? defaultLabel)
+        // 앱 아이콘만 원래 색으로 그린다. 기호 아이콘은 테마 글자색으로 칠한다.
+        if case .app = self {} else { look.tint = true }
+        switch self {
+        case .volume:
+            look.value = "--"
+            look.level = 0
+            look.on = false
+        case .mic:
+            look.on = false
+        case .cpu, .memory:
+            look.value = "--"
+            look.level = 0
+        case .app, .volumeUp, .volumeDown:
+            break
+        }
+        return look
+    }
+
+    /// 지금 값으로 바뀌는 부분. nil 인 필드는 기본 모양을 쓴다.
+    func status(_ r: Readings) -> Appearance {
+        switch self {
+        case .volume:
+            Appearance(value: r.volume.map(percent), on: r.muted, level: r.volume)
+        case .mic:
+            Appearance(on: r.micOn ?? false)
+        case .cpu:
+            Appearance(value: r.cpu.map(percent), level: r.cpu)
+        case .memory:
+            Appearance(value: r.memory.map(percent), level: r.memory)
+        case .app, .volumeUp, .volumeDown:
+            Appearance()
+        }
+    }
+}
+
+private func percent(_ fraction: Double) -> String {
+    "\(Int((fraction * 100).rounded()))%"
+}
+
+extension Profile {
+    public var keys: [Key] { pages.flatMap { $0.keys.compactMap { $0 } } }
+
+    /// 아이콘으로 그려야 하는 것 전부
+    public var iconSources: Set<IconSource> { Set(keys.map(\.action.icon)) }
+
+    /// 덱에 보낼 layout. [iconHash] 는 아이콘 이미지의 해시를 돌려주고, 아직 없으면 nil 이다.
+    public func layout(iconHash: (IconSource) -> String?) -> Layout {
+        Layout(
+            rotation: rotation,
+            columns: columns,
+            rows: rows,
+            theme: theme,
+            pages: pages.map { page in
+                page.keys.map { key in
+                    key.map { LayoutKey(id: $0.id, appearance: $0.action.base(label: $0.label, icon: iconHash($0.action.icon))) }
+                }
+            }
+        )
+    }
+
+    /// 덱에서 누른 id 가 뜻하는 것. 모르는 id 면 nil 이다.
+    public func command(for id: String) -> Command? {
+        if let media = MediaCommand(rawValue: id) { return .media(media) }
+        return keys.first { $0.id == id }.map { .action($0.action) }
+    }
+}
+
+/// 덱에 보낸 상태를 기억했다가 바뀐 것만 update 로 만든다.
+public struct StatusBoard: Sendable {
+    private var sent: [String: Appearance] = [:]
+
+    public init() {}
+
+    /// 새 연결이나 새 layout 뒤에 부른다. 덱은 그때 상태를 모두 버린다.
+    public mutating func reset() {
+        sent = [:]
+    }
+
+    public mutating func updates(for profile: Profile, readings: Readings) -> [Update] {
+        profile.keys.filter(\.action.hasStatus).compactMap { key in
+            let now = key.action.status(readings)
+            let before = sent[key.id] ?? Appearance()
+            guard now != before else { return nil }
+            sent[key.id] = now
+            return Update(id: key.id, changing: before, to: now)
+        }
+    }
+}
+
+extension Update {
+    /// [before] 에서 [after] 로 바꾸는 update. nil 이 된 필드는 기본 모양으로 되돌린다.
+    init(id: String, changing before: Appearance, to after: Appearance) {
+        var set = Appearance()
+        var reset = Set<Field>()
+        func diff<T: Equatable>(_ field: Field, _ path: WritableKeyPath<Appearance, T?>) {
+            guard after[keyPath: path] != before[keyPath: path] else { return }
+            if after[keyPath: path] == nil { reset.insert(field) } else { set[keyPath: path] = after[keyPath: path] }
+        }
+        diff(.icon, \.icon)
+        diff(.tint, \.tint)
+        diff(.label, \.label)
+        diff(.value, \.value)
+        diff(.on, \.on)
+        diff(.level, \.level)
+        self.init(id: id, set: set, reset: reset)
+    }
+}

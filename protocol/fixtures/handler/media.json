@@ -1,0 +1,12 @@
+{
+  "type": "media",
+  "session": {
+    "app": "Spotify",
+    "title": "곡 제목",
+    "artist": "아티스트",
+    "art": "2a18081685a1f3f51e4f75d890cc508e6e4f446945d472f2ad70ec19ac596003",
+    "playing": true,
+    "position_ms": 63000,
+    "duration_ms": 215000
+  }
+}

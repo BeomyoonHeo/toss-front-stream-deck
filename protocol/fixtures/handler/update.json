@@ -1,0 +1,7 @@
+{
+  "type": "update",
+  "id": "volume",
+  "value": "45%",
+  "level": 0.45,
+  "on": false
+}

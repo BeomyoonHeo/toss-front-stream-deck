@@ -1,0 +1,4 @@
+# Windows 에서 받아도 줄바꿈을 바꾸지 않는다. 기기 이미지에 그대로 들어가는 파일이 있다.
+* text=auto eol=lf
+*.bat -text
+builder/patches/** -text

@@ -1,0 +1,100 @@
+import CryptoKit
+import Deck
+import Foundation
+@testable import Session
+import Testing
+
+@Test("handler 가 보내는 메시지는 예제와 같다")
+func encodeMatchesFixtures() {
+    func same(_ message: Outgoing, _ fixture: String, sourceLocation: SourceLocation = #_sourceLocation) {
+        #expect(parse(Codec.encode(message)) == Fixture.object(fixture), sourceLocation: sourceLocation)
+    }
+    let hello = Fixture.object("handler/hello.json")
+    same(.hello(hostId: hello["host_id"] as! String, hostName: hello["host_name"] as! String, nonce: Fixture.bytes("handler/hello.json", "nonce")), "handler/hello.json")
+    same(.auth(mac: Fixture.bytes("handler/auth.json", "mac")), "handler/auth.json")
+    same(.pairBegin(commitment: Fixture.bytes("handler/pair_begin.json", "commitment")), "handler/pair_begin.json")
+    same(.pairReveal(publicKey: Fixture.bytes("handler/pair_reveal.json", "public_key"), nonce: Fixture.bytes("handler/pair_reveal.json", "nonce")), "handler/pair_reveal.json")
+    same(.pairConfirm, "handler/pair_confirm.json")
+    same(.layout(exampleLayout, hash: "b7e2"), "handler/layout.json")
+    same(.asset(hash: Fixture.string("handler/asset.json", "hash"), data: Fixture.bytes("handler/asset.json", "data")), "handler/asset.json")
+    same(.update(exampleUpdate), "handler/update.json")
+    same(.update(Update(id: "volume", set: Appearance(), reset: [.value])), "handler/update_reset.json")
+    same(.media(exampleMedia), "handler/media.json")
+    same(.media(nil), "handler/media_none.json")
+    same(.ping, "handler/ping.json")
+    same(.error(code: "auth_failed", message: "페어링된 컴퓨터가 아니다"), "error.json")
+}
+
+@Test("덱이 보내는 메시지를 읽는다")
+func decodeFixtures() throws {
+    func read(_ fixture: String) throws -> Incoming? { try Codec.decode(Fixture.data(fixture)) }
+
+    #expect(try read("app/hello.json") == .hello(DeviceHello(
+        protocolVersion: 1,
+        deviceId: "3a90c5e2-6f0b-4d7e-9a41-2b8c1d5e7f30",
+        nonce: Fixture.bytes("app/hello.json", "nonce"),
+        screen: Screen(widthPx: 800, heightPx: 1280, density: 1.75),
+        themes: [Theme(id: "vfd", name: "형광 표시창"), Theme(id: "cockpit", name: "조종석")],
+        pairedHostId: "8f1c2d3e-4a5b-4c6d-8e7f-90a1b2c3d4e5",
+        layoutHash: "b7e2"
+    )))
+    #expect(try read("app/auth.json") == .auth(mac: Fixture.bytes("app/auth.json", "mac")))
+    #expect(try read("app/pair_public.json") == .pairPublic(publicKey: Fixture.bytes("app/pair_public.json", "public_key")))
+    #expect(try read("app/pair_result.json") == .pairResult(accepted: true))
+    #expect(try read("app/need_assets.json") == .needAssets(Fixture.object("app/need_assets.json")["hashes"] as! [String]))
+    #expect(try read("app/press.json") == .press(id: "browser"))
+    #expect(try read("app/pong.json") == .pong)
+    #expect(try read("error.json") == .error(code: "auth_failed", message: "페어링된 컴퓨터가 아니다"))
+}
+
+@Test("페어링 전의 hello 는 빈 값이 null 이다")
+func helloBeforePairing() throws {
+    let hello = Fixture.object("app/hello.json").mutableCopy() as! NSMutableDictionary
+    hello["paired_host_id"] = NSNull()
+    hello["layout_hash"] = NSNull()
+    guard case .hello(let device) = try Codec.decode(JSONSerialization.data(withJSONObject: hello)) else {
+        Issue.record("hello 가 아니다")
+        return
+    }
+    #expect(device.pairedHostId == nil && device.layoutHash == nil)
+}
+
+@Test("모르는 type 은 무시하고, 해석할 수 없으면 badMessage 다")
+func unknownAndBroken() throws {
+    #expect(try Codec.decode(Data(#"{"type":"from_the_future","x":1}"#.utf8)) == nil)
+    #expect(throws: SessionError.self) { try Codec.decode(Data("not json".utf8)) }
+    #expect(throws: SessionError.self) { try Codec.decode(Data(#"{"type":"press"}"#.utf8)) }
+    #expect(throws: SessionError.self) { try Codec.decode(Data(#"{"type":"pair_result","accepted":1}"#.utf8)) }
+}
+
+@Test("layout 해시는 내용이 같으면 같고 다르면 다르다")
+func layoutHash() {
+    var other = exampleLayout
+    other.rotation = 90
+    #expect(Codec.hash(exampleLayout) == Codec.hash(exampleLayout))
+    #expect(Codec.hash(exampleLayout) != Codec.hash(other))
+    #expect(Codec.hash(exampleLayout).count == 16)
+}
+
+@Test("코드 페어링 값이 예제와 같다")
+func pairingMatchesFixture() throws {
+    let mine = try P256.KeyAgreement.PrivateKey(rawRepresentation: Fixture.bytes("pairing.json", "handler_private_key"))
+    let myPublic = mine.publicKey.x963Representation
+    let nonce = Fixture.bytes("handler/pair_reveal.json", "nonce")
+    let theirPublic = Fixture.bytes("app/pair_public.json", "public_key")
+    #expect(myPublic == Fixture.bytes("handler/pair_reveal.json", "public_key"))
+    #expect(PairingMath.commitment(handlerPublic: myPublic, nonce: nonce) == Fixture.bytes("handler/pair_begin.json", "commitment"))
+    #expect(PairingMath.code(handlerPublic: myPublic, appPublic: theirPublic, nonce: nonce) == Fixture.string("pairing.json", "code"))
+
+    let shared = try mine.sharedSecretFromKeyAgreement(with: P256.KeyAgreement.PublicKey(x963Representation: theirPublic))
+    #expect(shared.withUnsafeBytes { Data($0) } == Fixture.bytes("pairing.json", "shared_secret"))
+    #expect(PairingMath.key(shared: shared, nonce: nonce, handlerPublic: myPublic, appPublic: theirPublic) == Fixture.bytes("pairing.json", "key"))
+}
+
+@Test("auth 값이 예제와 같다")
+func authMatchesFixture() {
+    let handlerNonce = Fixture.bytes("handler/hello.json", "nonce")
+    let appNonce = Fixture.bytes("app/hello.json", "nonce")
+    #expect(PairingMath.mac(key: exampleKey, role: "handler", appNonce, handlerNonce) == Fixture.bytes("handler/auth.json", "mac"))
+    #expect(PairingMath.mac(key: exampleKey, role: "app", handlerNonce, appNonce) == Fixture.bytes("app/auth.json", "mac"))
+}

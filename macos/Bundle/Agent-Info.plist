@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- 에이전트 실행 파일 안에 넣는다(-sectcreate __TEXT __info_plist). 로컬 네트워크 권한 문구가 여기서 나온다. -->
+<plist version="1.0"><dict>
+  <key>CFBundleIdentifier</key><string>dev.tfdeck.mac.agent</string>
+  <key>CFBundleName</key><string>TFDeck 에이전트</string>
+  <key>NSLocalNetworkUsageDescription</key><string>덱(토스 프론트)을 같은 Wi-Fi에서 찾아 연결해요.</string>
+  <key>NSBonjourServices</key><array><string>_tfdeck._tcp</string></array>
+</dict></plist>

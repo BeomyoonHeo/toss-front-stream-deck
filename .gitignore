@@ -1,0 +1,37 @@
+# 개인 기기 백업·로그·빌드 결과 (기기 시리얼과 순정 펌웨어가 들어 있다)
+builder/backups/
+builder/reports/
+builder/out/
+builder/work/
+builder/gen2/backups/
+builder/gen2/reports/
+builder/gen2/out/
+builder/gen2/work/
+log/
+
+# 내려받은 펌웨어·이미지와 도구 (python tf.py setup·build 가 다시 받는다)
+builder/cache/
+builder/tools/
+builder/gen2/cache/
+builder/gen2/tools/
+
+# 빌드 산출물·로컬 설정
+kiosk/.gradle/
+kiosk/.kotlin/
+kiosk/build/
+kiosk/app/build/
+kiosk/local.properties
+macos/.build/
+macos/.swiftpm/
+__pycache__/
+*.pyc
+
+# 비밀값
+.env
+*.pem
+*.key
+*.jks
+*.keystore
+*.p12
+
+.DS_Store

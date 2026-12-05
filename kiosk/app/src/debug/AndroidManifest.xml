@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!--
+        개발용 빌드에만 붙인다. 이 표시가 있어야 기기 소유자 지정을 adb 로 되돌릴 수 있다:
+        adb shell dpm remove-active-admin dev.tfdeck.kiosk/.lockdown.AdminReceiver
+        대신 설치할 때 -t 가 필요하다: adb install -t -r app-debug.apk
+    -->
+    <application android:testOnly="true" />
+
+</manifest>

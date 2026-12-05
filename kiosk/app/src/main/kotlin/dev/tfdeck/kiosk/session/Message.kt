@@ -1,0 +1,52 @@
+package dev.tfdeck.kiosk.session
+
+import dev.tfdeck.kiosk.deck.Layout
+import dev.tfdeck.kiosk.deck.MediaSession
+import dev.tfdeck.kiosk.deck.Page
+import dev.tfdeck.kiosk.deck.Patch
+
+const val PROTOCOL = 2
+
+/** 규격(protocol/README.md)의 메시지. 이름은 규격의 type 을 따른다. */
+sealed interface Message
+
+// handler → app
+class HostHello(val protocol: Int, val hostId: String, val hostName: String, val nonce: ByteArray) : Message
+class PairKey(val key: ByteArray) : Message
+class PairBegin(val commitment: ByteArray) : Message
+class PairReveal(val publicKey: ByteArray, val nonce: ByteArray) : Message
+data object PairConfirm : Message
+class LayoutMsg(val layout: Layout) : Message
+class Asset(val hash: String, val data: ByteArray) : Message
+class Update(val id: String, val patch: Patch) : Message
+class Media(val session: MediaSession?) : Message
+class Chunk(val hash: String, val offset: Long, val data: ByteArray) : Message
+class EditResult(val accepted: Boolean, val reason: String?) : Message
+data object Ping : Message
+
+// app → handler
+class DeviceHello(
+    val deviceId: String,
+    val nonce: ByteArray,
+    val screen: Screen,
+    val themes: List<ThemeInfo>,
+    val pairedHostId: String?,
+    val layoutHash: String?,
+) : Message
+class PairPublic(val publicKey: ByteArray) : Message
+class PairResult(val accepted: Boolean) : Message
+class NeedAssets(val hashes: List<String>) : Message
+class NeedChunk(val hash: String, val offset: Long) : Message
+class Press(val id: String) : Message
+class Editing(val active: Boolean) : Message
+class Edit(val base: String, val pages: List<Page>) : Message
+data object Pong : Message
+
+// 양쪽
+class Auth(val mac: ByteArray) : Message
+class ErrorMsg(val code: String, val message: String) : Message
+
+/** 회전하지 않은 상태의 화면 */
+class Screen(val widthPx: Int, val heightPx: Int, val density: Float)
+
+class ThemeInfo(val id: String, val name: String)

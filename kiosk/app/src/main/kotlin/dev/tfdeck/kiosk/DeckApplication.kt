@@ -1,0 +1,56 @@
+package dev.tfdeck.kiosk
+
+import android.app.Application
+import android.hardware.display.DisplayManager
+import android.view.Display
+import android.view.Surface
+import android.view.WindowManager
+import dev.tfdeck.kiosk.deck.Deck
+import dev.tfdeck.kiosk.session.Screen
+import dev.tfdeck.kiosk.session.Session
+import dev.tfdeck.kiosk.session.ThemeInfo
+import dev.tfdeck.kiosk.store.FileStore
+import dev.tfdeck.kiosk.transport.advertise
+import dev.tfdeck.kiosk.transport.listen
+import dev.tfdeck.kiosk.ui.IconStore
+import dev.tfdeck.kiosk.ui.theme.Theme
+import dev.tfdeck.kiosk.ui.theme.parseThemes
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+
+/** 레이어를 만들어 서로 잇는 곳. 화면이 꺼져 있어도 연결은 여기서 유지된다. */
+class DeckApplication : Application() {
+    lateinit var deck: Deck
+        private set
+    lateinit var themes: List<Theme>
+        private set
+    lateinit var icons: IconStore
+        private set
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    override fun onCreate() {
+        super.onCreate()
+        val store = FileStore(filesDir)
+        themes = parseThemes(assets.open("themes.json").bufferedReader().use { it.readText() })
+        deck = Deck(store.layout)
+        icons = IconStore(store)
+        val session = Session(deck, store, store, screen(), themes.map { ThemeInfo(it.id, it.name) })
+        scope.launch { listen { session.serve(it) } }
+        advertise(this, store.deviceId)
+    }
+
+    /** 회전하지 않은 상태의 화면 크기 */
+    private fun screen(): Screen {
+        val bounds = getSystemService(WindowManager::class.java).maximumWindowMetrics.bounds
+        val rotation = getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY).rotation
+        val turned = rotation == Surface.ROTATION_90 || rotation == Surface.ROTATION_270
+        return Screen(
+            widthPx = if (turned) bounds.height() else bounds.width(),
+            heightPx = if (turned) bounds.width() else bounds.height(),
+            density = resources.displayMetrics.density,
+        )
+    }
+}

@@ -1,0 +1,5 @@
+{
+  "type": "error",
+  "code": "auth_failed",
+  "message": "페어링된 컴퓨터가 아니다"
+}

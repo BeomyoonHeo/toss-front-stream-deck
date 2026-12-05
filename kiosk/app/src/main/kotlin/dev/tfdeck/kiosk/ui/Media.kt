@@ -1,0 +1,227 @@
+package dev.tfdeck.kiosk.ui
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.min
+import dev.tfdeck.kiosk.deck.MediaSession
+import dev.tfdeck.kiosk.ui.theme.Depth
+import dev.tfdeck.kiosk.ui.theme.Glow
+import kotlinx.coroutines.delay
+import kotlin.math.max
+import kotlin.math.min
+
+private val Gap = 10.dp
+
+/**
+ * 음악 위젯. 크기에 따라 보이는 것이 다르다 (규격의 '음악 위젯').
+ * 1×1 은 재생/정지 키, 한 줄이면 표시창 옆에 재생 키(너비 5 이상이면 이전·다음도),
+ * 두 줄 이상이면 표시창 아래에 재생 키 줄(너비 2 이상이면 이전·다음도)이다.
+ * 재생 중인 음악이 없으면 키를 흐리게 그리지만 누를 수는 있다.
+ */
+@Composable
+internal fun MediaWidget(media: MediaSession?, w: Int, h: Int, cellWidth: Dp, cellHeight: Dp, enabled: Boolean, revision: Int, onPress: (String) -> Unit, modifier: Modifier) {
+    val dim = media == null
+    if (w == 1 && h == 1) {
+        Box(modifier) { Toggle(media, enabled, dim, onPress, Modifier.fillMaxSize()) }
+    } else if (h >= 2) {
+        Column(modifier, Arrangement.spacedBy(12.dp)) {
+            MediaWindow(media, revision, Modifier.fillMaxWidth().weight(1f))
+            Row(Modifier.fillMaxWidth().height(min(56.dp, cellHeight * .55f)), Arrangement.spacedBy(Gap)) {
+                TransportKeys(media, all = w >= 2, enabled, dim, onPress, Modifier.weight(1f).fillMaxHeight())
+            }
+        }
+    } else {
+        Row(modifier, Arrangement.spacedBy(Gap)) {
+            MediaWindow(media, revision, Modifier.weight(1f).fillMaxHeight())
+            TransportKeys(media, all = w >= 5, enabled, dim, onPress, Modifier.width(cellWidth).fillMaxHeight())
+        }
+    }
+}
+
+@Composable
+private fun TransportKeys(media: MediaSession?, all: Boolean, enabled: Boolean, dim: Boolean, onPress: (String) -> Unit, modifier: Modifier) {
+    val alpha = if (dim) .4f else 1f
+    if (all) {
+        KeyFrame(modifier.alpha(alpha), { onPress("media.prev") }, enabled = enabled, description = "이전 곡") { TransportIcon(TransportGlyph.PREVIOUS, it.color, it.iconGlow) }
+    }
+    Toggle(media, enabled, dim, onPress, modifier)
+    if (all) {
+        KeyFrame(modifier.alpha(alpha), { onPress("media.next") }, enabled = enabled, description = "다음 곡") { TransportIcon(TransportGlyph.NEXT, it.color, it.iconGlow) }
+    }
+}
+
+@Composable
+private fun Toggle(media: MediaSession?, enabled: Boolean, dim: Boolean, onPress: (String) -> Unit, modifier: Modifier) {
+    val playing = media?.playing == true
+    KeyFrame(modifier.alpha(if (dim) .4f else 1f), { onPress("media.toggle") }, enabled = enabled, description = if (playing) "일시정지" else "재생") {
+        TransportIcon(if (playing) TransportGlyph.PAUSE else TransportGlyph.PLAY, it.color, it.iconGlow)
+    }
+}
+
+/** 곡 정보 창. 앨범 그림은 창 크기에 맞춰 키우고, 넓으면 오른쪽에 앱 이름과 시간을 쓴다. */
+@Composable
+private fun MediaWindow(media: MediaSession?, revision: Int, modifier: Modifier) {
+    val theme = LocalTheme.current
+    val type = LocalType.current
+    val c = theme.colors
+    val shadow = type.glow.takeIf { theme.style.glow == Glow.ALL }
+    // 재생 중에는 받은 위치에서 스스로 늘려 그린다
+    val now by produceState(System.currentTimeMillis(), media) {
+        while (media?.playing == true) {
+            value = System.currentTimeMillis()
+            delay(500)
+        }
+    }
+    val position = media?.positionMs?.let {
+        val elapsed = if (media.playing) max(0, now - media.receivedAt) else 0
+        min(it + elapsed, media.durationMs ?: Long.MAX_VALUE)
+    }
+    Window(modifier) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val art = (min(maxHeight - 20.dp, maxWidth * .42f)).coerceIn(30.dp, 132.dp)
+            val showMeta = maxWidth - art > 250.dp
+            Row(Modifier.fillMaxSize().padding(start = 10.dp, end = 14.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                if (media == null) {
+                    NoteIcon(c.glassInk2, Modifier.size(art * .6f))
+                    BasicText(
+                        "재생 중인 음악이 없어요",
+                        Modifier.weight(1f),
+                        style = type.small.copy(color = c.glassInk2, shadow = shadow, lineHeight = 1.4.em),
+                    )
+                    return@Row
+                }
+                media.art?.let {
+                    val corner = min(6f, theme.shape.windowRadius).dp
+                    DeckIcon(it, tint = false, art, c.glassInk, null, revision, Modifier.clip(RoundedCornerShape(corner)))
+                }
+                MediaText(media, position, showMeta, big = art > 80.dp, Modifier.weight(1f))
+            }
+        }
+        val duration = media?.durationMs
+        if (position != null && duration != null && duration > 0) {
+            val fraction = position.toFloat() / duration
+            if (theme.style.depth == Depth.OFFSET) {
+                Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(8.dp).background(c.glass).drawBehind {
+                    drawRect(c.progress, size = Size(size.width * fraction, size.height))
+                    drawRect(c.edge, size = Size(size.width, 2.dp.toPx()))
+                })
+            } else {
+                Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).background(c.glassInk.copy(alpha = .16f))) {
+                    Box(Modifier.fillMaxWidth(fraction).fillMaxHeight().background(c.progress))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MediaText(media: MediaSession, position: Long?, showMeta: Boolean, big: Boolean, modifier: Modifier) {
+    val theme = LocalTheme.current
+    val type = LocalType.current
+    val c = theme.colors
+    val shadow = type.glow.takeIf { theme.style.glow == Glow.ALL }
+    Row(modifier, Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            (media.title ?: media.app)?.let {
+                val title = type.title.copy(color = c.glassInk, shadow = shadow, lineHeight = 1.25.em)
+                BasicText(it, style = if (big) title.copy(fontSize = title.fontSize * 1.2f) else title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            media.artist?.let {
+                BasicText(it, Modifier.padding(top = 2.dp), style = type.small.copy(color = c.glassInk2, shadow = shadow), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        if (showMeta) {
+            Column(horizontalAlignment = Alignment.End) {
+                media.app?.takeIf { media.title != null }?.let {
+                    BasicText(it, style = type.small.copy(color = c.glassInk2, shadow = shadow, lineHeight = 1.5.em), maxLines = 1)
+                }
+                position?.let {
+                    val text = clock(it) + (media.durationMs?.let { total -> " / " + clock(total) } ?: "")
+                    BasicText(text, style = type.small.copy(color = c.glassInk, shadow = shadow, lineHeight = 1.5.em, fontFeatureSettings = "tnum"), maxLines = 1)
+                }
+            }
+        }
+    }
+}
+
+/** 음표. 24×24 칸에 그린 것이다. */
+private val Note = Path().apply {
+    addOval(Rect(Offset(7.5f, 17.5f), 2.6f))
+    addOval(Rect(Offset(16.5f, 15.5f), 2.6f))
+    addRect(Rect(8.9f, 5.5f, 10.3f, 17.5f))
+    addRect(Rect(17.9f, 3.5f, 19.3f, 15.5f))
+    moveTo(8.9f, 5.5f)
+    lineTo(19.3f, 3.5f)
+    lineTo(19.3f, 6.5f)
+    lineTo(8.9f, 8.5f)
+    close()
+}
+
+@Composable
+private fun NoteIcon(color: Color, modifier: Modifier) {
+    Canvas(modifier) { scale(size.width / 24f, pivot = Offset.Zero) { drawPath(Note, color) } }
+}
+
+/** 표시창 모양의 안내문. [code] 가 있으면 제목 아래에 크게 보여 준다. */
+@Composable
+internal fun Notice(title: String, body: String, modifier: Modifier = Modifier, code: String? = null) {
+    val theme = LocalTheme.current
+    val type = LocalType.current
+    val shadow = type.glow.takeIf { theme.style.glow == Glow.ALL }
+    Window(modifier.fillMaxWidth().padding(bottom = 2.dp).heightIn(min = 68.dp)) {
+        Column(Modifier.align(Alignment.CenterStart).padding(horizontal = 16.dp, vertical = 12.dp)) {
+            BasicText(title, style = type.title.copy(color = theme.colors.glassInk, shadow = shadow, lineHeight = 1.25.em))
+            code?.let {
+                BasicText(it, Modifier.padding(vertical = 8.dp), style = type.number(compact = false).copy(color = theme.colors.glassInk, shadow = shadow), maxLines = 1)
+            }
+            BasicText(body, Modifier.padding(top = 2.dp), style = type.small.copy(color = theme.colors.glassInk2, shadow = shadow, lineHeight = 1.4.em))
+        }
+    }
+}
+
+@Composable
+private fun Window(modifier: Modifier, content: @Composable BoxScope.() -> Unit) {
+    val theme = LocalTheme.current
+    val framed = theme.style.depth == Depth.FLAT || theme.style.depth == Depth.OFFSET
+    val border = if (framed) theme.shape.border else 0f
+    Box(
+        modifier.windowFace(theme).padding(border.dp).clip(RoundedCornerShape(max(0f, theme.shape.windowRadius - border).dp)),
+        content = content,
+    )
+}
+
+private fun clock(ms: Long): String = "%d:%02d".format(ms / 60_000, ms / 1000 % 60)
