@@ -2,9 +2,11 @@
 """토스 프론트 → 스트림덱 설치 도구. Windows·macOS 에서 같은 명령으로 쓴다. (builder 폴더에서 실행)
 
   python tf.py setup                         필요한 도구를 내려받는다 (처음 한 번)
+  python tf.py setup gen1                    1·1.5세대 백업에 필요한 도구만 내려받는다
   python tf.py check                         연결된 기기와 상태를 본다 (읽기만)
 
   1·1.5세대 (PLF00WH·PLF02WH)
+  python tf.py gen1 diagnose [--probe-loader]  USB·로더 진단 (옵션은 RAM 전송까지 시험)
   python tf.py gen1 backup                   순정 펌웨어 백업 (기기: MaskROM)
   python tf.py gen1 build   [백업 폴더]       설치 이미지 만들기 (Docker, 기기 불필요)
   python tf.py gen1 install [백업 폴더]       LineageOS 18.1 설치 (기기: MaskROM)
@@ -33,7 +35,8 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE / 'gen2')]
 import common  # noqa: E402
 
-REQUIREMENTS = ['pyusb==1.3.1', 'libusb-package==1.0.30.1', 'pyserial==3.5', 'docopt==0.6.2',
+USB_REQUIREMENTS = ['pyusb==1.3.1', 'libusb-package==1.0.30.1']
+REQUIREMENTS = USB_REQUIREMENTS + ['pyserial==3.5', 'docopt==0.6.2',
                 'pycryptodome==3.23.0', 'colorama==0.4.6']
 RKBIN_URL = 'https://raw.githubusercontent.com/rockchip-linux/rkbin/3e288fe814e059dd06833495f845cab04ac20a5c/bin/rk33/'
 EDL_COMMIT = '01f84bf99a21ba4d378e17444a1dba7f7edb0c49'      # 공개 가이드와 2세대 선행 사례가 쓴 커밋
@@ -55,16 +58,18 @@ def in_venv():
 # --------------------------------------------------------------------------- #
 # setup
 # --------------------------------------------------------------------------- #
-def setup():
+def setup(gen1_only=False):
     print('== Python 패키지 (builder/tools/venv)', flush=True)
     py = common.venv_python()
     if not py.exists():
         subprocess.run([sys.executable, '-m', 'venv', str(common.VENV)], check=True)
     marker = common.VENV / 'requirements.txt'
-    if not marker.exists() or marker.read_text(encoding='utf-8').split() != REQUIREMENTS:
-        subprocess.run([str(py), '-m', 'pip', 'install', '--disable-pip-version-check', '-q', *REQUIREMENTS],
+    requirements = USB_REQUIREMENTS if gen1_only else REQUIREMENTS
+    installed = marker.read_text(encoding='utf-8').split() if marker.exists() else []
+    if not set(requirements).issubset(installed):
+        subprocess.run([str(py), '-m', 'pip', 'install', '--disable-pip-version-check', '-q', *requirements],
                        check=True)
-        marker.write_text('\n'.join(REQUIREMENTS) + '\n', encoding='utf-8')
+        marker.write_text('\n'.join(requirements) + '\n', encoding='utf-8')
     print('  준비됨', flush=True)
 
     print('== 1·1.5세대 로더 (Rockchip rkbin)', flush=True)
@@ -74,6 +79,14 @@ def setup():
     rockusb.loader_payloads(HERE / 'tools/src/rkbin/bin/rk33')
     print('  준비됨', flush=True)
 
+    if not gen1_only:
+        setup_remaining_tools()
+    print('\n준비 완료. 기기를 연결한 뒤 python tf.py check 로 확인하세요.')
+    if common.WINDOWS:
+        print('Windows: 기기를 처음 연결하면 Zadig 로 WinUSB 드라이버를 한 번 설치해야 합니다 (README 참고).')
+
+
+def setup_remaining_tools():
     print('== 2세대 EDL 도구 (bkerler/edl) 와 Firehose', flush=True)
     if not (EDL_DIR / 'edl/Library/firehose.py').exists():
         archive = common.download(f'https://github.com/bkerler/edl/archive/{EDL_COMMIT}.zip', common.TOOLS / 'edl.zip')
@@ -107,11 +120,6 @@ def setup():
         print('  설치돼 있지만 꺼져 있습니다. build 전에 Docker Desktop 을 켜 주세요.')
     else:
         print('  준비됨')
-    print('\n준비 완료. 기기를 연결한 뒤 python tf.py check 로 확인하세요.')
-    if common.WINDOWS:
-        print('Windows: 기기를 처음 연결하면 Zadig 로 WinUSB 드라이버를 한 번 설치해야 합니다 (README 참고).')
-
-
 # --------------------------------------------------------------------------- #
 # check
 # --------------------------------------------------------------------------- #
@@ -132,7 +140,7 @@ def check():
     for dev in rockusb.find(common.usb_backend()):
         found = True
         print(f'1·1.5세대 (Rockchip): {dev.describe()}')
-        print('  → python tf.py gen1 backup / install / restore 를 쓸 수 있습니다.')
+        print('  → USB 인식 확인. 실제 로더 전송과 저장장치 읽기는 python tf.py gen1 backup 에서 확인합니다.')
     edl = common.usb_find(*EDL)
     if edl:
         found = True
@@ -238,6 +246,10 @@ def latest(folder, accept, what):
 def gen1(args, yes):
     import gen1 as g
     cmd, rest = args[0], args[1:]
+    if cmd == 'diagnose':
+        if rest not in ([], ['--probe-loader']):
+            raise SystemExit('사용법: python tf.py gen1 diagnose [--probe-loader]')
+        return g.diagnose(probe_loader=bool(rest), yes=yes)
     if cmd not in ('backup', 'build', 'install', 'restore'):
         raise SystemExit(__doc__)
     erase = '--erase-userdata' in rest
@@ -248,7 +260,9 @@ def gen1(args, yes):
         name = next((l.split()[1] for l in (g.OUT / 'manifest.txt').read_text(encoding='utf-8').splitlines()
                      if l.startswith('backup ')), None)
         rest = [str(g.BACKUPS / name)] if name else []
-    backup = arg_path(rest[0]) if rest else latest(g.BACKUPS, lambda p: (p / 'table.txt').exists(), '백업 폴더')
+    backup = arg_path(rest[0]) if rest else latest(g.BACKUPS, g.is_complete_backup, '완료된 백업 폴더')
+    if backup.name.endswith('.partial'):
+        raise SystemExit(f'완료된 백업 폴더가 아닙니다: {backup}')
     if cmd == 'build':
         return g.build(backup)
     return g.flash(cmd, backup, erase, yes)
@@ -303,7 +317,9 @@ def main(argv):
         return 0
     cmd = args[0]
     if cmd == 'setup':
-        setup()
+        if args[1:] not in ([], ['gen1']):
+            raise SystemExit('사용법: python tf.py setup [gen1]')
+        setup(gen1_only=args[1:] == ['gen1'])
         return 0
     if not in_venv():
         py = common.venv_python()

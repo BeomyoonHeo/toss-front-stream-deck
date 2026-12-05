@@ -99,15 +99,22 @@ def find(backend):
 
 def download_boot(dev, payloads):
     """MaskROM 에 DDR 초기화 코드와 usbplug 를 올린다. RAM 에만 올리고 eMMC 에는 쓰지 않는다."""
+    import usb.core
+
     for request, data, delay in payloads:
+        stage = 'DDR 초기화' if request == 0x471 else 'USB 로더'
         assert len(data) % 2048 == 0                      # rkdeveloptool 의 4094·4095 B 예외 경로를 타지 않는다
         crc = binascii.crc_hqx(data, 0xFFFF)              # rkdeveloptool CRC_CCITT 와 같은 CRC-16/CCITT-FALSE
         buf = data + bytes([crc >> 8, crc & 0xFF])
         for pos in range(0, len(buf), 4096):
             part = buf[pos:pos + 4096]
-            sent = dev.ctrl_transfer(0x40, 0x0C, 0, request, part, timeout=10000)
+            try:
+                sent = dev.ctrl_transfer(0x40, 0x0C, 0, request, part, timeout=10000)
+            except (usb.core.USBError, NotImplementedError) as exc:
+                reason = f'LIBUSB_ERROR_PIPE: {exc}' if getattr(exc, 'backend_error_code', None) == -9 else str(exc)
+                raise RockusbError(f'{stage} 전송 실패 ({len(part)} 바이트 요청, 이 단계 완료 {pos} 바이트): {reason}') from exc
             if sent != len(part):
-                raise RockusbError(f'로더 전송 실패 (0x{request:x}, {pos}/{len(buf)} B)')
+                raise RockusbError(f'{stage} 전송 실패 ({len(part)} 바이트 요청, {sent} 바이트 전송)')
         if delay:
             time.sleep(delay / 1000)
 
@@ -142,7 +149,6 @@ class Rockusb:
 
     def close(self):
         import usb.util
-        usb.util.release_interface(self.dev, self.interface)
         usb.util.dispose_resources(self.dev)
 
     def _command(self, op, length=0, lba=0, count=0, sub=0):

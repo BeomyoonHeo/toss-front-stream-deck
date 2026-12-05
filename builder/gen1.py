@@ -9,10 +9,12 @@
 """
 import hashlib
 import os
+import platform
 import shutil
 import subprocess
 import sys
 import time
+from contextlib import closing
 from pathlib import Path
 
 import common
@@ -38,6 +40,92 @@ UBOOT_SHA = '73002a889406dcb9876d1b978dbd76fcb9fd7cdf32a3b6810a06f4b9b1280555'
 
 
 # --------------------------------------------------------------------------- #
+# 연결 진단
+# --------------------------------------------------------------------------- #
+def windows_usb_connections():
+    script = r"""
+    $devices = Get-PnpDevice -PresentOnly -InstanceId 'USB\VID_2207&PID_330C\*' -ErrorAction Stop
+    foreach ($device in $devices) {
+        $properties = Get-PnpDeviceProperty -InstanceId $device.InstanceId `
+            -KeyName DEVPKEY_Device_Service, DEVPKEY_Device_LocationPaths -ErrorAction Stop
+        $service = ($properties | Where-Object KeyName -eq 'DEVPKEY_Device_Service').Data
+        $paths = ($properties | Where-Object KeyName -eq 'DEVPKEY_Device_LocationPaths').Data
+        $path = $paths | Where-Object { $_ -like 'PCIROOT*' } | Select-Object -First 1
+        Write-Output "$service`t$path"
+    }
+    """
+    result = subprocess.run(['powershell.exe', '-NoProfile', '-NonInteractive', '-Command', script],
+                            check=True, capture_output=True, text=True, errors='replace', timeout=10)
+    connections = []
+    for line in result.stdout.splitlines():
+        service, _, path = line.partition('\t')
+        connections.append((service, path))
+    return connections
+
+
+def diagnose(probe_loader=False, yes=False):
+    import libusb_package
+    import usb
+    import usb.core
+    import usb.util
+
+    print(f'{platform.system()} {platform.release()}, Python {platform.python_version()}, '
+          f'PyUSB {usb.__version__}, libusb-package {libusb_package.__version__}', flush=True)
+    found = rockusb.find(common.usb_backend())
+    if len(found) != 1:
+        raise SystemExit(f'현재 인식된 Rockchip 2207:330C 는 {len(found)}대입니다. 한 대만 연결하세요.')
+    item = found[0]
+    dev = item.dev
+    port = '.'.join(map(str, dev.port_numbers or ())) or '미확인'
+    print(f'2207:330C {item.describe()}, USB 버스 {dev.bus}, 포트 {port}, '
+          f'USB 0x{dev.bcdUSB:04x}, 기기 버전 0x{dev.bcdDevice:04x}', flush=True)
+    connections = []
+    if common.WINDOWS:
+        try:
+            connections = windows_usb_connections()
+        except (OSError, subprocess.SubprocessError):
+            pass
+        if not connections:
+            print('Windows 드라이버 서비스 및 연결 경로: 미확인', flush=True)
+        for service, path in connections:
+            print(f'Windows 드라이버 서비스: {service or "미확인"}', flush=True)
+            print(f'Windows USB 연결 경로: {path or "미확인"}', flush=True)
+
+    # 로더와 무관한 표준 요청으로 USB 제어 전송 경로를 먼저 확인한다.
+    # MaskROM 은 GET_CONFIGURATION·GET_STATUS 에 답하지 않고 굳어서 그 뒤 로더 전송이 실패한다(Mac 실기). 보내지 않는다.
+    probes = [('GET_DESCRIPTOR', 6, 0x0100, 18)]
+    control_ok = False
+    try:
+        for label, request, value, length in probes:
+            try:
+                result = dev.ctrl_transfer(0x80, request, value, 0, length, timeout=2000)
+            except (usb.core.USBError, NotImplementedError) as exc:
+                code = getattr(exc, 'backend_error_code', None)
+                print(f'{label}: 실패 ({exc}, libusb {code if code is not None else "코드 없음"})', flush=True)
+                continue
+            ok = len(result) == length
+            print(f'{label}: {"정상" if ok else "응답 길이 오류"} ({len(result)}/{length} 바이트)', flush=True)
+            control_ok |= ok
+    finally:
+        usb.util.dispose_resources(dev)
+
+    try:
+        for (_, name, _, _, digest), (_, payload, _) in zip(rockusb.LOADER, rockusb.loader_payloads(RKBIN)):
+            print(f'{name}: {len(payload)} 바이트, RAM 전송 데이터 SHA-256 {digest}', flush=True)
+    except FileNotFoundError:
+        raise SystemExit('로더 파일이 없습니다. python tf.py setup gen1 을 실행하세요.') from None
+
+    if not control_ok and any(service.casefold() == 'rockusb' for service, _ in connections):
+        raise SystemExit('현재 포트는 Rockusb 서비스로 동작하고 있습니다. 이 연결에 WinUSB 를 적용한 뒤 다시 확인하세요.')
+    if probe_loader:
+        rk, info, _serial = connect(yes)
+        with closing(rk):
+            print(f'로더 연결 및 저장장치 정보 읽기 정상: {info["sectors"]} 섹터', flush=True)
+    elif not control_ok:
+        raise SystemExit('USB 표준 제어 요청을 완료하지 못했습니다.')
+
+
+# --------------------------------------------------------------------------- #
 # 기기 연결
 # --------------------------------------------------------------------------- #
 def connect(yes):
@@ -58,10 +146,14 @@ def connect(yes):
         payloads = rockusb.loader_payloads(RKBIN)
         try:
             rockusb.download_boot(dev.dev, payloads)
-        except (usb.core.USBError, NotImplementedError) as e:
+        except rockusb.RockusbError as e:
+            cause = e.__cause__
+            driver_error = isinstance(cause, NotImplementedError) or getattr(cause, 'backend_error_code', None) in (-3, -12)
+            hint = '\n' + common.ZADIG_HINT if common.WINDOWS and driver_error else ''
             raise SystemExit(f'로더를 올리지 못했습니다: {e}\n'
-                             '전원을 다시 넣고 MaskROM 부터 다시 하세요. ' + common.ZADIG_HINT)
-        usb.util.dispose_resources(dev.dev)
+                             f'전원선과 micro-USB 를 모두 뽑고 5초 뒤 MaskROM 으로 다시 연결하세요.{hint}') from e
+        finally:
+            usb.util.dispose_resources(dev.dev)
         # 로더가 뜨면서 USB 가 끊겼다가 이름(USB-MSC)이 바뀌어 다시 붙는다.
         for _ in range(40):
             time.sleep(0.5)
@@ -94,6 +186,30 @@ def read_table(backup):
     return rows
 
 
+def is_complete_backup(folder):
+    if folder.name.endswith('.partial') or not (folder / 'table.txt').is_file():
+        return False
+    ppt = folder / 'ppt.txt'
+    if not ppt.exists():
+        # 예전 수동 백업에서 build 에 필요한 이미지만 가져온 형식도 있다.
+        return True
+    try:
+        parts = rockusb.parse_ppt(ppt.read_text(encoding='utf-8'))
+        rows = read_table(folder)
+        if not parts or parts[-1][2] != 'userdata' or len(rows) != len(parts):
+            return False
+        bounds = [(0, '_head')] + [(start, name) for _, start, name in parts]
+        for (start, name), (end, _) in zip(bounds, bounds[1:]):
+            count = end - start
+            if count <= 0 or name not in rows or rows[name][:2] != (start, count):
+                return False
+            if (folder / f'{name}.img').stat().st_size != count * SECTOR:
+                return False
+    except (OSError, ValueError):
+        return False
+    return True
+
+
 def read_hash(rk, start, count):
     h = hashlib.sha256()
     rk.read(start, count, sink=h.update)
@@ -108,8 +224,18 @@ def backup(yes):
     _head 는 첫 파티션 앞(GPT + 부트로더 + 시리얼·MAC 저장 영역), userdata 는 건너뛴다."""
     rk, info, serial = connect(yes)
     out = BACKUPS / common.timestamp()
-    out.mkdir(parents=True)
+    pending = out.with_suffix('.partial')
+    with closing(rk):
+        if out.exists():
+            raise SystemExit(f'이미 백업 폴더가 있습니다: {out}')
+        pending.mkdir(parents=True)
+        print(f'  저장 중: {pending}', flush=True)
+        save_backup(rk, info, serial, pending, out.name)
+    pending.rename(out)
+    print(f'{time.strftime("%H:%M:%S")} 완료: {out}')
 
+
+def save_backup(rk, info, serial, out, backup_name):
     cap = rk.capability()
     (out / 'rcb.txt').write_text(rockusb.capability_text(cap), encoding='utf-8')
     # Read LBA 가 꺼진 로더는 32 MiB 이후를 0xCC 로 채워서 "성공"으로 돌려준다.
@@ -130,24 +256,28 @@ def backup(yes):
         name, start, count = names[i], starts[i], starts[i + 1] - starts[i]
         print(f'{time.strftime("%H:%M:%S")} {name}: LBA {start}, {count} 섹터 ({count // 2048} MiB)', flush=True)
         h = hashlib.sha256()
-        with open(out / f'{name}.img', 'wb') as f:
+        image = out / f'{name}.img'
+        with image.open('wb') as f:
             def sink(data, f=f):
                 f.write(data)
                 h.update(data)
             rk.read(start, count, sink=sink)
-        if read_hash(rk, start, count) != h.hexdigest():
+        digest = h.hexdigest()
+        if read_hash(rk, start, count) != digest:
             raise SystemExit('  두 번 읽은 내용이 다릅니다. 케이블·포트를 바꿔 다시 실행하세요.')
-        with open(out / f'{name}.img', 'rb') as f:
+        if image.stat().st_size != count * SECTOR or sha256_file(image) != digest:
+            raise SystemExit(f'저장한 {image.name} 의 크기 또는 SHA-256 이 읽은 내용과 다릅니다: {out}')
+        with image.open('rb') as f:
             f.seek(-4096, os.SEEK_END)
             if set(f.read()) == {0xCC}:
                 raise SystemExit('  끝부분이 전부 0xCC 입니다. 로더가 읽기를 막은 것으로 보여 멈춥니다.')
         with open(out / 'table.txt', 'a', encoding='utf-8') as t:
-            t.write(f'{name} {start} {count} {h.hexdigest()}\n')
+            t.write(f'{name} {start} {count} {digest}\n')
 
     (out / 'README.md').write_text(f"""# 토스 프론트 순정 펌웨어 백업
 
 - 기기 시리얼: {serial or '읽지 못함'}
-- 백업 시각: {out.name}
+- 백업 시각: {backup_name}
 - 칩·저장장치 정보: device.txt
 
 이 백업은 위 시리얼의 기기 한 대에만 쓴다. 파티션 배치가 같은 다른 토스 프론트(1세대·1.5세대)에도 쓰지 않는다.
@@ -166,13 +296,11 @@ def backup(yes):
 설치 때 바꾼 uboot·vbmeta·boot·super 네 영역을 이 백업으로 다시 쓴다. 기기 시리얼과 파티션 표가
 이 백업과 같을 때만 쓰고, 영역마다 쓴 뒤 다시 읽어 SHA-256 을 비교한다. 실제로 되돌려 본 적은 아직 없다.
 
-    python tf.py gen1 restore backups/{out.name}                    userdata 는 그대로
-    python tf.py gen1 restore backups/{out.name} --erase-userdata   userdata 도 초기화
+    python tf.py gen1 restore backups/{backup_name}                    userdata 는 그대로
+    python tf.py gen1 restore backups/{backup_name} --erase-userdata   userdata 도 초기화
 
 userdata 는 백업에 없다. 다른 OS 를 쓰던 기기를 순정으로 되돌리면 공장 초기화가 필요할 수 있다.
 """, encoding='utf-8')
-    rk.close()
-    print(f'{time.strftime("%H:%M:%S")} 완료: {out}')
 
 
 # --------------------------------------------------------------------------- #

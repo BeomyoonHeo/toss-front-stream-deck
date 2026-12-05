@@ -15,13 +15,15 @@ import sys
 import tempfile
 import unittest
 import zlib
-from contextlib import redirect_stdout
+from contextlib import ExitStack, redirect_stdout
 from pathlib import Path
+from unittest.mock import Mock, call, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import tf  # noqa: E402,F401  (sys.path 에 builder·gen2 를 넣는다)
 import common  # noqa: E402
 import gen1  # noqa: E402
+import read_gen1_usb_trace as usb_trace  # noqa: E402
 import rockusb  # noqa: E402
 import usb.core  # noqa: E402
 import usb.util  # noqa: E402
@@ -75,6 +77,8 @@ class FakeRK:
     def __init__(self, disk, serial, loaded=False):
         self.disk, self.serial, self.loaded = disk, serial, loaded
         self.bcdUSB = 0x0200
+        self.bcdDevice = 0x0100
+        self.bus, self.port_numbers = 1, (2,)
         self.received = {0x471: bytearray(), 0x472: bytearray()}
         self.queue, self.pending_write = [], None
         self.writes = self.resets = 0
@@ -209,6 +213,7 @@ class Gen1Test(unittest.TestCase):
         self.assertTrue(self.device.loaded, 'MaskROM 에서 로더를 올려야 한다')
         self.assertEqual(self.device.writes, 0, '백업은 쓰지 않는다')
         backup = next(gen1.BACKUPS.iterdir())
+        self.assertTrue(gen1.is_complete_backup(backup))
         rows = gen1.read_table(backup)
         self.assertEqual([r for r in rows], ['_head'] + [n for n, _ in LAYOUT[:-1]])
         for name in rows:
@@ -271,6 +276,84 @@ class Gen1Test(unittest.TestCase):
             self.quiet(gen1.flash, 'install', backup, False, True)
         self.assertEqual(self.device.writes, 0)
 
+    def test_windows_pipe_failure_reports_stage_before_backup(self):
+        self.device = FakeRK(bytearray(), 'SERIAL0001')
+        self.device.ctrl_transfer = Mock(side_effect=usb.core.USBError('Pipe error', -9, 32))
+        with self.assertRaisesRegex(SystemExit, r'DDR 초기화.*4096.*0 .*LIBUSB_ERROR_PIPE'):
+            self.quiet(gen1.backup, True)
+        self.device.ctrl_transfer.assert_called_once()
+        self.assertFalse(gen1.BACKUPS.exists())
+
+    def test_diagnose_checks_standard_usb_without_loading_or_reading_flash(self):
+        self.device = FakeRK(bytearray(), 'SERIAL0001')
+        self.device.ctrl_transfer = Mock(side_effect=[bytes(18)])
+        path = 'PCIROOT(0)#PCI(0000)#USBROOT(0)#USB(2)'
+        with patch.object(common, 'WINDOWS', True), patch.object(gen1, 'windows_usb_connections',
+                                                               return_value=[('WinUSB', path)]):
+            output = self.quiet(tf.gen1, ['diagnose'], True)
+        # MaskROM 이 답하지 않는 GET_CONFIGURATION·GET_STATUS 는 보내지 않는다.
+        self.assertEqual(self.device.ctrl_transfer.call_args_list, [call(0x80, 6, 0x0100, 0, 18, timeout=2000)])
+        self.assertIn('WinUSB', output)
+        self.assertIn(path, output)
+        self.assertIn('GET_DESCRIPTOR: 정상', output)
+        self.assertNotIn(self.device.serial, output)
+        self.assertFalse(self.device.loaded)
+        self.assertFalse(gen1.BACKUPS.exists())
+
+    def test_diagnose_stops_loader_probe_when_windows_rockusb_blocks_control(self):
+        self.device = FakeRK(bytearray(), 'SERIAL0001')
+        self.device.ctrl_transfer = Mock(side_effect=NotImplementedError('not supported'))
+        with patch.object(common, 'WINDOWS', True), patch.object(gen1, 'windows_usb_connections',
+                                                               return_value=[('Rockusb', '')]):
+            with self.assertRaisesRegex(SystemExit, 'Rockusb.*WinUSB'):
+                self.quiet(tf.gen1, ['diagnose', '--probe-loader'], True)
+        self.assertEqual(self.device.ctrl_transfer.call_count, 1)
+        self.assertTrue(all(attempt.args[0] == 0x80 for attempt in self.device.ctrl_transfer.call_args_list))
+
+    def test_saved_image_mismatch_keeps_backup_incomplete(self):
+        self.device = FakeRK(make_disk(3), 'SERIAL0003', loaded=True)
+        real_digest = gen1.sha256_file
+
+        def stored_digest(path):
+            if path.name == 'boot.img':
+                return '0' * 64
+            return real_digest(path)
+
+        with patch.object(gen1, 'sha256_file', side_effect=stored_digest):
+            with self.assertRaisesRegex(SystemExit, 'boot.img.*SHA-256'):
+                self.quiet(gen1.backup, True)
+        partial = next(gen1.BACKUPS.iterdir())
+        self.assertTrue(partial.name.endswith('.partial'))
+        self.assertTrue((partial / 'table.txt').is_file())
+        with self.assertRaisesRegex(SystemExit, '완료된 백업 폴더'):
+            self.quiet(tf.gen1, ['build'], True)
+        legacy = partial.with_suffix('')
+        partial.rename(legacy)
+        with self.assertRaisesRegex(SystemExit, '완료된 백업 폴더'):
+            self.quiet(tf.gen1, ['build'], True)
+        self.assertEqual(self.device.writes, 0)
+
+
+class SetupGen1Test(unittest.TestCase):
+    def test_setup_gen1_only_fetches_rockchip_loaders(self):
+        with tempfile.TemporaryDirectory() as directory:
+            venv = Path(directory)
+            python = venv / 'python.exe'
+            python.touch()
+            with ExitStack() as stack:
+                stack.enter_context(patch.object(common, 'VENV', venv))
+                stack.enter_context(patch.object(common, 'venv_python', return_value=python))
+                downloads = [None, None, AssertionError('gen1 에 필요 없는 파일을 요청했습니다.')]
+                download = stack.enter_context(patch.object(common, 'download', side_effect=downloads))
+                verify = stack.enter_context(patch.object(rockusb, 'loader_payloads'))
+                run = stack.enter_context(patch.object(tf.subprocess, 'run'))
+                stack.enter_context(redirect_stdout(io.StringIO()))
+                self.assertEqual(tf.main(['setup', 'gen1']), 0)
+            self.assertEqual([call.args[1].name for call in download.call_args_list],
+                             [loader[1] for loader in rockusb.LOADER])
+            verify.assert_called_once()
+            self.assertEqual(run.call_args.args[0][-2:], ['pyusb==1.3.1', 'libusb-package==1.0.30.1'])
+
 
 class RockusbTest(unittest.TestCase):
     def test_capability_text_matches_rkdeveloptool(self):
@@ -299,6 +382,31 @@ class RockusbTest(unittest.TestCase):
             return crc
         data = random.Random(3).randbytes(5000)
         self.assertEqual(binascii.crc_hqx(data, 0xFFFF), crc_ccitt(data))
+
+
+class UsbTraceTest(unittest.TestCase):
+    def event(self, version, device, setup, status, completed):
+        raw = bytearray(136)
+        struct.pack_into('<I', raw, 4, status)
+        struct.pack_into('<I', raw, 36, completed)
+        struct.pack_into('<BBHHH', raw, 128, *setup)
+        return dict(version=version, device=device, time='03:00:00.000', urb=raw.hex())
+
+    def test_ucx_version_1_keeps_only_requests_for_the_loader_device(self):
+        get_status = (0x80, 0, 0, 0, 2)
+        records = [self.event(1, 'other', get_status, 0, 2),
+                   self.event(1, 'rockchip', get_status, 0xC0000011, 0),
+                   self.event(1, 'rockchip', (0x40, 0x0C, 0, 0x0471, 4096), 0xC0000011, 0)]
+        scoped, transfers = usb_trace.summarize(records)
+        self.assertTrue(scoped)
+        self.assertEqual([item[1:] for item in transfers],
+                         [('GET_STATUS', 2, 0, 0xC0000011), ('DDR loader', 4096, 0, 0xC0000011)])
+
+    def test_standard_only_trace_is_reported_as_unscoped(self):
+        record = self.event(0, 'unknown', (0x80, 8, 0, 0, 1), 0, 1)
+        scoped, transfers = usb_trace.summarize([record])
+        self.assertFalse(scoped)
+        self.assertEqual(transfers[0][1:], ('GET_CONFIGURATION', 1, 1, 0))
 
 
 if __name__ == '__main__':
