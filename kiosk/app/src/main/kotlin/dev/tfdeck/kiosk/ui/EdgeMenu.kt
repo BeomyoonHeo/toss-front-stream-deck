@@ -1,0 +1,282 @@
+package dev.tfdeck.kiosk.ui
+
+import android.graphics.BlurMaskFilter
+import android.graphics.Paint
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.systemGestureExclusion
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.asAndroidPath
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.max
+import androidx.compose.ui.unit.min
+import dev.tfdeck.kiosk.deck.Link
+import dev.tfdeck.kiosk.ui.theme.Depth
+import dev.tfdeck.kiosk.ui.theme.Glow
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.roundToInt
+
+private val HandleWidth = 22.dp
+private val HandleHeight = 64.dp
+
+/** 손잡이는 작게 그리지만 손가락으로 잡기 쉽게 오른쪽과 위아래로 넓게 받는다. */
+private val TouchWidth = 44.dp
+private val TouchHeight = 84.dp
+
+/** 손잡이 가운데가 화면 위아래 끝에서 떨어지는 거리. 맨 윗줄과 화면 아래 끝(시스템 바를 꺼내는 곳)을 피한다. */
+private val HandleMargin = 76.dp
+
+/** 메뉴가 화면 끝에서 떨어지는 거리 */
+private val MenuEdge = 12.dp
+
+/**
+ * 왼쪽 가장자리의 손잡이와 그 옆에 뜨는 메뉴. 덱 화면 위에 겹쳐 그린다.
+ * 손잡이는 짧게 누르면 메뉴를 열고 닫고, 위아래로 끌면 옮긴다. 메뉴가 열린 채로 끌면 메뉴를 닫는다.
+ * [position] 은 손잡이 가운데의 높이를 화면 높이에 대한 비율로 나타낸 것이다. 놓으면 [onMove] 로 알린다.
+ */
+@Composable
+internal fun EdgeMenu(link: Link, position: Float, onMove: (Float) -> Unit, onSettings: (wifi: Boolean) -> Unit) {
+    val theme = LocalTheme.current
+    val patterns = LocalPatterns.current
+    var open by remember { mutableStateOf(false) }
+    var pressed by remember { mutableStateOf(false) }
+
+    /** 끄는 동안의 손잡이 가운데(px). 끌지 않을 때는 null. */
+    var dragged by remember { mutableStateOf<Float?>(null) }
+    val moved by rememberUpdatedState(onMove)
+
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val height = constraints.maxHeight.toFloat()
+        val margin = with(LocalDensity.current) { HandleMargin.toPx() }
+        val center = (dragged ?: (position * height)).coerceIn(margin, height - margin)
+
+        if (open) {
+            Box(Modifier.fillMaxSize().background(theme.colors.plate.copy(alpha = .55f)).pointerInput(Unit) { detectTapGestures { open = false } })
+            Menu(
+                link,
+                Modifier.beside(center).width(min(290.dp, maxWidth - 60.dp)),
+                onSettings = { wifi ->
+                    open = false
+                    onSettings(wifi)
+                },
+            )
+        }
+
+        // 왼쪽 둥근 모서리와 테두리는 화면 밖으로 밀어 두어, 가장자리에 붙은 탭처럼 보이게 한다
+        val hidden = max(12.dp, theme.shape.keyRadius.dp)
+        val current by rememberUpdatedState(center)
+        Box(
+            Modifier
+                .offset { IntOffset(-hidden.roundToPx(), (center - TouchHeight.toPx() / 2).roundToInt()) }
+                .size(hidden + TouchWidth, TouchHeight)
+                .systemGestureExclusion()
+                .semantics {
+                    role = Role.Button
+                    contentDescription = "덱 메뉴"
+                    onClick {
+                        open = !open
+                        true
+                    }
+                }
+                .pointerInput(height, margin) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown()
+                        val start = current
+                        var travel = 0f
+                        pressed = true
+                        try {
+                            while (true) {
+                                val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                                if (!change.pressed) {
+                                    if (dragged == null) open = !open
+                                    break
+                                }
+                                travel += change.positionChange().y
+                                if (dragged == null && abs(travel) <= viewConfiguration.touchSlop) continue
+                                open = false
+                                dragged = (start + travel).coerceIn(margin, height - margin)
+                                change.consume()
+                            }
+                        } finally {
+                            pressed = false
+                            dragged?.let { moved(it / height) }
+                            dragged = null
+                        }
+                    }
+                },
+        ) {
+            Box(
+                Modifier
+                    .align(Alignment.CenterStart)
+                    .size(hidden + HandleWidth, HandleHeight)
+                    .keyFace(theme, patterns, theme.colors.key, on = false, pressed = pressed),
+            ) {
+                val glow = theme.colors.glow.takeIf { theme.style.glow == Glow.ALL }
+                Box(Modifier.align(Alignment.CenterEnd).width(HandleWidth).fillMaxHeight(), Alignment.Center) {
+                    Glyph(if (open) MenuGlyph.CLOSE else MenuGlyph.GRIP, theme.colors.ink, glow, 20.dp)
+                }
+            }
+        }
+    }
+}
+
+/** 손잡이 오른쪽에 두고, 높이는 손잡이 가운데에 맞춘다. 화면 끝에 닿으면 안쪽으로 밀어 넣는다. */
+private fun Modifier.beside(center: Float) = layout { measurable, constraints ->
+    val placeable = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
+    val edge = MenuEdge.roundToPx()
+    val top = (center - placeable.height / 2f).roundToInt().coerceIn(edge, max(edge, constraints.maxHeight - edge - placeable.height))
+    layout(constraints.maxWidth, constraints.maxHeight) { placeable.place((HandleWidth + 8.dp).roundToPx(), top) }
+}
+
+@Composable
+private fun Menu(link: Link, modifier: Modifier, onSettings: (wifi: Boolean) -> Unit) {
+    val theme = LocalTheme.current
+    val type = LocalType.current
+    val c = theme.colors
+    val shape = RoundedCornerShape(theme.shape.windowRadius.dp)
+    val lifted = if (theme.style.depth == Depth.OFFSET) {
+        Modifier.drawBehind { roundRect(c.edge, theme.shape.windowRadius.dp.toPx(), Offset(4.dp.toPx(), 4.dp.toPx())) }
+    } else {
+        Modifier.shadow(14.dp, shape)
+    }
+    val legend = type.small.copy(color = c.legend, shadow = type.glow.takeIf { theme.style.glow == Glow.ALL })
+    Column(
+        modifier
+            .then(lifted)
+            .background(c.plate, shape)
+            .border(max(1f, theme.shape.border).dp, c.edge, shape)
+            .padding(10.dp),
+        Arrangement.spacedBy(8.dp),
+    ) {
+        Row(Modifier.padding(horizontal = 6.dp, vertical = 4.dp), Arrangement.spacedBy(7.dp), Alignment.CenterVertically) {
+            val dot = Modifier.size(7.dp)
+            Box(if (link is Link.Online) dot.background(c.legend, CircleShape) else dot.border(1.5.dp, c.legend, CircleShape))
+            BasicText(linkText(link), style = legend, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        MenuRow(MenuGlyph.WIFI, "Wi-Fi", "Wi-Fi를 고르거나 바꿔요") { onSettings(true) }
+        MenuRow(MenuGlyph.GEAR, "기기 설정", "밝기, 날짜, 개발자 옵션") { onSettings(false) }
+        BasicText(
+            "설정 앱에서 뒤로 가면 덱으로 돌아와요.",
+            Modifier.padding(horizontal = 6.dp).alpha(.7f),
+            style = legend.copy(lineHeight = 1.45.em),
+        )
+    }
+}
+
+/** 덱 밖(설정 앱)으로 나가는 줄. 오른쪽 끝의 ↗ 가 그 표시다. */
+@Composable
+private fun MenuRow(glyph: MenuGlyph, title: String, subtitle: String, onPress: () -> Unit) {
+    val type = LocalType.current
+    KeyFrame(Modifier.fillMaxWidth().heightIn(min = 58.dp), onPress) { ink ->
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+            Glyph(glyph, ink.color, ink.iconGlow, 22.dp)
+            Column(Modifier.weight(1f)) {
+                Label(title, ink, 1.08f)
+                BasicText(
+                    subtitle,
+                    Modifier.alpha(.75f),
+                    style = type.small.copy(color = ink.color, shadow = ink.shadow),
+                    // 글꼴이 큰 테마에서도 잘리지 않게 두 줄까지 쓴다
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Glyph(MenuGlyph.OUT, ink.color, ink.iconGlow, 16.dp)
+        }
+    }
+}
+
+/** 메뉴의 선 그림. 24×24 칸에 굵기 2 로 그린다. [dots] 는 칠한 점이다. */
+private enum class MenuGlyph(lines: String?, val dots: List<Offset> = emptyList(), val dotRadius: Float = 1.3f) {
+    WIFI("M2.5 9a14 14 0 0 1 19 0M5.8 12.4a9.2 9.2 0 0 1 12.4 0M9.1 15.8a4.5 4.5 0 0 1 5.8 0", listOf(Offset(12f, 19f))),
+    GEAR(
+        "M18.4 12a6.4 6.4 0 1 1-12.8 0a6.4 6.4 0 1 1 12.8 0zM14.5 12a2.5 2.5 0 1 1-5 0a2.5 2.5 0 1 1 5 0z" +
+            "M12 2.6v3M12 18.4v3M2.6 12h3M18.4 12h3M5.4 5.4l2.1 2.1M16.5 16.5l2.1 2.1M5.4 18.6l2.1-2.1M16.5 7.5l2.1-2.1",
+    ),
+    OUT("M14 4.5h5.5V10M19.5 4.5L11 13M18 14v4.5a1 1 0 0 1-1 1H5.5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1H10"),
+    CLOSE("M14.5 5.5L8 12l6.5 6.5"),
+
+    /** 잡는 곳임을 알리는 점 여섯 개 */
+    GRIP(null, listOf(9 to 6, 15 to 6, 9 to 12, 15 to 12, 9 to 18, 15 to 18).map { Offset(it.first.toFloat(), it.second.toFloat()) }, 1.6f);
+
+    val path = lines?.let { PathParser().parsePathString(it).toPath() }
+}
+
+@Composable
+private fun Glyph(glyph: MenuGlyph, color: Color, glow: Color?, size: Dp) {
+    Canvas(Modifier.size(size)) {
+        scale(this.size.width / 24f, pivot = Offset.Zero) {
+            if (glow != null) {
+                val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    this.color = glow.toArgb()
+                    maskFilter = BlurMaskFilter(1.4f, BlurMaskFilter.Blur.NORMAL)
+                    style = Paint.Style.STROKE
+                    strokeWidth = 2f
+                    strokeCap = Paint.Cap.ROUND
+                    strokeJoin = Paint.Join.ROUND
+                }
+                drawIntoCanvas { canvas ->
+                    glyph.path?.let { canvas.nativeCanvas.drawPath(it.asAndroidPath(), paint) }
+                    paint.style = Paint.Style.FILL
+                    glyph.dots.forEach { canvas.nativeCanvas.drawCircle(it.x, it.y, glyph.dotRadius, paint) }
+                }
+            }
+            glyph.path?.let { drawPath(it, color, style = Stroke(2f, cap = StrokeCap.Round, join = StrokeJoin.Round)) }
+            glyph.dots.forEach { drawCircle(color, glyph.dotRadius, it) }
+        }
+    }
+}

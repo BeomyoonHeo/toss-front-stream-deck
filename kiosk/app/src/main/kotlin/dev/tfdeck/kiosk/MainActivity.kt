@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -21,6 +22,7 @@ import dev.tfdeck.kiosk.ui.IdleScreen
 import kotlinx.coroutines.delay
 
 private const val DIM_AFTER_MS = 60_000L
+private const val HANDLE = "handle"
 
 class MainActivity : ComponentActivity() {
     private lateinit var lockdown: Lockdown
@@ -36,6 +38,13 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val app = application as DeckApplication
         lockdown = Lockdown(this).apply { prepare() }
+        // 메뉴 손잡이를 놓은 높이. 다시 켜도 그 자리에 둔다.
+        val prefs = getSharedPreferences("ui", MODE_PRIVATE)
+        var handle by mutableFloatStateOf(prefs.getFloat(HANDLE, .42f))
+        val moveHandle = { position: Float ->
+            handle = position
+            prefs.edit().putFloat(HANDLE, position).apply()
+        }
         setContent {
             val state by app.deck.state.collectAsState()
             val online = state.link is Link.Online
@@ -59,7 +68,7 @@ class MainActivity : ComponentActivity() {
                 idle = true
             }
             Box(Modifier.fillMaxSize()) {
-                DeckScreen(state, app.themes, app.icons, app.deck, lockdown::openSettings)
+                DeckScreen(state, app.themes, app.icons, app.deck, handle, moveHandle, lockdown::openSettings)
                 if (idle) IdleScreen(remember(setting?.file, state.assetRevision) { app.idleFiles.shown(setting?.file) })
             }
         }

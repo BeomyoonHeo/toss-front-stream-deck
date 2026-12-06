@@ -57,7 +57,7 @@ class Lockdown(private val activity: Activity) {
      */
     fun lock() {
         if (!isOwner) return
-        // 관리 메뉴에서 Wi-Fi 를 잡을 수 있게 설정 앱만 같이 허용한다
+        // 덱 메뉴에서 Wi-Fi 를 잡을 수 있게 설정 앱만 같이 허용한다
         policy.setLockTaskPackages(admin, arrayOf(activity.packageName, SETTINGS_PACKAGE))
         val home = IntentFilter(Intent.ACTION_MAIN).apply {
             addCategory(Intent.CATEGORY_HOME)
