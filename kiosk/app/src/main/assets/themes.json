@@ -517,6 +517,809 @@
           "size": 12
         }
       }
+    },
+    {
+      "id": "amber",
+      "name": "앰버 단말기",
+      "colors": {
+        "plate": "#0A0603",
+        "legend": "#C07A00",
+        "key": "#130B03",
+        "edge": "#3B2606",
+        "ink": "#FFB000",
+        "well": "#0D0804",
+        "lit": "#FFB000",
+        "litInk": "#140A00",
+        "levelFill": "#FFB000",
+        "track": "#2A1A04",
+        "peak": "#FF6A1A",
+        "glass": "#080402",
+        "glassInk": "#FFB000",
+        "glassInk2": "#B57300",
+        "progress": "#FFB000",
+        "glow": "rgba(255,176,0,.55)"
+      },
+      "shape": {
+        "keyRadius": 2,
+        "windowRadius": 2,
+        "border": 1
+      },
+      "style": {
+        "depth": "flat",
+        "lit": "fill",
+        "level": "segments",
+        "glow": "all",
+        "texture": "crt",
+        "ghostDigits": false,
+        "dither": false,
+        "pixelFont": false,
+        "glowRadius": 6
+      },
+      "icons": {
+        "mode": "ramp",
+        "dark": "#130B03",
+        "light": "#FFB000",
+        "gamma": 1.3
+      },
+      "fonts": {
+        "label": {
+          "families": [
+            "Nanum Gothic Coding"
+          ],
+          "weight": 700,
+          "size": 13.5
+        },
+        "number": {
+          "families": [
+            "VT323"
+          ],
+          "weight": 400,
+          "size": 50,
+          "sizeCompact": 40,
+          "unitScale": 0.5
+        },
+        "title": {
+          "families": [
+            "Nanum Gothic Coding"
+          ],
+          "weight": 700,
+          "size": 15
+        },
+        "small": {
+          "families": [
+            "Nanum Gothic Coding"
+          ],
+          "weight": 400,
+          "size": 12
+        }
+      }
+    },
+    {
+      "id": "hifi",
+      "name": "하이파이",
+      "colors": {
+        "plate": "#C9CCCE",
+        "legend": "#2B2D2F",
+        "key": "#141516",
+        "edge": "#7A7E81",
+        "ink": "#E9E3D2",
+        "well": "#B9BCBE",
+        "lit": "#FFB347",
+        "litInk": "#FFB347",
+        "levelFill": "#FFB347",
+        "track": "#2A2B2C",
+        "peak": "#E5432E",
+        "glass": "#F2E4BB",
+        "glassInk": "#1C1A16",
+        "glassInk2": "#7A6640",
+        "progress": "#C0281C",
+        "glow": "rgba(255,179,71,.7)"
+      },
+      "shape": {
+        "keyRadius": 3,
+        "windowRadius": 4,
+        "border": 1.5
+      },
+      "style": {
+        "depth": "flat",
+        "lit": "caption",
+        "level": "segments",
+        "glow": "lit",
+        "texture": "brushed",
+        "ghostDigits": false,
+        "dither": false,
+        "pixelFont": false,
+        "glowRadius": 7
+      },
+      "icons": {
+        "mode": "ramp",
+        "dark": "#141516",
+        "light": "#E9E3D2",
+        "gamma": 1.2
+      },
+      "fonts": {
+        "label": {
+          "families": [
+            "Gothic A1"
+          ],
+          "weight": 700,
+          "size": 12,
+          "tracking": 0.06
+        },
+        "number": {
+          "families": [
+            "Michroma"
+          ],
+          "weight": 400,
+          "size": 28,
+          "sizeCompact": 22,
+          "unitScale": 0.45
+        },
+        "title": {
+          "families": [
+            "Gothic A1"
+          ],
+          "weight": 800,
+          "size": 15
+        },
+        "small": {
+          "families": [
+            "Gothic A1"
+          ],
+          "weight": 700,
+          "size": 12
+        }
+      }
+    },
+    {
+      "id": "console",
+      "name": "우주선 콘솔",
+      "colors": {
+        "plate": "#000000",
+        "legend": "#FF9C00",
+        "key": "#FF9C00",
+        "keyPalette": [
+          "#FF9C00",
+          "#CC99CC",
+          "#9999FF",
+          "#FFCC99",
+          "#CC6666",
+          "#FF9C00",
+          "#9999FF",
+          "#FFCC99"
+        ],
+        "edge": "#FF9C00",
+        "ink": "#000000",
+        "well": "#111111",
+        "lit": "#F4F1FF",
+        "litInk": "#000000",
+        "levelFill": "#000000",
+        "track": "rgba(0,0,0,.22)",
+        "glass": "#000000",
+        "glassInk": "#FF9C00",
+        "glassInk2": "#9999FF",
+        "progress": "#CC99CC",
+        "legendBar": [
+          "#FF9C00",
+          "#CC99CC",
+          "#9999FF"
+        ],
+        "windowBar": "#FF9C00"
+      },
+      "shape": {
+        "keyRadius": 34,
+        "windowRadius": 0,
+        "border": 0,
+        "corners": "left"
+      },
+      "style": {
+        "depth": "flat",
+        "lit": "fill",
+        "level": "segments",
+        "glow": "none",
+        "texture": "none",
+        "ghostDigits": false,
+        "dither": false,
+        "pixelFont": false,
+        "labelAlign": "end"
+      },
+      "icons": {
+        "mode": "ramp",
+        "dark": "#000000",
+        "light": "#FFCC99",
+        "gamma": 1
+      },
+      "fonts": {
+        "label": {
+          "families": [
+            "Do Hyeon"
+          ],
+          "weight": 400,
+          "size": 17,
+          "tracking": 0.02
+        },
+        "number": {
+          "families": [
+            "Antonio"
+          ],
+          "weight": 700,
+          "size": 44,
+          "sizeCompact": 34,
+          "unitScale": 0.42
+        },
+        "title": {
+          "families": [
+            "Do Hyeon"
+          ],
+          "weight": 400,
+          "size": 19
+        },
+        "small": {
+          "families": [
+            "Do Hyeon"
+          ],
+          "weight": 400,
+          "size": 14
+        }
+      }
+    },
+    {
+      "id": "synth",
+      "name": "신시사이저",
+      "colors": {
+        "plate": "#D8DADB",
+        "legend": "#55595C",
+        "key": "#EDEEEE",
+        "edge": "#B6B9BB",
+        "ink": "#1B1C1D",
+        "well": "#CDD0D1",
+        "lit": "#1B1C1D",
+        "litInk": "#F4F4F4",
+        "levelFill": "#1B1C1D",
+        "track": "#CBCED0",
+        "glass": "#050505",
+        "glassInk": "#F4F4F4",
+        "glassInk2": "#8B9094",
+        "progress": "#2F6FE4",
+        "accentPalette": [
+          "#2F6FE4",
+          "#2EAF74",
+          "#FFFFFF",
+          "#FF5A1F"
+        ]
+      },
+      "shape": {
+        "keyRadius": 6,
+        "windowRadius": 8,
+        "border": 1
+      },
+      "style": {
+        "depth": "flat",
+        "lit": "fill",
+        "level": "round",
+        "glow": "none",
+        "texture": "none",
+        "ghostDigits": false,
+        "dither": false,
+        "pixelFont": false,
+        "accent": "dot"
+      },
+      "icons": {
+        "mode": "original"
+      },
+      "fonts": {
+        "label": {
+          "families": [
+            "IBM Plex Sans KR"
+          ],
+          "weight": 500,
+          "size": 13
+        },
+        "number": {
+          "families": [
+            "Space Mono"
+          ],
+          "weight": 700,
+          "size": 34,
+          "sizeCompact": 27,
+          "unitScale": 0.45
+        },
+        "title": {
+          "families": [
+            "IBM Plex Sans KR"
+          ],
+          "weight": 600,
+          "size": 15
+        },
+        "small": {
+          "families": [
+            "IBM Plex Sans KR"
+          ],
+          "weight": 500,
+          "size": 12
+        }
+      }
+    },
+    {
+      "id": "blueprint",
+      "name": "청사진",
+      "colors": {
+        "plate": "#1C4C88",
+        "legend": "#CFE0F5",
+        "key": "#1C4C88",
+        "edge": "rgba(232,241,251,.75)",
+        "ink": "#F2F7FD",
+        "well": "#1C4C88",
+        "lit": "#F2F7FD",
+        "litInk": "#1C4C88",
+        "levelFill": "#F2F7FD",
+        "track": "transparent",
+        "glass": "#163F72",
+        "glassInk": "#F2F7FD",
+        "glassInk2": "#A9C4E6",
+        "progress": "#F2F7FD"
+      },
+      "shape": {
+        "keyRadius": 0,
+        "windowRadius": 0,
+        "border": 1.5
+      },
+      "style": {
+        "depth": "flat",
+        "lit": "fill",
+        "level": "bar",
+        "glow": "none",
+        "texture": "grid",
+        "ghostDigits": false,
+        "dither": false,
+        "pixelFont": false,
+        "frame": "ticks"
+      },
+      "icons": {
+        "mode": "threshold",
+        "dark": "#1C4C88",
+        "light": "#F2F7FD",
+        "threshold": 0.55
+      },
+      "fonts": {
+        "label": {
+          "families": [
+            "Nanum Gothic Coding"
+          ],
+          "weight": 700,
+          "size": 13.5
+        },
+        "number": {
+          "families": [
+            "Share Tech Mono"
+          ],
+          "weight": 400,
+          "size": 40,
+          "sizeCompact": 30,
+          "unitScale": 0.45
+        },
+        "title": {
+          "families": [
+            "Nanum Gothic Coding"
+          ],
+          "weight": 700,
+          "size": 15
+        },
+        "small": {
+          "families": [
+            "Nanum Gothic Coding"
+          ],
+          "weight": 400,
+          "size": 12
+        }
+      }
+    },
+    {
+      "id": "riso",
+      "name": "리소 인쇄",
+      "colors": {
+        "plate": "#F3EEE4",
+        "legend": "#3D5588",
+        "key": "#FF48B0",
+        "keyPalette": [
+          "#FF48B0",
+          "#FFE14D",
+          "#FF48B0",
+          "#7FD1AE",
+          "#FFE14D"
+        ],
+        "edge": "#3D5588",
+        "ink": "#2B3F6E",
+        "well": "#E9E2D4",
+        "lit": "#3D5588",
+        "litInk": "#F3EEE4",
+        "levelFill": "#3D5588",
+        "track": "transparent",
+        "glass": "#3D5588",
+        "glassInk": "#F3EEE4",
+        "glassInk2": "#FFB3DA",
+        "progress": "#FF48B0"
+      },
+      "shape": {
+        "keyRadius": 4,
+        "windowRadius": 4,
+        "border": 0
+      },
+      "style": {
+        "depth": "offset",
+        "lit": "fill",
+        "level": "bar",
+        "glow": "none",
+        "texture": "grain",
+        "ghostDigits": false,
+        "dither": true,
+        "pixelFont": false
+      },
+      "icons": {
+        "mode": "ramp",
+        "dark": "#3D5588",
+        "light": "#FF48B0",
+        "gamma": 1
+      },
+      "fonts": {
+        "label": {
+          "families": [
+            "Black Han Sans"
+          ],
+          "weight": 400,
+          "size": 15
+        },
+        "number": {
+          "families": [
+            "Archivo Black"
+          ],
+          "weight": 400,
+          "size": 36,
+          "sizeCompact": 27,
+          "unitScale": 0.45
+        },
+        "title": {
+          "families": [
+            "Black Han Sans"
+          ],
+          "weight": 400,
+          "size": 17
+        },
+        "small": {
+          "families": [
+            "Gothic A1"
+          ],
+          "weight": 700,
+          "size": 12
+        }
+      }
+    },
+    {
+      "id": "dancheong",
+      "name": "단청",
+      "colors": {
+        "plate": "#7A3226",
+        "legend": "#F2EBDD",
+        "key": "#3F7A62",
+        "edge": "#1B1B1B",
+        "ink": "#F7F1E4",
+        "well": "#6A2A20",
+        "lit": "#E0522F",
+        "litInk": "#FFF6E6",
+        "levelFill": "#F0B53D",
+        "track": "#2B5544",
+        "peak": "#E0522F",
+        "glass": "#1B1B1B",
+        "glassInk": "#F2EBDD",
+        "glassInk2": "#F0B53D",
+        "progress": "#E0522F",
+        "band": [
+          "#1B1B1B",
+          "#F2EBDD",
+          "#E0522F",
+          "#F0B53D",
+          "#2D5E9E",
+          "#F2EBDD",
+          "#1B1B1B"
+        ]
+      },
+      "shape": {
+        "keyRadius": 3,
+        "windowRadius": 3,
+        "border": 2
+      },
+      "style": {
+        "depth": "flat",
+        "lit": "fill",
+        "level": "segments",
+        "glow": "none",
+        "texture": "none",
+        "ghostDigits": false,
+        "dither": false,
+        "pixelFont": false,
+        "frame": "double",
+        "accent": "band"
+      },
+      "icons": {
+        "mode": "ramp",
+        "dark": "#1B1B1B",
+        "light": "#F7F1E4",
+        "gamma": 1.1
+      },
+      "fonts": {
+        "label": {
+          "families": [
+            "Gowun Batang"
+          ],
+          "weight": 700,
+          "size": 14
+        },
+        "number": {
+          "families": [
+            "Gowun Batang"
+          ],
+          "weight": 700,
+          "size": 40,
+          "sizeCompact": 31,
+          "unitScale": 0.42
+        },
+        "title": {
+          "families": [
+            "Gowun Batang"
+          ],
+          "weight": 700,
+          "size": 16
+        },
+        "small": {
+          "families": [
+            "Gowun Batang"
+          ],
+          "weight": 700,
+          "size": 12
+        }
+      }
+    },
+    {
+      "id": "metro",
+      "name": "노선도",
+      "colors": {
+        "plate": "#F3F4F5",
+        "legend": "#5F666D",
+        "key": "#FFFFFF",
+        "edge": "#D6DADE",
+        "ink": "#1B1E22",
+        "well": "#E8EAEC",
+        "lit": "#1B1E22",
+        "litInk": "#FFFFFF",
+        "levelFill": "#1B1E22",
+        "track": "#E3E6E8",
+        "glass": "#16181A",
+        "glassInk": "#FFFFFF",
+        "glassInk2": "#FFB300",
+        "progress": "#FFB300",
+        "accentPalette": [
+          "#0052A4",
+          "#00A84D",
+          "#EF7C1C",
+          "#00A5DE",
+          "#996CAC",
+          "#CD7C2F",
+          "#747F00",
+          "#E6186C"
+        ]
+      },
+      "shape": {
+        "keyRadius": 14,
+        "windowRadius": 12,
+        "border": 1
+      },
+      "style": {
+        "depth": "flat",
+        "lit": "fill",
+        "level": "round",
+        "glow": "none",
+        "texture": "none",
+        "ghostDigits": false,
+        "dither": false,
+        "pixelFont": false,
+        "accent": "badge",
+        "litPalette": true
+      },
+      "icons": {
+        "mode": "original"
+      },
+      "fonts": {
+        "label": {
+          "families": [
+            "Gothic A1"
+          ],
+          "weight": 800,
+          "size": 13.5
+        },
+        "number": {
+          "families": [
+            "Gothic A1"
+          ],
+          "weight": 800,
+          "size": 38,
+          "sizeCompact": 29,
+          "unitScale": 0.45
+        },
+        "title": {
+          "families": [
+            "Gothic A1"
+          ],
+          "weight": 800,
+          "size": 15
+        },
+        "small": {
+          "families": [
+            "Gothic A1"
+          ],
+          "weight": 700,
+          "size": 12
+        }
+      }
+    },
+    {
+      "id": "synthwave",
+      "name": "신스웨이브",
+      "colors": {
+        "plate": "#12002B",
+        "legend": "#FF7EB6",
+        "key": "rgba(18,0,43,.62)",
+        "edge": "#FF3D81",
+        "ink": "#F8F1FF",
+        "well": "rgba(18,0,43,.5)",
+        "lit": "#FF3D81",
+        "litInk": "#12002B",
+        "levelFill": "#00D1FF",
+        "track": "rgba(0,209,255,.16)",
+        "peak": "#FF3D81",
+        "glass": "rgba(8,0,22,.78)",
+        "glassInk": "#F8F1FF",
+        "glassInk2": "#00D1FF",
+        "progress": "#FFB703",
+        "glow": "rgba(255,61,129,.75)",
+        "plateGradient": [
+          "#0B0020",
+          "#2A0F5E",
+          "#6A1B6E"
+        ],
+        "edgePalette": [
+          "#FF3D81",
+          "#00D1FF"
+        ]
+      },
+      "shape": {
+        "keyRadius": 8,
+        "windowRadius": 8,
+        "border": 1.5
+      },
+      "style": {
+        "depth": "flat",
+        "lit": "fill",
+        "level": "segments",
+        "glow": "all",
+        "texture": "horizon",
+        "ghostDigits": false,
+        "dither": false,
+        "pixelFont": false,
+        "glowRadius": 6,
+        "frame": "neon"
+      },
+      "icons": {
+        "mode": "ramp",
+        "dark": "#12002B",
+        "light": "#00D1FF",
+        "gamma": 1.1
+      },
+      "fonts": {
+        "label": {
+          "families": [
+            "Orbit"
+          ],
+          "weight": 400,
+          "size": 13.5,
+          "tracking": 0.02
+        },
+        "number": {
+          "families": [
+            "Audiowide"
+          ],
+          "weight": 400,
+          "size": 34,
+          "sizeCompact": 27,
+          "unitScale": 0.45
+        },
+        "title": {
+          "families": [
+            "Orbit"
+          ],
+          "weight": 400,
+          "size": 15
+        },
+        "small": {
+          "families": [
+            "Orbit"
+          ],
+          "weight": 400,
+          "size": 12
+        }
+      }
+    },
+    {
+      "id": "aqua",
+      "name": "아쿠아",
+      "colors": {
+        "plate": "#EDEDED",
+        "legend": "#4A4A4A",
+        "key": "#F4F4F4",
+        "edge": "#8A8A8A",
+        "ink": "#1E1E1E",
+        "well": "#E2E2E2",
+        "lit": "#2F74CF",
+        "litInk": "#FFFFFF",
+        "litEdge": "#1F5AA8",
+        "levelFill": "#2F74CF",
+        "track": "#DCDCDC",
+        "glass": "#DFE6CF",
+        "glassInk": "#1E1E1E",
+        "glassInk2": "#5A604E",
+        "progress": "#3A3A3A",
+        "keyBottom": "#D2D2D2",
+        "litBottom": "#8BCBF6"
+      },
+      "shape": {
+        "keyRadius": 16,
+        "windowRadius": 10,
+        "border": 1
+      },
+      "style": {
+        "depth": "gloss",
+        "lit": "fill",
+        "level": "round",
+        "glow": "none",
+        "texture": "pinstripe",
+        "ghostDigits": false,
+        "dither": false,
+        "pixelFont": false
+      },
+      "icons": {
+        "mode": "original"
+      },
+      "fonts": {
+        "label": {
+          "families": [
+            "Gothic A1"
+          ],
+          "weight": 700,
+          "size": 13
+        },
+        "number": {
+          "families": [
+            "Gothic A1"
+          ],
+          "weight": 800,
+          "size": 36,
+          "sizeCompact": 27,
+          "unitScale": 0.45
+        },
+        "title": {
+          "families": [
+            "Gothic A1"
+          ],
+          "weight": 800,
+          "size": 15
+        },
+        "small": {
+          "families": [
+            "Gothic A1"
+          ],
+          "weight": 700,
+          "size": 12
+        }
+      }
     }
   ]
 }

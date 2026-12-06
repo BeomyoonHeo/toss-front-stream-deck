@@ -16,7 +16,8 @@ namespace TFDeck.App;
 
 /// <summary>키 안의 글자와 그림이 쓰는 색</summary>
 /// <param name="Glow">글자에 두르는 빛</param>
-public sealed record Ink(Color Color, Color? Glow)
+/// <param name="Accent">이 키의 장식 색 (accentPalette)</param>
+public sealed record Ink(Color Color, Color? Glow, Color? Accent = null)
 {
     public SolidColorBrush Brush => Ui.Brush(Color);
 }
@@ -47,8 +48,15 @@ public static class DeckDraw
     private static readonly Color BevelLight = Color.FromRgb(0xDF, 0xDF, 0xDF);
     private const double Hairline = 1;
 
-    /// <summary>둥근 면</summary>
-    private static Border Rounded(Color color, double radius) => new() { Background = Ui.Brush(color), CornerRadius = new CornerRadius(radius) };
+    /// <summary>표시창 왼쪽 끝 막대의 너비 (colors.windowBar)</summary>
+    public const double WindowBar = 24;
+
+    /// <summary>둥근 면. left 면 왼쪽만 radius 로 둥글고 오른쪽은 거의 각지다 (Corners.Left).</summary>
+    private static Border Rounded(Color color, double radius, bool left = false)
+    {
+        var small = left ? Math.Min(radius, 4) : radius;
+        return new() { Background = Ui.Brush(color), CornerRadius = new CornerRadius(radius, small, small, radius) };
+    }
 
     private static T Offset<T>(this T element, double x, double y) where T : UIElement
     {
@@ -56,38 +64,61 @@ public static class DeckDraw
         return element;
     }
 
-    /// <summary>키의 면. 입체 방식과 켜짐 방식에 따라 그린다 (keyFace).</summary>
-    public static UIElement KeyFace(DeckTheme theme, Color face, bool on)
+    /// <summary>
+    /// 키의 면. 입체 방식과 켜짐 방식에 따라 그린다 (keyFace).
+    /// index 는 키마다 돌려 쓰는 색(edgePalette, accentPalette)을 고르는 데 쓰고, decorated 인 키에만 장식을 그린다.
+    /// </summary>
+    public static UIElement KeyFace(DeckTheme theme, Color face, bool on, int index = 0, bool decorated = false)
     {
         var c = theme.Colors;
         var s = theme.Style;
         var radius = theme.Shape.KeyRadius;
         var border = theme.Shape.Border;
+        var left = theme.Shape.Corners == DeckTheme.Corners.Left;
         var litFill = on && s.Lit == DeckTheme.Lit.Fill;
+        var edge = (c.EdgePalette is { Length: > 0 } edges ? edges[index % edges.Length] : c.Edge).ToColor();
         var layers = new Grid();
         if (on && s.Glow == DeckTheme.Glow.All && c.Glow is { } glow) layers.Children.Add(Rounded(glow.ToColor(), radius).Blur(5));
         switch (s.Depth)
         {
             case Depth.Raised:
-                layers.Children.Add(Rounded((litFill ? c.LitEdge ?? c.Edge : c.Edge).ToColor(), radius).Offset(0, 2));
-                layers.Children.Add(Rounded(face, radius));
+                layers.Children.Add(Rounded(litFill ? c.LitEdge?.ToColor() ?? edge : edge, radius, left).Offset(0, 2));
+                layers.Children.Add(Rounded(face, radius, left));
                 break;
             case Depth.Flat:
-                layers.Children.Add(Rounded(face, radius));
-                layers.Children.Add(InsetFrame((litFill ? c.Lit : c.Edge).ToColor(), border, radius));
+                var line = litFill ? face : edge;
+                if (s.Frame == DeckTheme.Frame.Neon) layers.Children.Add(Neon(line, radius));
+                layers.Children.Add(Rounded(face, radius, left));
+                var dashed = s.Frame == DeckTheme.Frame.Ticks && !litFill;
+                layers.Children.Add(InsetFrame(line, border, radius, dashed ? [4, 3] : null, left));
                 break;
             case Depth.Offset:
-                layers.Children.Add(Rounded(c.Edge.ToColor(), radius).Offset(4, 4));
-                layers.Children.Add(Rounded(face, radius));
-                layers.Children.Add(InsetFrame(c.Edge.ToColor(), border, radius));
+                layers.Children.Add(Rounded(edge, radius, left).Offset(4, 4));
+                layers.Children.Add(Rounded(face, radius, left));
+                layers.Children.Add(InsetFrame(edge, border, radius, left: left));
                 break;
             case Depth.Bevel:
                 layers.Children.Add(new Rectangle { Fill = on ? Checker(c.Key.ToColor()) : Ui.Brush(face) });
                 layers.Children.Add(on
-                    ? Bevel(Colors.Black, Colors.White, c.Edge.ToColor(), BevelLight, topLeftOnTop: true)
-                    : Bevel(Colors.White, Colors.Black, BevelLight, c.Edge.ToColor(), topLeftOnTop: false));
+                    ? Bevel(Colors.Black, Colors.White, edge, BevelLight, topLeftOnTop: true)
+                    : Bevel(Colors.White, Colors.Black, BevelLight, edge, topLeftOnTop: false));
+                break;
+            case Depth.Gloss:
+                layers.Children.Add(Gloss(face, (litFill ? c.LitBottom : c.KeyBottom)?.ToColor() ?? face, litFill ? c.LitEdge?.ToColor() ?? edge : edge, border, radius, litFill));
                 break;
         }
+        switch (s.Frame)
+        {
+            case DeckTheme.Frame.Ticks:
+                layers.Children.Add(Ticks(c.Ink.ToColor()));
+                break;
+            case DeckTheme.Frame.Double:
+                const double gap = 1.5;
+                layers.Children.Add(InsetFrame((litFill ? c.LitInk : c.Ink).ToColor(), gap, Math.Max(0, radius - border - gap), left: left)
+                    .With(f => f.Margin = new Thickness(border + gap)));
+                break;
+        }
+        if (decorated && Accent(theme, index) is { } accent) layers.Children.Add(accent);
         if (on && s.Lit == DeckTheme.Lit.Caption)
         {
             // 키는 그대로 두고 안쪽 테두리에 불이 들어온다
@@ -106,17 +137,105 @@ public static class DeckDraw
         return layers;
     }
 
+    /// <summary>젤 키: 위아래로 칠하고, 아래에서 올라오는 반사광과 위쪽 광택을 얹는다</summary>
+    private static UIElement Gloss(Color top, Color bottom, Color edge, double border, double radius, bool lit)
+    {
+        var corner = new CornerRadius(radius);
+        // 아래쪽 반사광. Compose 의 Color.Transparent 처럼 투명한 검정에서 시작한다.
+        var reflection = new LinearGradientBrush(Color.FromArgb(0, 0, 0, 0), Color.FromArgb(115, 255, 255, 255), new Point(0, 0.55), new Point(0, 1));
+        reflection.Freeze();
+        var shine = new Painted((dc, size) =>
+        {
+            var side = size.Width * 0.07;
+            const double from = 3;
+            var to = size.Height * 0.48;
+            if (to <= from) return;
+            var r = new Size(Math.Max(0, radius - from), Math.Max(0, radius - from));
+            var curve = new Size(size.Width * 0.4, 14);
+            var brush = new LinearGradientBrush(Color.FromArgb(242, 255, 255, 255), Color.FromArgb((byte)(lit ? 31 : 64), 255, 255, 255), 90);
+            dc.DrawGeometry(brush, null, RoundRect(new Rect(side, from, Math.Max(0, size.Width - side * 2), to - from), r, r, curve, curve));
+        });
+        return Ui.Layers(
+            new Border { Background = Ui.Brush(Color.FromArgb(56, 0, 0, 0)), CornerRadius = corner }.Offset(0, 1.5),
+            new Border { Background = new LinearGradientBrush(top, bottom, 90), CornerRadius = corner },
+            new Border { Background = reflection, CornerRadius = corner },
+            InsetFrame(edge, border, radius),
+            shine);
+    }
+
+    /// <summary>테두리 색이 번진 빛 (Frame.Neon). 굵기 3 의 선을 상자 가장자리에 걸쳐 흐린다.</summary>
+    private static UIElement Neon(Color color, double radius) =>
+        new Rectangle { Stroke = Ui.Brush(color), StrokeThickness = 3, RadiusX = radius, RadiusY = radius, Margin = new Thickness(-1.5) }.Blur(4);
+
+    /// <summary>상자 바깥 네 모서리의 재단 표시</summary>
+    private static UIElement Ticks(Color color) => new Painted((dc, size) =>
+    {
+        const double away = 5, length = 11, width = 1.5;
+        var brush = Ui.Brush(color);
+        var (l, t, r, b) = (-away, -away, size.Width + away, size.Height + away);
+        Rect[] marks =
+        [
+            new(l, t, length, width), new(l, t, width, length),
+            new(r - length, t, length, width), new(r - width, t, width, length),
+            new(l, b - width, length, width), new(l, b - length, width, length),
+            new(r - length, b - width, length, width), new(r - width, b - length, width, length),
+        ];
+        foreach (var mark in marks) dc.DrawRectangle(brush, null, mark);
+    });
+
+    /// <summary>키 장식: 색 점이나 머리 띠. 배지는 아이콘과 함께 KeyIconView 에서 그린다.</summary>
+    private static UIElement? Accent(DeckTheme theme, int index)
+    {
+        var c = theme.Colors;
+        switch (theme.Style.Accent)
+        {
+            case DeckTheme.Accent.Dot when c.AccentPalette is { Length: > 0 } palette:
+                const double r = 5;
+                var color = palette[index % palette.Length].ToColor();
+                var dot = new Ellipse
+                {
+                    Width = r * 2,
+                    Height = r * 2,
+                    Fill = Ui.Brush(color),
+                    HorizontalAlignment = HorizontalAlignment.Right,
+                    VerticalAlignment = VerticalAlignment.Top,
+                    Margin = new Thickness(0, 15 - r, 15 - r, 0),
+                };
+                // 흰 점은 테두리를 둘러야 보인다
+                if (Luminance(color) > 0.9)
+                {
+                    dot.Stroke = c.Edge.Brush();
+                    dot.StrokeThickness = Hairline;
+                }
+                return dot;
+            case DeckTheme.Accent.Band when c.Band is { Length: > 0 } stripes:
+                const double inset = 6;
+                var band = new StackPanel { VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(inset, inset, inset, 0) };
+                foreach (var stripe in stripes) band.Children.Add(new Rectangle { Height = 9.0 / stripes.Length, Fill = stripe.Brush() });
+                return band;
+            default:
+                return null;
+        }
+    }
+
+    /// <summary>상대 밝기 (Compose 의 Color.luminance)</summary>
+    private static double Luminance(Color color)
+    {
+        static double Linear(byte v) => v / 255.0 <= 0.04045 ? v / 255.0 / 12.92 : Math.Pow((v / 255.0 + 0.055) / 1.055, 2.4);
+        return 0.2126 * Linear(color.R) + 0.7152 * Linear(color.G) + 0.0722 * Linear(color.B);
+    }
+
     /// <summary>빈칸 (wellFace)</summary>
     public static UIElement WellFace(DeckTheme theme)
     {
         var c = theme.Colors;
         var radius = theme.Shape.KeyRadius;
         var layers = new Grid();
-        layers.Children.Add(Rounded(c.Well.ToColor(), radius));
+        layers.Children.Add(Rounded(c.Well.ToColor(), radius, theme.Shape.Corners == DeckTheme.Corners.Left));
         if (theme.Style.Dither) layers.Children.Add(new Border { Background = Dots(c.Ink.ToColor()), CornerRadius = new CornerRadius(radius) });
         switch (theme.Style.Depth)
         {
-            case Depth.Raised:
+            case Depth.Raised or Depth.Gloss:
                 layers.Children.Add(SunkenTop(Color.FromArgb(46, 29, 33, 37), 4).ClipRounded(radius));
                 break;
             case Depth.Offset:
@@ -131,35 +250,63 @@ public static class DeckDraw
         return layers;
     }
 
-    /// <summary>미디어 표시창과 안내문의 면 (windowFace). 테두리 안쪽을 잘라 content 를 넣는다.</summary>
+    /// <summary>
+    /// 미디어 표시창과 안내문의 면 (windowFace). 테두리 안쪽을 잘라 content 를 넣는다.
+    /// 테두리 색을 키마다 돌려 쓰는 테마는 마지막 색을 쓴다.
+    /// </summary>
     public static UIElement WindowFace(DeckTheme theme, UIElement content)
     {
         var c = theme.Colors;
+        var s = theme.Style;
         var radius = theme.Shape.WindowRadius;
         var border = theme.Shape.Border;
-        var depth = theme.Style.Depth;
-        var framed = depth is Depth.Flat or Depth.Offset;
+        var depth = s.Depth;
+        var framed = depth is Depth.Flat or Depth.Offset or Depth.Gloss;
+        var edge = (c.EdgePalette is { Length: > 0 } edges ? edges[^1] : c.Edge).ToColor();
         var layers = new Grid();
         if (depth == Depth.Offset) layers.Children.Add(Rounded(c.Edge.ToColor(), radius).Offset(4, 4));
+        if (s.Frame == DeckTheme.Frame.Neon) layers.Children.Add(Neon(edge, radius));
         layers.Children.Add(Rounded(c.Glass.ToColor(), radius));
         switch (depth)
         {
             case Depth.Raised: layers.Children.Add(SunkenTop(Color.FromArgb(128, 0, 0, 0), 5).ClipRounded(radius)); break;
-            case Depth.Flat or Depth.Offset: layers.Children.Add(InsetFrame(c.Edge.ToColor(), border, radius)); break;
+            case Depth.Flat or Depth.Offset: layers.Children.Add(InsetFrame(edge, border, radius)); break;
             case Depth.Bevel: layers.Children.Add(Bevel(c.Edge.ToColor(), Colors.White, Colors.Black, BevelLight, topLeftOnTop: true)); break;
+            case Depth.Gloss:
+                layers.Children.Add(SunkenTop(Color.FromArgb(64, 0, 0, 0), 4).ClipRounded(radius));
+                layers.Children.Add(InsetFrame(c.Edge.ToColor(), border, radius));
+                break;
         }
+        switch (s.Frame)
+        {
+            case DeckTheme.Frame.Ticks:
+                layers.Children.Add(Ticks(c.Ink.ToColor()));
+                break;
+            case DeckTheme.Frame.Double:
+                const double gap = 1.5;
+                layers.Children.Add(InsetFrame(c.GlassInk.ToColor(), gap, Math.Max(0, radius - border - gap)).With(f => f.Margin = new Thickness(border + gap)));
+                break;
+        }
+        var bar = c.WindowBar is { } barColor
+            ? new Border { Width = WindowBar, HorizontalAlignment = HorizontalAlignment.Left, Background = barColor.Brush(), CornerRadius = new CornerRadius(WindowBar, 0, 0, WindowBar) }
+            : null;
+        if (bar is not null) layers.Children.Add(bar);
         var inset = framed ? border : 0;
-        layers.Children.Add(new Border { Child = content, Margin = new Thickness(inset) }.ClipRounded(Math.Max(0, radius - inset)));
+        layers.Children.Add(new Border { Child = content, Margin = new Thickness(inset + (bar is null ? 0 : WindowBar), inset, inset, inset) }.ClipRounded(Math.Max(0, radius - inset)));
         return layers;
     }
 
-    /// <summary>키 하나의 틀. 면을 그리고 안쪽 색을 정해 content 에 넘긴다 (KeyFrame).</summary>
-    public static UIElement KeyFrame(DeckTheme theme, Func<Ink, UIElement> content, bool on = false, int index = 0)
+    /// <summary>
+    /// 키 하나의 틀. 면을 그리고 안쪽 색을 정해 content 에 넘긴다 (KeyFrame).
+    /// index 는 키마다 다른 색을 쓰는 테마에서 색을 고르는 데 쓴다. decorated 인 키(레이아웃의 키)에만 장식을 그린다.
+    /// </summary>
+    public static UIElement KeyFrame(DeckTheme theme, Func<Ink, UIElement> content, bool on = false, int index = 0, bool decorated = false)
     {
         var c = theme.Colors;
         var s = theme.Style;
         var litFill = on && s.Lit == DeckTheme.Lit.Fill;
-        var face = litFill ? c.Lit : c.KeyPalette is { Length: > 0 } palette ? palette[index % palette.Length] : c.Key;
+        ThemeColor? accent = c.AccentPalette is { Length: > 0 } accents ? accents[index % accents.Length] : null;
+        var face = litFill ? (s.LitPalette ? accent ?? c.Lit : c.Lit) : c.KeyPalette is { Length: > 0 } palette ? palette[index % palette.Length] : c.Key;
         var color = !on ? c.Ink : s.Lit == DeckTheme.Lit.Fill ? c.LitInk : c.Lit;
         var glowing = s.Glow switch
         {
@@ -167,8 +314,8 @@ public static class DeckDraw
             DeckTheme.Glow.Lit => on,
             _ => false,
         };
-        var inside = content(new Ink(color.ToColor(), glowing ? c.Glow?.ToColor() : null));
-        return Ui.Layers(KeyFace(theme, face.ToColor(), on), new Border { Child = inside, Margin = new Thickness(theme.Shape.Border) });
+        var inside = content(new Ink(color.ToColor(), glowing ? c.Glow?.ToColor() : null, accent?.ToColor()));
+        return Ui.Layers(KeyFace(theme, face.ToColor(), on, index, decorated), new Border { Child = inside, Margin = new Thickness(theme.Shape.Border) });
     }
 
     /// <summary>레이아웃의 키 (DeckKey). 값이나 막대가 있으면 계기처럼, 없으면 아이콘과 이름만 그린다.</summary>
@@ -177,16 +324,42 @@ public static class DeckDraw
         var on = look.On == true;
         var big = w >= 2 && h >= 2;
         var scale = big ? 1.6 : h >= 2 ? 1.25 : 1;
+        var s = theme.Style;
+        // 머리 띠가 있으면 그만큼 내려 쓴다
+        var band = s.Accent == DeckTheme.Accent.Band ? 10 : 0;
+        var end = s.LabelAlign == DeckTheme.LabelAlign.End;
         return KeyFrame(theme, ink =>
         {
             if (look.Value is null && look.Level is null)
             {
                 var tint = icon?.Tinted == true;
+                if (end)
+                {
+                    // 아이콘은 왼쪽 위, 이름은 오른쪽 아래
+                    var corner = new Grid { Margin = new Thickness(14, 12 + band, 16, 10) };
+                    if (icon is not null)
+                    {
+                        corner.Children.Add(KeyIconView(theme, icon, (tint ? 26 : 30) * scale, ink, on).With(i =>
+                        {
+                            i.HorizontalAlignment = HorizontalAlignment.Left;
+                            i.VerticalAlignment = VerticalAlignment.Top;
+                        }));
+                    }
+                    if (look.Label is { } caption)
+                    {
+                        corner.Children.Add(LabelText(caption, type.Label(w >= 2 || big ? 1.2 : 1), ink, theme).With(t =>
+                        {
+                            t.HorizontalAlignment = HorizontalAlignment.Right;
+                            t.VerticalAlignment = VerticalAlignment.Bottom;
+                        }));
+                    }
+                    return corner;
+                }
                 var size = (tint ? (compact ? 28 : 34) : (compact ? 40 : 48)) * scale;
-                var iconView = icon is null ? null : Icon(theme, icon, size, ink);
+                var iconView = icon is null ? null : KeyIconView(theme, icon, size, ink, on);
                 if (w >= 2 && h == 1)
                 {
-                    var row = new DockPanel { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(16, 0, 16, 0) };
+                    var row = new DockPanel { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(16, band, 16, 0) };
                     if (iconView is not null)
                     {
                         iconView.Margin = new Thickness(0, 0, look.Label is null ? 0 : 14, 0);
@@ -201,22 +374,46 @@ public static class DeckDraw
                 return Ui.VStack((compact ? 6 : 8) * scale, iconView, labelView).With(stack =>
                 {
                     stack.VerticalAlignment = VerticalAlignment.Center;
-                    stack.Margin = new Thickness(10, compact ? 8 : 10, 10, compact ? 8 : 10);
+                    stack.Margin = new Thickness(10, (compact ? 8 : 10) + band, 10, compact ? 8 : 10);
                 });
             }
             var grow = big ? 1.4 : 1;
-            var head = new DockPanel();
-            if (icon is not null) head.Children.Add(Icon(theme, icon, 16 * (big ? 1.3 : 1), ink).With(i => i.Margin = new Thickness(0, 0, look.Label is null ? 0 : 6, 0)));
-            if (look.Label is { } name) head.Children.Add(LabelText(name, type.Label(big ? 1.2 : 1), ink, theme));
+            // 색 점 자리는 비워 둔다
+            var head = new DockPanel { Margin = new Thickness(0, 0, s.Accent == DeckTheme.Accent.Dot ? 14 : 0, 0) };
+            if (icon is not null) head.Children.Add(KeyIconView(theme, icon, 16 * (big ? 1.3 : 1), ink, on).With(i => i.Margin = new Thickness(0, 0, look.Label is null ? 0 : 6, 0)));
+            if (look.Label is { } name)
+            {
+                var label = LabelText(name, type.Label(big ? 1.2 : 1), ink, theme);
+                // end 는 아이콘과 이름을 양끝에 둔다 (하나뿐이면 앞에)
+                if (end && icon is not null) label.HorizontalAlignment = HorizontalAlignment.Right;
+                head.Children.Add(label);
+            }
             // 숫자는 이름과 막대 사이에 남는 자리를 쓴다
             var number = look.Value is { } value
-                ? NumberText(value, theme, type, ink, compact, ghost: !(on && theme.Style.Lit == DeckTheme.Lit.Fill), scale)
-                    .With(n => n.VerticalAlignment = look.Level is null ? VerticalAlignment.Bottom : VerticalAlignment.Center)
+                ? NumberText(value, theme, type, ink, compact, ghost: !(on && theme.Style.Lit == DeckTheme.Lit.Fill), scale).With(n =>
+                {
+                    n.VerticalAlignment = look.Level is null ? VerticalAlignment.Bottom : VerticalAlignment.Center;
+                    n.HorizontalAlignment = end ? HorizontalAlignment.Right : HorizontalAlignment.Left;
+                })
                 : null;
             var level = look.Level is { } l ? LevelBar(theme, l, ink.Color, on, tall: big) : null;
             return Ui.Column(0, (head, GridLength.Auto), (number, new GridLength(1, GridUnitType.Star)), (level, GridLength.Auto)).With(g =>
-                g.Margin = new Thickness((compact ? 11 : 12) * grow, (compact ? 8 : 11) * grow, (compact ? 11 : 12) * grow, (compact ? 10 : 12) * grow));
-        }, on, index);
+                g.Margin = new Thickness((compact ? 11 : 12) * grow, (compact ? 8 : 11) * grow + band, (compact ? 11 : 12) * grow, (compact ? 10 : 12) * grow));
+        }, on, index, decorated: true);
+    }
+
+    /// <summary>
+    /// 키의 아이콘. 배지를 쓰는 테마는 단색 아이콘을 이 키의 색 동그라미에 넣는다.
+    /// 켜지면 동그라미와 아이콘의 색이 서로 바뀐다(동그라미 litInk, 아이콘 키 색).
+    /// </summary>
+    private static FrameworkElement KeyIconView(DeckTheme theme, KeyIcon icon, double size, Ink ink, bool on)
+    {
+        if (theme.Style.Accent != DeckTheme.Accent.Badge || !icon.Tinted || ink.Accent is not { } accent) return Icon(theme, icon, size, ink);
+        var litInk = theme.Colors.LitInk.ToColor();
+        var mark = Icon(theme, icon, size * 0.7, new Ink(on ? accent : litInk, null));
+        mark.HorizontalAlignment = HorizontalAlignment.Center;
+        mark.VerticalAlignment = VerticalAlignment.Center;
+        return new Grid { Width = size * 1.1, Height = size * 1.1, Children = { new Ellipse { Fill = Ui.Brush(on ? litInk : accent) }, mark } };
     }
 
     public static TextBlock LabelText(string text, TextLook look, Ink ink, DeckTheme theme)
@@ -299,13 +496,14 @@ public static class DeckDraw
             bar.Children.Add(segments);
             return bar;
         }
-        var fill = Ui.Row(0,
-            Ui.Fill(new Rectangle { Fill = Ui.Brush(litFill ? ink : c.LevelFill.ToColor()) }, level),
-            Ui.Fill(null, 1 - level));
-        if (s.Depth is Depth.Flat or Depth.Offset)
+        var solid = new Rectangle { Fill = Ui.Brush(litFill ? ink : c.LevelFill.ToColor()) };
+        var fill = Ui.Row(0, Ui.Fill(solid, level), Ui.Fill(null, 1 - level));
+        if (s.Level == DeckTheme.Level.Bar && s.Depth is Depth.Flat or Depth.Offset)
         {
             // 평면과 그림자 방식의 막대는 테두리를 두른다
             const double border = 2;
+            // 테두리가 기기 픽셀에 안 맞으면 채움과 맞닿은 곳에 틈이 비친다. 채움을 테두리 밑까지 넓힌다.
+            solid.Margin = new Thickness(-border / 2, -border / 2, 0, -border / 2);
             var inner = new Grid { Margin = new Thickness(border) };
             if (s.Dither) inner.Children.Add(new Rectangle { Height = 4, Fill = Dots((litFill ? c.LitInk : c.Ink).ToColor()) });
             inner.Children.Add(fill);
@@ -313,6 +511,32 @@ public static class DeckDraw
             {
                 Height = tall ? 16 : 10,
                 Children = { new Rectangle { Fill = c.Track.Brush() }, inner, new Border { BorderBrush = Ui.Brush(ink), BorderThickness = new Thickness(border) } },
+            };
+        }
+        if (s.Depth == Depth.Gloss)
+        {
+            // 젤 막대: 위아래로 칠하고 위쪽에 광택
+            var gel = tall ? 12.0 : 8.0;
+            var round = new CornerRadius(gel / 2);
+            var filled = new Grid
+            {
+                Children =
+                {
+                    new Border { Background = new LinearGradientBrush(c.LevelFill.ToColor(), (c.LitBottom ?? c.LevelFill).ToColor(), 90), CornerRadius = round },
+                    new Border
+                    {
+                        Background = Ui.Brush(Color.FromArgb(102, 255, 255, 255)),
+                        CornerRadius = new CornerRadius(gel * 0.2),
+                        Height = gel * 0.35,
+                        VerticalAlignment = VerticalAlignment.Top,
+                        Margin = new Thickness(gel / 4, 1, gel / 4, 0),
+                    },
+                },
+            };
+            return new Grid
+            {
+                Height = gel,
+                Children = { new Border { Background = c.Track.Brush(), CornerRadius = round }, Ui.Row(0, Ui.Fill(filled, level), Ui.Fill(null, 1 - level)) },
             };
         }
         var height = tall ? 10.0 : 6.0;
@@ -445,9 +669,22 @@ public static class DeckDraw
 
     // MARK: - 선과 무늬
 
-    /// <summary>상자 안쪽에 두르는 테두리. dash 는 Swift 처럼 길이(dp)로 준다.</summary>
-    public static Shape InsetFrame(Color color, double width, double radius, double[]? dash = null)
+    /// <summary>상자 안쪽에 두르는 테두리. dash 는 Swift 처럼 길이(dp)로 준다. left 면 왼쪽만 둥글다 (Corners.Left).</summary>
+    public static FrameworkElement InsetFrame(Color color, double width, double radius, double[]? dash = null, bool left = false)
     {
+        // WPF 의 점선 길이는 선 굵기의 배수다
+        var dashes = dash is not null && width > 0 ? new DoubleCollection(dash.Select(d => d / width)) : null;
+        if (left && width > 0)
+        {
+            var pen = new Pen(Ui.Brush(color), width) { DashStyle = dashes is null ? DashStyles.Solid : new DashStyle(dashes, 0) };
+            pen.Freeze();
+            return new Painted((dc, size) =>
+            {
+                if (size.Width <= width || size.Height <= width) return;
+                var half = width / 2;
+                dc.DrawGeometry(null, pen, OneSided(new Rect(half, half, size.Width - width, size.Height - width), Math.Max(0, radius - half)));
+            });
+        }
         var frame = new Rectangle
         {
             Stroke = Ui.Brush(color),
@@ -456,9 +693,51 @@ public static class DeckDraw
             RadiusY = Math.Max(0, radius - width / 2),
             Visibility = width > 0 ? Visibility.Visible : Visibility.Collapsed,
         };
-        // WPF 의 점선 길이는 선 굵기의 배수다
-        if (dash is not null && width > 0) frame.StrokeDashArray = new DoubleCollection(dash.Select(d => d / width));
+        if (dashes is not null) frame.StrokeDashArray = dashes;
         return frame;
+    }
+
+    /// <summary>왼쪽만 radius 로 둥글고 오른쪽은 거의 각진 사각형 (Corners.Left)</summary>
+    private static Geometry OneSided(Rect rect, double radius)
+    {
+        var big = new Size(radius, radius);
+        var small = new Size(Math.Min(radius, 4), Math.Min(radius, 4));
+        return RoundRect(rect, big, small, small, big);
+    }
+
+    /// <summary>모서리마다 반지름(가로, 세로)이 다른 둥근 사각형. 반지름이 변보다 길면 Skia 처럼 모두 같은 비율로 줄인다.</summary>
+    private static Geometry RoundRect(Rect r, Size topLeft, Size topRight, Size bottomRight, Size bottomLeft)
+    {
+        double[] fits =
+        [
+            1,
+            r.Width / (topLeft.Width + topRight.Width), r.Width / (bottomLeft.Width + bottomRight.Width),
+            r.Height / (topLeft.Height + bottomLeft.Height), r.Height / (topRight.Height + bottomRight.Height),
+        ];
+        var k = fits.Where(double.IsFinite).Min();
+        Size Fit(Size s) => new(s.Width * k, s.Height * k);
+        var (tl, tr, br, bl) = (Fit(topLeft), Fit(topRight), Fit(bottomRight), Fit(bottomLeft));
+        var geometry = new StreamGeometry();
+        using (var g = geometry.Open())
+        {
+            g.BeginFigure(new Point(r.Left + tl.Width, r.Top), true, true);
+            g.LineTo(new Point(r.Right - tr.Width, r.Top), true, false);
+            g.ArcTo(new Point(r.Right, r.Top + tr.Height), tr, 0, false, SweepDirection.Clockwise, true, false);
+            g.LineTo(new Point(r.Right, r.Bottom - br.Height), true, false);
+            g.ArcTo(new Point(r.Right - br.Width, r.Bottom), br, 0, false, SweepDirection.Clockwise, true, false);
+            g.LineTo(new Point(r.Left + bl.Width, r.Bottom), true, false);
+            g.ArcTo(new Point(r.Left, r.Bottom - bl.Height), bl, 0, false, SweepDirection.Clockwise, true, false);
+            g.LineTo(new Point(r.Left, r.Top + tl.Height), true, false);
+            g.ArcTo(new Point(r.Left + tl.Width, r.Top), tl, 0, false, SweepDirection.Clockwise, true, false);
+        }
+        geometry.Freeze();
+        return geometry;
+    }
+
+    /// <summary>크기에 맞춰 직접 그리는 그림 (Compose 의 drawBehind). 크기가 바뀌면 다시 그린다.</summary>
+    private sealed class Painted(Action<DrawingContext, Size> paint) : FrameworkElement
+    {
+        protected override void OnRender(DrawingContext dc) => paint(dc, RenderSize);
     }
 
     /// <summary>베벨: 위·왼쪽과 아래·오른쪽에 두 줄씩. 모서리에서 어느 쪽이 위에 오는지도 정한다.</summary>
@@ -500,12 +779,16 @@ public static class DeckDraw
     };
 
     /// <summary>size 칸마다 같은 무늬를 되풀이하는 붓</summary>
-    private static DrawingBrush Tile(double size, Color color, Geometry shape, Color? background = null)
+    private static DrawingBrush Tile(double size, Color color, Geometry shape, Color? background = null) =>
+        Tile(size, background is { } b ? [(b, new RectangleGeometry(new Rect(0, 0, size, size))), (color, shape)] : [(color, shape)]);
+
+    /// <summary>size 칸마다 같은 무늬를 되풀이하는 붓. 모양을 차례로 칠한다.</summary>
+    private static DrawingBrush Tile(double size, params (Color Color, Geometry Shape)[] shapes)
     {
         var group = new DrawingGroup();
         // 칸 크기를 정하려고 칸 전체를 먼저 깐다
-        group.Children.Add(new GeometryDrawing(background is { } b ? Ui.Brush(b) : Brushes.Transparent, null, new RectangleGeometry(new Rect(0, 0, size, size))));
-        group.Children.Add(new GeometryDrawing(Ui.Brush(color), null, shape));
+        group.Children.Add(new GeometryDrawing(Brushes.Transparent, null, new RectangleGeometry(new Rect(0, 0, size, size))));
+        foreach (var (color, shape) in shapes) group.Children.Add(new GeometryDrawing(Ui.Brush(color), null, shape));
         var brush = new DrawingBrush(group)
         {
             TileMode = TileMode.Tile,
@@ -520,24 +803,178 @@ public static class DeckDraw
     }
 
     /// <summary>회색 대신 쓰는 점 무늬 (전자잉크 테마)</summary>
-    private static Brush Dots(Color color) => Tile(4, color, new EllipseGeometry(new Point(2, 2), 0.45, 0.45));
+    private static Brush Dots(Color color) => Tile(4, color, new EllipseGeometry(new Point(2, 2), 0.8, 0.8));
 
     /// <summary>베벨 키가 켜졌을 때의 바둑판 면</summary>
     private static Brush Checker(Color color) => Tile(2, Colors.White,
-        new GeometryGroup { Children = { new RectangleGeometry(new Rect(1, 0, 0.5, 0.5)), new RectangleGeometry(new Rect(0, 1, 0.5, 0.5)) } }, color);
+        new GeometryGroup { Children = { new RectangleGeometry(new Rect(1, 0, 1, 1)), new RectangleGeometry(new Rect(0, 1, 1, 1)) } }, color);
+
+    /// <summary>되풀이하는 질감. 판에 까는지 화면을 덮는지는 DeckTheme.UnderKeys 가 정한다. 없으면 null.</summary>
+    private static Brush? TextureBrush(DeckTheme.Texture texture)
+    {
+        switch (texture)
+        {
+            case DeckTheme.Texture.Mesh:
+                return Tile(3, Color.FromArgb(153, 0, 0, 0), new EllipseGeometry(new Point(1.5, 1.5), 0.55, 0.55));
+            case DeckTheme.Texture.Pixels:
+                return Tile(3, Color.FromArgb(33, 15, 56, 15),
+                    new GeometryGroup { Children = { new RectangleGeometry(new Rect(0, 0, 3, 1)), new RectangleGeometry(new Rect(0, 0, 1, 3)) } });
+            case DeckTheme.Texture.Crt:
+                return Tile(3, Color.FromArgb(82, 0, 0, 0), new RectangleGeometry(new Rect(0, 0, 3, 1)));
+            case DeckTheme.Texture.Grain:
+            {
+                // 종이 결: 점마다 진하기가 다른 검정
+                const int side = 128;
+                var random = new Random(7);
+                var pixels = new byte[side * side * 4];
+                for (var i = 3; i < pixels.Length; i += 4) pixels[i] = (byte)(random.NextDouble() * 0.2 * 255);
+                return PixelTile(side, side, pixels);
+            }
+            case DeckTheme.Texture.Brushed:
+            {
+                // 가로로 긴 결. 줄마다 밝기와 길이를 조금씩 다르게 한다.
+                const int width = 512, height = 128;
+                var random = new Random(11);
+                var pixels = new byte[width * height * 4];
+                for (var y = 0; y < height; y++)
+                {
+                    var light = random.Next(2) == 0;
+                    for (var x = 0; x < width;)
+                    {
+                        var length = 30 + random.Next(160);
+                        var alpha = (byte)(random.NextDouble() * (light ? 0.3 : 0.07) * 255);
+                        // 미리 곱한 색이라 흰색은 색 성분이 알파와 같다
+                        var tone = light ? alpha : (byte)0;
+                        for (var i = x; i < Math.Min(width, x + length); i++)
+                        {
+                            var p = (y * width + i) * 4;
+                            pixels[p] = pixels[p + 1] = pixels[p + 2] = tone;
+                            pixels[p + 3] = alpha;
+                        }
+                        x += length;
+                    }
+                }
+                return PixelTile(width, height, pixels);
+            }
+            case DeckTheme.Texture.Grid:
+            {
+                // 모눈: 10 마다 옅은 선, 50 마다 진한 선
+                var minor = new GeometryGroup { FillRule = FillRule.Nonzero };
+                for (var i = 1; i < 5; i++)
+                {
+                    minor.Children.Add(new RectangleGeometry(new Rect(i * 10, 0, 1, 50)));
+                    minor.Children.Add(new RectangleGeometry(new Rect(0, i * 10, 50, 1)));
+                }
+                var major = new GeometryGroup { Children = { new RectangleGeometry(new Rect(0, 0, 1, 50)), new RectangleGeometry(new Rect(1, 0, 49, 1)) } };
+                return Tile(50, (Color.FromArgb(18, 255, 255, 255), minor), (Color.FromArgb(51, 255, 255, 255), major));
+            }
+            case DeckTheme.Texture.Pinstripe:
+                return Tile(4, Color.FromArgb(140, 255, 255, 255), new RectangleGeometry(new Rect(0, 0, 4, 2)));
+            default:
+                return null;
+        }
+    }
+
+    /// <summary>기기 픽셀(밀도 1.75)로 만든 그림을 덱과 같은 크기로 되풀이하는 붓. 색은 미리 곱한 BGRA 다.</summary>
+    private static ImageBrush PixelTile(int width, int height, byte[] pixels)
+    {
+        const double density = 1.75;
+        var image = BitmapSource.Create(width, height, 96, 96, PixelFormats.Pbgra32, null, pixels, width * 4);
+        image.Freeze();
+        var brush = new ImageBrush(image)
+        {
+            TileMode = TileMode.Tile,
+            Viewport = new Rect(0, 0, width / density, height / density),
+            ViewportUnits = BrushMappingMode.Absolute,
+            Stretch = Stretch.Fill,
+        };
+        brush.Freeze();
+        return brush;
+    }
+
+    /// <summary>판의 바탕: 바탕색이나 위에서 아래로 칠한 그라데이션 (plate)</summary>
+    public static Brush PlateBrush(DeckTheme theme)
+    {
+        if (theme.Colors.PlateGradient is not { Length: > 0 } colors) return theme.Colors.Plate.Brush();
+        var brush = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0, 1) };
+        for (var i = 0; i < colors.Length; i++) brush.GradientStops.Add(new GradientStop(colors[i].ToColor(), colors.Length > 1 ? (double)i / (colors.Length - 1) : 0));
+        brush.Freeze();
+        return brush;
+    }
+
+    /// <summary>판에 까는 질감. 키 아래에 둔다. size 는 화면 크기다. 없으면 null.</summary>
+    public static UIElement? PlateTexture(DeckTheme theme, Size size)
+    {
+        var texture = theme.Style.Texture;
+        if (!DeckTheme.UnderKeys(texture)) return null;
+        if (texture == DeckTheme.Texture.Horizon) return Horizon(theme, size);
+        return TextureBrush(texture) is { } brush ? Cover(brush) : null;
+    }
+
+    /// <summary>질감을 칠한 덮개. 점으로 만든 무늬(ImageBrush)는 덱처럼 또렷하게 늘린다. 부드럽게 늘리면 결이 흐려진다.</summary>
+    private static Rectangle Cover(Brush brush)
+    {
+        var cover = new Rectangle { IsHitTestVisible = false, Fill = brush };
+        if (brush is ImageBrush) RenderOptions.SetBitmapScalingMode(cover, BitmapScalingMode.NearestNeighbor);
+        return cover;
+    }
 
     /// <summary>화면 전체를 덮는 질감. 없으면 null.</summary>
-    public static UIElement? Texture(DeckTheme theme) => theme.Style.Texture switch
+    public static UIElement? ScreenTexture(DeckTheme theme)
     {
-        DeckTheme.Texture.Mesh => new Rectangle { IsHitTestVisible = false, Fill = Tile(3, Color.FromArgb(153, 0, 0, 0), new EllipseGeometry(new Point(1.5, 1.5), 0.32, 0.32)) },
-        DeckTheme.Texture.Pixels => new Rectangle
+        var texture = theme.Style.Texture;
+        if (DeckTheme.UnderKeys(texture) || TextureBrush(texture) is not { } brush) return null;
+        var cover = Cover(brush);
+        if (texture != DeckTheme.Texture.Crt) return cover;
+        // 둥근 화면처럼 가장자리를 어둡게. 화면 비율대로 늘린 원이다.
+        var clear = Color.FromArgb(0, 0, 0, 0);
+        var vignette = new RadialGradientBrush
         {
-            IsHitTestVisible = false,
-            Fill = Tile(3, Color.FromArgb(33, 15, 56, 15),
-                new GeometryGroup { Children = { new RectangleGeometry(new Rect(0, 0, 3, 0.6)), new RectangleGeometry(new Rect(0, 0, 0.6, 3)) } }),
-        },
-        _ => null,
-    };
+            RadiusX = 0.65,
+            RadiusY = 0.65,
+            GradientStops = { new GradientStop(clear, 0), new GradientStop(clear, 0.65), new GradientStop(Color.FromArgb(153, 0, 0, 0), 1) },
+        };
+        vignette.Freeze();
+        return Ui.Layers(cover, new Rectangle { IsHitTestVisible = false, Fill = vignette });
+    }
+
+    /// <summary>지는 해와 지평선 격자. 해는 progress 에서 lit 으로, 격자는 edge 로 칠한다.</summary>
+    private static UIElement Horizon(DeckTheme theme, Size size)
+    {
+        var c = theme.Colors;
+        var (w, h) = (size.Width, size.Height);
+        var line = h * 0.74;
+        var r = w * 0.24;
+        var sun = new Point(w / 2, line - r * 0.7);
+        var depth = h - line;
+        var canvas = new Canvas { Width = w, Height = h, ClipToBounds = true, IsHitTestVisible = false };
+        void Add(UIElement element, double x, double y)
+        {
+            Canvas.SetLeft(element, x);
+            Canvas.SetTop(element, y);
+            canvas.Children.Add(element);
+        }
+        Add(new Ellipse { Width = r * 2, Height = r * 2, Fill = (c.Lit with { A = 0.45 }).Brush() }.Blur(18), sun.X - r, sun.Y - r);
+        // 해는 지평선 위만 그린다. 아래로 갈수록 굵어지는 틈을 낸다.
+        var gaps = new GeometryGroup { FillRule = FillRule.Nonzero };
+        for (var i = 0; i < 3; i++) gaps.Children.Add(new RectangleGeometry(new Rect(sun.X - r, sun.Y + r * (0.04 + i * 0.24), r * 2, r * (0.08 + i * 0.02))));
+        var disc = Geometry.Combine(new EllipseGeometry(sun, r, r), gaps, GeometryCombineMode.Exclude, null);
+        var sky = Geometry.Combine(disc, new RectangleGeometry(new Rect(0, 0, w, line)), GeometryCombineMode.Intersect, null);
+        var glow = new LinearGradientBrush(c.Progress.ToColor(), c.Lit.ToColor(), new Point(0, sun.Y - r), new Point(0, sun.Y + r)) { MappingMode = BrushMappingMode.Absolute };
+        Add(new Path { Data = sky, Fill = glow }, 0, 0);
+        Add(new Rectangle { Width = w, Height = depth, Fill = c.Plate.Brush() }, 0, line);
+        var grid = new GeometryGroup();
+        for (var i = 1; i <= 8; i++)
+        {
+            var y = line + depth * (i / 8.0) * (i / 8.0);
+            grid.Children.Add(new LineGeometry(new Point(0, y), new Point(w, y)));
+        }
+        var spacing = w / 6;
+        for (var k = -6; k <= 6; k++) grid.Children.Add(new LineGeometry(new Point(w / 2 + k * spacing * 0.12, line), new Point(w / 2 + k * spacing * 1.4, h)));
+        Add(new Path { Data = grid, Stroke = (c.Edge with { A = 0.85 }).Brush(), StrokeThickness = 1.5 }, 0, 0);
+        Add(new Rectangle { Width = w, Height = depth * 0.3, Fill = new LinearGradientBrush((c.Lit with { A = 0.45 }).ToColor(), Color.FromArgb(0, 0, 0, 0), 90) }, 0, line);
+        return canvas;
+    }
 }
 
 /// <summary>앱 아이콘과 앨범 그림을 테마의 아이콘 처리대로 바꿔 둔다 (IconStore).</summary>

@@ -13,7 +13,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -23,6 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.text.style.TextOverflow
@@ -70,10 +73,10 @@ fun DeckScreen(
         Box(
             Modifier
                 .fillMaxSize()
-                .background(theme.colors.plate)
+                .then(remember(theme, patterns) { Modifier.cachedPlate(theme, patterns) })
                 .drawWithContent {
                     drawContent()
-                    patterns.texture?.let { drawRect(it) }
+                    screenTexture(theme, patterns)
                 },
         ) {
             Column(Modifier.fillMaxSize().padding(12.dp), Arrangement.spacedBy(10.dp)) {
@@ -110,6 +113,7 @@ internal fun linkText(link: Link): String = when (link) {
 @Composable
 private fun Legend(link: Link, pages: Int, page: Int) {
     val theme = LocalTheme.current
+    theme.colors.legendBar?.let { return LegendBar(it, link, pages, page) }
     val type = LocalType.current
     val color = theme.colors.legend
     Row(Modifier.fillMaxWidth().height(26.dp).padding(horizontal = 4.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
@@ -127,6 +131,34 @@ private fun Legend(link: Link, pages: Int, page: Int) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 repeat(pages) { Box(Modifier.size(6.dp).alpha(if (it == page) 1f else .3f).background(color, CircleShape)) }
             }
+        }
+    }
+}
+
+/** 색 막대로 그린 맨 윗줄 (colors.legendBar). 막대 셋: 연결 상태, 빈 칸, 쪽 표시. */
+@Composable
+private fun LegendBar(bars: List<Color>, link: Link, pages: Int, page: Int) {
+    val theme = LocalTheme.current
+    val type = LocalType.current
+    val ink = theme.colors.ink
+    val round = 13.dp
+    Row(Modifier.fillMaxWidth().height(26.dp), Arrangement.spacedBy(6.dp)) {
+        Row(
+            Modifier.weight(1f).fillMaxHeight().background(bars[0], RoundedCornerShape(topStart = round, bottomStart = round)).padding(horizontal = 12.dp),
+            Arrangement.spacedBy(7.dp),
+            Alignment.CenterVertically,
+        ) {
+            val dot = Modifier.size(7.dp)
+            Box(if (link is Link.Online) dot.background(ink, CircleShape) else dot.border(1.5.dp, ink, CircleShape))
+            BasicText(linkText(link), style = type.small.copy(color = ink), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Box(Modifier.width(44.dp).fillMaxHeight().background(bars[1 % bars.size]))
+        Row(
+            Modifier.width(70.dp).fillMaxHeight().background(bars[2 % bars.size], RoundedCornerShape(topEnd = round, bottomEnd = round)),
+            Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+            Alignment.CenterVertically,
+        ) {
+            if (pages > 1) repeat(pages) { Box(Modifier.size(6.dp).alpha(if (it == page) 1f else .35f).background(ink, CircleShape)) }
         }
     }
 }

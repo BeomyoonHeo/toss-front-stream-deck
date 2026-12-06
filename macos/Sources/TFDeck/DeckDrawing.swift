@@ -7,50 +7,70 @@ import SwiftUI
 
 private let bevelLight = Color(white: 0xDF / 255)
 private let hairline: CGFloat = 1
+/// 표시창 왼쪽 끝 막대의 너비 (colors.windowBar)
+private let windowBar: CGFloat = 24
 
-/// 키 안의 글자와 그림이 쓰는 색
+/// 키 안의 글자와 그림이 쓰는 색. [accent] 는 이 키의 장식 색(accentPalette)이다.
 struct Ink {
     let color: Color
     /// 글자에 두르는 빛
     let glow: Color?
+    var accent: Color? = nil
 }
 
 /// 키의 면. 입체 방식과 켜짐 방식에 따라 그린다 (keyFace).
+/// [index] 는 키마다 돌려 쓰는 색(edgePalette, accentPalette)을 고르는 데 쓰고, [decorated] 인 키에만 장식을 그린다.
 struct KeyFace: View {
     let theme: DeckTheme
     let face: Color
     let on: Bool
+    var index = 0
+    var decorated = false
 
     var body: some View {
         let c = theme.colors
         let s = theme.style
         let radius = theme.shape.keyRadius
         let border = theme.shape.border
+        let left = theme.shape.corners == .left
         let litFill = on && s.lit == .fill
-        let shape = RoundedRectangle(cornerRadius: radius)
+        let edge = c.edgePalette.map { $0[index % $0.count] } ?? c.edge
+        let shape = keyShape(radius, left: left)
         ZStack {
             if on, s.glow == .all, let glow = c.glow {
-                shape.fill(glow.color).blur(radius: 5)
+                RoundedRectangle(cornerRadius: radius).fill(glow.color).blur(radius: 5)
             }
             switch s.depth {
             case .raised:
-                shape.fill((litFill ? c.litEdge ?? c.edge : c.edge).color).offset(y: 2)
+                shape.fill((litFill ? c.litEdge ?? edge : edge).color).offset(y: 2)
                 shape.fill(face)
             case .flat:
+                let line = litFill ? face : edge.color
+                if s.frame == .neon { RoundedRectangle(cornerRadius: radius).stroke(line, lineWidth: 3).blur(radius: 4) }
                 shape.fill(face)
-                Frame(color: (litFill ? c.lit : c.edge).color, width: border, radius: radius)
+                Frame(color: line, width: border, radius: radius, dash: s.frame == .ticks && !litFill ? [4, 3] : [], left: left)
             case .offset:
-                shape.fill(c.edge.color).offset(x: 4, y: 4)
+                shape.fill(edge.color).offset(x: 4, y: 4)
                 shape.fill(face)
-                Frame(color: c.edge.color, width: border, radius: radius)
+                Frame(color: edge.color, width: border, radius: radius, left: left)
             case .bevel:
                 if on { Checker(color: c.key.color) } else { Rectangle().fill(face) }
                 if on {
-                    Bevel(outerTopLeft: .black, outerBottomRight: .white, innerTopLeft: c.edge.color, innerBottomRight: bevelLight, topLeftOnTop: true)
+                    Bevel(outerTopLeft: .black, outerBottomRight: .white, innerTopLeft: edge.color, innerBottomRight: bevelLight, topLeftOnTop: true)
                 } else {
-                    Bevel(outerTopLeft: .white, outerBottomRight: .black, innerTopLeft: bevelLight, innerBottomRight: c.edge.color, topLeftOnTop: false)
+                    Bevel(outerTopLeft: .white, outerBottomRight: .black, innerTopLeft: bevelLight, innerBottomRight: edge.color, topLeftOnTop: false)
                 }
+            case .gloss:
+                Gloss(top: face, bottom: (litFill ? c.litBottom : c.keyBottom)?.color ?? face,
+                      edge: (litFill ? c.litEdge ?? edge : edge).color, border: border, radius: radius, lit: litFill)
             }
+            switch s.frame {
+            case .ticks: Ticks().fill(c.ink.color)
+            case .double:
+                Frame(color: (litFill ? c.litInk : c.ink).color, width: 1.5, radius: max(0, radius - border - 1.5), inset: border + 1.5, left: left)
+            case .none, .neon: EmptyView()
+            }
+            if decorated { KeyAccent(theme: theme, index: index) }
             if on, s.lit == .caption {
                 // 키는 그대로 두고 안쪽 테두리에 불이 들어온다
                 let inner = max(0, radius - border)
@@ -65,6 +85,103 @@ struct KeyFace: View {
     }
 }
 
+/// 젤 키: 위아래로 칠하고, 아래에서 올라오는 반사광과 위쪽 광택을 얹는다
+private struct Gloss: View {
+    let top: Color
+    let bottom: Color
+    let edge: Color
+    let border: CGFloat
+    let radius: CGFloat
+    let lit: Bool
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: radius)
+        ZStack {
+            shape.fill(.black.opacity(0.22)).offset(y: 1.5)
+            shape.fill(LinearGradient(colors: [top, bottom], startPoint: .top, endPoint: .bottom))
+            shape.fill(LinearGradient(stops: [.init(color: .clear, location: 0.55), .init(color: .white.opacity(0.45), location: 1)],
+                                      startPoint: .top, endPoint: .bottom))
+            Frame(color: edge, width: border, radius: radius)
+            Canvas { context, size in
+                let from: CGFloat = 3
+                let to = size.height * 0.48
+                let side = size.width * 0.07
+                let shine = ovalCorners(CGRect(x: side, y: from, width: size.width - side * 2, height: to - from),
+                                        top: max(0, radius - from), bottom: CGSize(width: size.width * 0.4, height: 14))
+                context.fill(shine, with: .linearGradient(Gradient(colors: [.white.opacity(0.95), .white.opacity(lit ? 0.12 : 0.25)]),
+                                                          startPoint: CGPoint(x: 0, y: from), endPoint: CGPoint(x: 0, y: to)))
+            }
+        }
+    }
+
+    /// 위 모서리는 둥글고 아래 모서리는 납작한 타원인 사각형. 반지름이 넘치면 Compose 처럼 함께 줄인다.
+    private func ovalCorners(_ r: CGRect, top: CGFloat, bottom: CGSize) -> Path {
+        let k = min(1, r.width / max(top * 2, bottom.width * 2, 1), r.height / max(top + bottom.height, 1))
+        let (t, b) = (CGSize(width: top * k, height: top * k), CGSize(width: bottom.width * k, height: bottom.height * k))
+        var p = Path()
+        // 중심이 (x, y) 이고 반지름이 size 인 타원의 90도 호
+        func corner(_ x: CGFloat, _ y: CGFloat, _ size: CGSize, from: Double) {
+            p.addRelativeArc(center: .zero, radius: 1, startAngle: .degrees(from), delta: .degrees(90),
+                             transform: CGAffineTransform(translationX: x, y: y).scaledBy(x: max(size.width, 0.01), y: max(size.height, 0.01)))
+        }
+        corner(r.maxX - t.width, r.minY + t.height, t, from: -90)
+        corner(r.maxX - b.width, r.maxY - b.height, b, from: 0)
+        corner(r.minX + b.width, r.maxY - b.height, b, from: 90)
+        corner(r.minX + t.width, r.minY + t.height, t, from: 180)
+        p.closeSubpath()
+        return p
+    }
+}
+
+/// 상자 바깥 네 모서리의 재단 표시
+private struct Ticks: Shape {
+    func path(in rect: CGRect) -> Path {
+        let (out, length, width): (CGFloat, CGFloat, CGFloat) = (5, 11, 1.5)
+        let r = rect.insetBy(dx: -out, dy: -out)
+        var p = Path()
+        for (x, y, dx, dy) in [(r.minX, r.minY, 1.0, 1.0), (r.maxX, r.minY, -1, 1), (r.minX, r.maxY, 1, -1), (r.maxX, r.maxY, -1, -1)] {
+            p.addRect(CGRect(x: x, y: y, width: length * dx, height: width * dy).standardized)
+            p.addRect(CGRect(x: x, y: y, width: width * dx, height: length * dy).standardized)
+        }
+        return p
+    }
+}
+
+/// 키 장식: 색 점이나 머리 띠. 배지는 아이콘과 함께 KeyIconView 에서 그린다.
+private struct KeyAccent: View {
+    let theme: DeckTheme
+    let index: Int
+
+    var body: some View {
+        let c = theme.colors
+        switch theme.style.accent {
+        case .dot:
+            if let palette = c.accentPalette {
+                let color = palette[index % palette.count]
+                // 오른쪽 위에서 15 들어간 곳이 가운데다
+                Circle().fill(color.color)
+                    // 흰 점은 테두리를 둘러야 보인다
+                    .overlay { if color.luminance > 0.9 { Circle().strokeBorder(c.edge.color, lineWidth: hairline) } }
+                    .frame(width: 10, height: 10)
+                    .padding([.top, .trailing], 10)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+            }
+        case .band:
+            if let stripes = c.band {
+                // 덱처럼 줄 높이를 기기 픽셀(1.75배)로 반올림한다
+                let line = max(1, (9 * 1.75 / CGFloat(stripes.count)).rounded()) / 1.75
+                VStack(spacing: 0) {
+                    ForEach(stripes.indices, id: \.self) { Rectangle().fill(stripes[$0].color) }
+                }
+                .frame(height: line * CGFloat(stripes.count))
+                .padding(6)
+                .frame(maxHeight: .infinity, alignment: .top)
+            }
+        case .none, .badge: EmptyView()
+        }
+    }
+}
+
 /// 빈칸 (wellFace)
 struct WellFace: View {
     let theme: DeckTheme
@@ -74,10 +191,10 @@ struct WellFace: View {
         let radius = theme.shape.keyRadius
         let shape = RoundedRectangle(cornerRadius: radius)
         ZStack {
-            shape.fill(c.well.color)
+            keyShape(radius, left: theme.shape.corners == .left).fill(c.well.color)
             if theme.style.dither { Dots(color: c.ink.color).clipShape(shape) }
             switch theme.style.depth {
-            case .raised:
+            case .raised, .gloss:
                 SunkenTop(color: Color(.sRGB, red: 29 / 255, green: 33 / 255, blue: 37 / 255, opacity: 46 / 255), depth: 4).clipShape(shape)
             case .offset:
                 let border = theme.shape.border
@@ -93,25 +210,43 @@ struct WellFace: View {
 }
 
 /// 미디어 표시창과 안내문의 면 (windowFace). 테두리 안쪽을 잘라 [content] 를 넣는다.
+/// 테두리 색을 키마다 돌려 쓰는 테마는 마지막 색을 쓴다.
 struct DeckWindow<Content: View>: View {
     let theme: DeckTheme
     @ViewBuilder let content: () -> Content
 
     var body: some View {
         let c = theme.colors
+        let s = theme.style
         let radius = theme.shape.windowRadius
         let border = theme.shape.border
-        let framed = theme.style.depth == .flat || theme.style.depth == .offset
+        let edge = (c.edgePalette?.last ?? c.edge).color
+        let framed = s.depth == .flat || s.depth == .offset || s.depth == .gloss
         let shape = RoundedRectangle(cornerRadius: radius)
         ZStack {
-            if theme.style.depth == .offset { shape.fill(c.edge.color).offset(x: 4, y: 4) }
+            if s.depth == .offset { shape.fill(c.edge.color).offset(x: 4, y: 4) }
+            if s.frame == .neon { shape.stroke(edge, lineWidth: 3).blur(radius: 4) }
             shape.fill(c.glass.color)
-            switch theme.style.depth {
+            switch s.depth {
             case .raised: SunkenTop(color: .black.opacity(0.5), depth: 5).clipShape(shape)
-            case .flat, .offset: Frame(color: c.edge.color, width: border, radius: radius)
+            case .flat, .offset: Frame(color: edge, width: border, radius: radius)
             case .bevel: Bevel(outerTopLeft: c.edge.color, outerBottomRight: .white, innerTopLeft: .black, innerBottomRight: bevelLight, topLeftOnTop: true)
+            case .gloss:
+                SunkenTop(color: .black.opacity(0.25), depth: 4).clipShape(shape)
+                Frame(color: c.edge.color, width: border, radius: radius)
+            }
+            switch s.frame {
+            case .ticks: Ticks().fill(c.ink.color)
+            case .double: Frame(color: c.glassInk.color, width: 1.5, radius: max(0, radius - border - 1.5), inset: border + 1.5)
+            case .none, .neon: EmptyView()
+            }
+            if let bar = c.windowBar {
+                UnevenRoundedRectangle(topLeadingRadius: windowBar, bottomLeadingRadius: windowBar).fill(bar.color)
+                    .frame(width: windowBar)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
             content()
+                .padding(.leading, c.windowBar == nil ? 0 : windowBar)
                 .padding(framed ? border : 0)
                 .clipShape(RoundedRectangle(cornerRadius: max(0, radius - (framed ? border : 0))))
         }
@@ -119,27 +254,30 @@ struct DeckWindow<Content: View>: View {
 }
 
 /// 키 하나의 틀. 면을 그리고 안쪽 색을 정해 [content] 에 넘긴다 (KeyFrame).
+/// [decorated] 인 키(레이아웃의 키)에만 장식을 그린다.
 struct KeyFrame<Content: View>: View {
     let theme: DeckTheme
     var on = false
     var index = 0
+    var decorated = false
     @ViewBuilder let content: (Ink) -> Content
 
     var body: some View {
         let c = theme.colors
         let s = theme.style
         let litFill = on && s.lit == .fill
-        let face = litFill ? c.lit.color : c.keyPalette.map { $0[index % $0.count].color } ?? c.key.color
+        let accent = c.accentPalette.map { $0[index % $0.count].color }
+        let face = litFill ? (s.litPalette ? accent : nil) ?? c.lit.color : c.keyPalette.map { $0[index % $0.count].color } ?? c.key.color
         let color = !on ? c.ink.color : s.lit == .fill ? c.litInk.color : c.lit.color
         let glowing = switch s.glow {
         case .all: !on
         case .lit: on
         case .none: false
         }
-        content(Ink(color: color, glow: glowing ? c.glow?.color : nil))
+        content(Ink(color: color, glow: glowing ? c.glow?.color : nil, accent: accent))
             .padding(theme.shape.border)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(KeyFace(theme: theme, face: face, on: on))
+            .background(KeyFace(theme: theme, face: face, on: on, index: index, decorated: decorated))
     }
 }
 
@@ -158,33 +296,55 @@ struct DeckKeyView: View {
         let on = look.on == true
         let big = w >= 2 && h >= 2
         let scale: CGFloat = big ? 1.6 : h >= 2 ? 1.25 : 1
-        KeyFrame(theme: theme, on: on, index: index) { ink in
+        let s = theme.style
+        // 머리 띠가 있으면 그만큼 내려 쓴다
+        let band: CGFloat = s.accent == .band ? 10 : 0
+        KeyFrame(theme: theme, on: on, index: index, decorated: true) { ink in
             if look.value == nil && look.level == nil {
                 let tint = icon?.tinted == true
                 let size = (tint ? (compact ? 28 : 34) : (compact ? 40 : 48)) * scale
-                if w >= 2 && h == 1 {
+                if s.labelAlign == .end {
+                    // 아이콘은 왼쪽 위, 이름은 오른쪽 아래
+                    ZStack {
+                        if let icon {
+                            KeyIconView(theme: theme, icon: icon, size: (tint ? 26 : 30) * scale, ink: ink, on: on)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                        }
+                        if let label = look.label {
+                            LabelText(text: label, look: type.label(w >= 2 || big ? 1.2 : 1), ink: ink, theme: theme)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                        }
+                    }
+                    .padding(EdgeInsets(top: 12 + band, leading: 14, bottom: 10, trailing: 16))
+                } else if w >= 2 && h == 1 {
                     HStack(spacing: 14) {
-                        if let icon { IconView(theme: theme, icon: icon, size: size, ink: ink) }
+                        if let icon { KeyIconView(theme: theme, icon: icon, size: size, ink: ink, on: on) }
                         if let label = look.label { LabelText(text: label, look: type.label(1.1), ink: ink, theme: theme) }
                     }
                     .padding(.horizontal, 16)
+                    .padding(.top, band)
                 } else {
                     VStack(spacing: (compact ? 6 : 8) * scale) {
-                        if let icon { IconView(theme: theme, icon: icon, size: size, ink: ink) }
+                        if let icon { KeyIconView(theme: theme, icon: icon, size: size, ink: ink, on: on) }
                         if let label = look.label { LabelText(text: label, look: type.label(big ? 1.2 : 1), ink: ink, theme: theme) }
                     }
                     .padding(.horizontal, 10)
-                    .padding(.vertical, compact ? 8 : 10)
+                    .padding(.top, (compact ? 8 : 10) + band)
+                    .padding(.bottom, compact ? 8 : 10)
                 }
             } else {
                 let grow: CGFloat = big ? 1.4 : 1
+                let end = s.labelAlign == .end
                 VStack(alignment: .leading, spacing: 0) {
                     HStack(spacing: 6) {
-                        if let icon { IconView(theme: theme, icon: icon, size: 16 * (big ? 1.3 : 1), ink: ink) }
+                        if let icon { KeyIconView(theme: theme, icon: icon, size: 16 * (big ? 1.3 : 1), ink: ink, on: on) }
+                        if end, icon != nil { Spacer(minLength: 0) }
                         if let label = look.label { LabelText(text: label, look: type.label(big ? 1.2 : 1), ink: ink, theme: theme) }
                     }
+                    // 색 점 자리는 비워 둔다
+                    .padding(.trailing, s.accent == .dot ? 14 : 0)
                     // 숫자는 이름과 막대 사이에 남는 자리를 쓴다
-                    ZStack(alignment: look.level == nil ? .bottomLeading : .leading) {
+                    ZStack(alignment: look.level == nil ? (end ? .bottomTrailing : .bottomLeading) : (end ? .trailing : .leading)) {
                         Color.clear
                         if let value = look.value {
                             NumberText(value: value, theme: theme, type: type, ink: ink, compact: compact,
@@ -195,9 +355,30 @@ struct DeckKeyView: View {
                 }
                 .padding(.leading, (compact ? 11 : 12) * grow)
                 .padding(.trailing, (compact ? 11 : 12) * grow)
-                .padding(.top, (compact ? 8 : 11) * grow)
+                .padding(.top, (compact ? 8 : 11) * grow + band)
                 .padding(.bottom, (compact ? 10 : 12) * grow)
             }
+        }
+    }
+}
+
+/// 키의 아이콘. 배지를 쓰는 테마는 단색 아이콘을 이 키의 색 동그라미에 넣는다.
+/// 켜지면 동그라미와 아이콘의 색이 서로 바뀐다(동그라미 litInk, 아이콘 키 색).
+private struct KeyIconView: View {
+    let theme: DeckTheme
+    let icon: KeyIcon
+    let size: CGFloat
+    let ink: Ink
+    let on: Bool
+
+    var body: some View {
+        if theme.style.accent == .badge, icon.tinted, let accent = ink.accent {
+            let litInk = theme.colors.litInk.color
+            IconView(theme: theme, icon: icon, size: size * 0.7, ink: Ink(color: on ? accent : litInk, glow: nil))
+                .frame(width: size * 1.1, height: size * 1.1)
+                .background(Circle().fill(on ? litInk : accent))
+        } else {
+            IconView(theme: theme, icon: icon, size: size, ink: ink)
         }
     }
 }
@@ -293,7 +474,7 @@ private struct LevelBar: View {
                 .padding(bevel ? 3 : 0)
             }
             .frame(height: bevel ? (tall ? 22 : 15) : (tall ? 14 : 8))
-        } else if s.depth == .flat || s.depth == .offset {
+        } else if s.level == .bar && (s.depth == .flat || s.depth == .offset) {
             // 평면과 그림자 방식의 막대는 테두리를 두른다
             let border: CGFloat = 2
             ZStack(alignment: .leading) {
@@ -309,6 +490,21 @@ private struct LevelBar: View {
                 Rectangle().strokeBorder(ink, lineWidth: border)
             }
             .frame(height: tall ? 16 : 10)
+        } else if s.depth == .gloss {
+            // 젤 막대: 위아래로 칠하고 위쪽에 광택
+            let height: CGFloat = tall ? 12 : 8
+            GeometryReader { g in
+                let filled = g.size.width * level
+                ZStack(alignment: .topLeading) {
+                    Capsule().fill(c.track.color)
+                    Capsule().fill(LinearGradient(colors: [c.levelFill.color, (c.litBottom ?? c.levelFill).color], startPoint: .top, endPoint: .bottom))
+                        .frame(width: filled)
+                    RoundedRectangle(cornerRadius: height * 0.2).fill(.white.opacity(0.4))
+                        .frame(width: max(0, filled - height / 2), height: height * 0.35)
+                        .offset(x: height / 4, y: 1)
+                }
+            }
+            .frame(height: height)
         } else {
             GeometryReader { g in
                 ZStack(alignment: .leading) {
@@ -490,20 +686,29 @@ struct NoteIcon: View {
 
 // MARK: - 선과 무늬
 
-/// 상자 안쪽에 두르는 테두리
+/// 상자 안쪽에 두르는 테두리. [inset] 만큼 더 들여 그린다.
 struct Frame: View {
     let color: Color
     let width: CGFloat
     let radius: CGFloat
     var dash: [CGFloat] = []
+    var inset: CGFloat = 0
+    var left = false
 
     var body: some View {
         if width > 0 {
-            RoundedRectangle(cornerRadius: max(0, radius - width / 2))
+            keyShape(max(0, radius - width / 2), left: left)
                 .inset(by: width / 2)
                 .stroke(color, style: StrokeStyle(lineWidth: width, dash: dash))
+                .padding(inset)
         }
     }
+}
+
+/// [left] 면 왼쪽만 [radius] 로 둥글고 오른쪽은 거의 각지다 (Corners.LEFT)
+func keyShape(_ radius: CGFloat, left: Bool = false) -> UnevenRoundedRectangle {
+    let right = left ? min(radius, 4) : radius
+    return UnevenRoundedRectangle(topLeadingRadius: radius, bottomLeadingRadius: radius, bottomTrailingRadius: right, topTrailingRadius: right)
 }
 
 /// 베벨: 위·왼쪽과 아래·오른쪽에 두 줄씩. 모서리에서 어느 쪽이 위에 오는지도 정한다.
@@ -597,13 +802,98 @@ private struct Checker: View {
     }
 }
 
-/// 화면 전체를 덮는 질감
+/// 판: 바탕색(또는 그라데이션)과 판에 까는 질감 (plate)
+struct Plate: View {
+    let theme: DeckTheme
+
+    var body: some View {
+        let c = theme.colors
+        ZStack {
+            if let gradient = c.plateGradient {
+                LinearGradient(colors: gradient.map(\.color), startPoint: .top, endPoint: .bottom)
+            } else {
+                c.plate.color
+            }
+            if theme.style.texture.underKeys {
+                Texture(theme: theme)
+                if theme.style.texture == .horizon { Horizon(colors: c) }
+            }
+        }
+    }
+}
+
+/// 화면 전체를 덮는 질감 (screenTexture)
+struct ScreenTexture: View {
+    let theme: DeckTheme
+
+    var body: some View {
+        if !theme.style.texture.underKeys {
+            ZStack {
+                Texture(theme: theme)
+                if theme.style.texture == .crt {
+                    // 둥근 화면처럼 가장자리를 어둡게. 화면 비율대로 늘린 원이다.
+                    EllipticalGradient(stops: [.init(color: .clear, location: 0), .init(color: .clear, location: 0.65), .init(color: .black.opacity(0.6), location: 1)],
+                                       endRadiusFraction: 0.65)
+                }
+            }
+        }
+    }
+}
+
+/// 지는 해와 지평선 격자. 해는 progress 에서 lit 으로, 격자는 edge 로 칠한다.
+private struct Horizon: View {
+    let colors: DeckTheme.Colors
+
+    var body: some View {
+        let c = colors
+        Canvas { context, size in
+            let line = size.height * 0.74
+            let r = size.width * 0.24
+            let sun = CGPoint(x: size.width / 2, y: line - r * 0.7)
+            let disc = Path(ellipseIn: CGRect(x: sun.x - r, y: sun.y - r, width: r * 2, height: r * 2))
+            context.drawLayer { glow in
+                glow.addFilter(.blur(radius: 18))
+                glow.fill(disc, with: .color(c.lit.color.opacity(0.45)))
+            }
+            context.drawLayer { layer in
+                layer.clip(to: Path(CGRect(x: 0, y: 0, width: size.width, height: line)))
+                layer.fill(disc, with: .linearGradient(Gradient(colors: [c.progress.color, c.lit.color]),
+                                                       startPoint: CGPoint(x: 0, y: sun.y - r), endPoint: CGPoint(x: 0, y: sun.y + r)))
+                // 아래로 갈수록 굵어지는 틈
+                layer.blendMode = .destinationOut
+                for i in 0..<3 {
+                    let top = sun.y + r * (0.04 + CGFloat(i) * 0.24)
+                    layer.fill(Path(CGRect(x: sun.x - r, y: top, width: r * 2, height: r * (0.08 + CGFloat(i) * 0.02))), with: .color(.black))
+                }
+            }
+            let depth = size.height - line
+            context.fill(Path(CGRect(x: 0, y: line, width: size.width, height: depth)), with: .color(c.plate.color))
+            var grid = Path()
+            for i in 1...8 {
+                let y = line + depth * pow(CGFloat(i) / 8, 2)
+                grid.move(to: CGPoint(x: 0, y: y))
+                grid.addLine(to: CGPoint(x: size.width, y: y))
+            }
+            let spacing = size.width / 6
+            for k in -6...6 {
+                grid.move(to: CGPoint(x: sun.x + CGFloat(k) * spacing * 0.12, y: line))
+                grid.addLine(to: CGPoint(x: sun.x + CGFloat(k) * spacing * 1.4, y: size.height))
+            }
+            context.stroke(grid, with: .color(c.edge.color.opacity(0.85)), lineWidth: 1.5)
+            context.fill(Path(CGRect(x: 0, y: line, width: size.width, height: depth * 0.3)),
+                         with: .linearGradient(Gradient(colors: [c.lit.color.opacity(0.45), .clear]),
+                                               startPoint: CGPoint(x: 0, y: line), endPoint: CGPoint(x: 0, y: line + depth * 0.3)))
+        }
+    }
+}
+
+/// 되풀이하는 질감 (Patterns.texture). 판에 까는지 화면을 덮는지는 Texture.underKeys 가 정한다.
 struct Texture: View {
     let theme: DeckTheme
 
     var body: some View {
         switch theme.style.texture {
-        case .none: EmptyView()
+        case .none, .horizon: EmptyView()
         case .mesh:
             Canvas { context, size in
                 var p = Path()
@@ -621,7 +911,68 @@ struct Texture: View {
                 for x in stride(from: CGFloat(0), to: size.width, by: 3) { p.addRect(CGRect(x: x, y: 0, width: 0.6, height: size.height)) }
                 context.fill(p, with: .color(Color(.sRGB, red: 15 / 255, green: 56 / 255, blue: 15 / 255, opacity: 33 / 255)))
             }
+        case .crt:
+            Canvas { context, size in
+                var p = Path()
+                for y in stride(from: CGFloat(0), to: size.height, by: 3) { p.addRect(CGRect(x: 0, y: y, width: size.width, height: 1)) }
+                context.fill(p, with: .color(.black.opacity(0.32)))
+            }
+        case .grain: Noise.grain.resizable(resizingMode: .tile)
+        case .brushed: Noise.brushed.resizable(resizingMode: .tile)
+        case .grid:
+            // 10 마다 가는 줄, 다섯 칸마다 굵은 줄
+            Canvas { context, size in
+                for (i, x) in stride(from: CGFloat(0), to: size.width, by: 10).enumerated() {
+                    context.fill(Path(CGRect(x: x, y: 0, width: 1, height: size.height)), with: .color(.white.opacity(i % 5 == 0 ? 0.2 : 0.07)))
+                }
+                for (i, y) in stride(from: CGFloat(0), to: size.height, by: 10).enumerated() {
+                    context.fill(Path(CGRect(x: 0, y: y, width: size.width, height: 1)), with: .color(.white.opacity(i % 5 == 0 ? 0.2 : 0.07)))
+                }
+            }
+        case .pinstripe:
+            Canvas { context, size in
+                var p = Path()
+                for y in stride(from: CGFloat(0), to: size.height, by: 4) { p.addRect(CGRect(x: 0, y: y, width: size.width, height: 2)) }
+                context.fill(p, with: .color(.white.opacity(0.55)))
+            }
         }
+    }
+}
+
+/// 질감에 까는 무늬 그림. 덱처럼 기기 픽셀(1.75배) 하나에 점 하나다.
+@MainActor
+private enum Noise {
+    /// 종이 결
+    static let grain = image(width: 128, height: 128) { context in
+        for y in 0..<128 {
+            for x in 0..<128 {
+                context.setFillColor(gray: 0, alpha: .random(in: 0..<0.2))
+                context.fill(CGRect(x: x, y: y, width: 1, height: 1))
+            }
+        }
+    }
+
+    /// 헤어라인 금속. 가로로 긴 결이고, 줄마다 밝기와 길이를 조금씩 다르게 한다.
+    static let brushed = image(width: 512, height: 128) { context in
+        for y in 0..<128 {
+            let light = Bool.random()
+            var x = 0
+            while x < 512 {
+                let length = 30 + Int.random(in: 0..<160)
+                let strength = CGFloat.random(in: 0..<1)
+                context.setFillColor(gray: light ? 1 : 0, alpha: strength * (light ? 0.3 : 0.07))
+                context.fill(CGRect(x: x, y: y, width: length, height: 1))
+                x += length
+            }
+        }
+    }
+
+    private static func image(width: Int, height: Int, draw: (CGContext) -> Void) -> Image {
+        // 크기와 형식이 정해져 있어 만들기에 실패하지 않는다
+        let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                                space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        draw(context)
+        return Image(decorative: context.makeImage()!, scale: 1.75)
     }
 }
 

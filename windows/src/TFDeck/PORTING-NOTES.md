@@ -54,6 +54,8 @@ Mac 과 다른 것:
 - 글자: `Ui.Text/Para/Heading/Note/Caption` + `.Secondary()/.Tertiary()`. 기호: `Ui.Glyph("")`(Segoe Fluent Icons).
 - 배치: `Ui.VStack/HStack(간격, …)`(접힌 것 건너뜀), `Ui.Row(간격, Ui.Auto(x), Ui.Fill(y))`, `Ui.Layers`, `Ui.Divider`.
 - 덱 그림의 폰트는 kiosk 폰트를 리소스로 넣어 `DeckFonts.Font` 가 pack URI 로 연다. 테마는 `themes.json`(링크 파일) → `DeckThemes.All`. 빛·흐림 반지름은 `Effects.Scale`(3) 하나로 맞춘다.
+- 덱 앱의 Theme.kt 에 값(enum)이 늘면 `ThemeModel.cs` 에도 같이 넣는다. 모르는 값이 하나라도 있으면 `themes.json` 전체를 못 읽어 테마가 하나도 안 보인다. 새 글꼴은 `DeckFonts.Faces` 에 파일 안의 글꼴 이름으로 넣는다 (나눔고딕코딩은 `NanumGothicCoding`).
+- 덱 앱 Surfaces.kt 의 `.55f * scale`, `px(1f)` 같은 값은 dp 다. DIP 로는 그 숫자 그대로 쓴다 (1.75 로 또 나누지 않는다). 픽셀 글꼴 테마는 `DeckFonts.Snap` 이 Type.kt 처럼 글자 칸의 정수배(밀도 1.75 기준)로 크기를 맞춘다.
 
 ## 다시 쓸 수 있는 것
 

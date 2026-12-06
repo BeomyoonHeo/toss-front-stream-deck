@@ -149,7 +149,7 @@ private struct DeckPicture: View {
             )
         case .waiting:
             ZStack {
-                theme.colors.plate.color
+                Plate(theme: theme)
                 VStack(spacing: 14) {
                     Text("컴퓨터를 기다리고 있어요").font(.system(size: 40, weight: .bold))
                     Text("같은 Wi-Fi에 있는 컴퓨터의\n덱 설정 앱에서 이 덱을 골라\n연결해 주세요.").font(.system(size: 26))

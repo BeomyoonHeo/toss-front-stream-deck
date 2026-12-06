@@ -89,7 +89,7 @@ public sealed class DeckScreenView : Border
         var type = new DeckType(theme);
         Width = scene.Size.Width;
         Height = scene.Size.Height;
-        Background = theme.Colors.Plate.Brush();
+        Background = DeckDraw.PlateBrush(theme);
 
         var canvas = new Canvas();
         if (scene.Legend is { } legend)
@@ -133,7 +133,7 @@ public sealed class DeckScreenView : Border
         }
         last = now;
 
-        Child = Ui.Layers(canvas, DeckDraw.Texture(theme));
+        Child = Ui.Layers(DeckDraw.PlateTexture(theme, scene.Size), canvas, DeckDraw.ScreenTexture(theme));
     }
 
     /// <summary>칸 사각형에 둔다. 키와 빈칸은 아래 2dp 를 비운다 (덱과 같다).</summary>
@@ -155,6 +155,7 @@ public sealed class DeckScreenView : Border
     /// <summary>맨 윗줄: 연결 상태와 쪽 점</summary>
     private static FrameworkElement Legend(DeckTheme theme, DeckType type, LegendInfo info)
     {
+        if (theme.Colors.LegendBar is { Length: > 0 } bars) return LegendBar(theme, type, info, bars);
         var color = theme.Colors.Legend.ToColor();
         var brush = Ui.Brush(color);
         var glow = theme.Style.Glow == DeckTheme.Glow.All ? theme.GlowColor() : null;
@@ -178,6 +179,37 @@ public sealed class DeckScreenView : Border
             row.Height = DeckSize.Legend;
             row.Margin = new Thickness(4, 0, 4, 0);
         });
+    }
+
+    /// <summary>색 막대로 그린 맨 윗줄 (colors.legendBar). 막대 셋: 연결 상태, 빈 칸, 쪽 표시. 막대 위 글자는 ink 다.</summary>
+    private static FrameworkElement LegendBar(DeckTheme theme, DeckType type, LegendInfo info, ThemeColor[] bars)
+    {
+        var ink = theme.Colors.Ink.Brush();
+        const double round = 13;
+        var dot = info.Online
+            ? new Ellipse { Width = 7, Height = 7, Fill = ink }
+            : new Ellipse { Width = 7, Height = 7, Stroke = ink, StrokeThickness = 1.5 };
+        var text = new TextBlock { Text = info.Text, Foreground = ink, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
+        type.Small.Apply(text);
+        var status = new Border
+        {
+            Background = bars[0].Brush(),
+            CornerRadius = new CornerRadius(round, 0, 0, round),
+            Padding = new Thickness(12, 0, 12, 0),
+            Child = Ui.Row(7, Ui.Auto(dot), Ui.Fill(text)),
+        };
+        Stack? dots = null;
+        if (info.Pages > 1)
+        {
+            dots = Ui.HStack(6, Enumerable.Range(0, info.Pages)
+                .Select(i => (UIElement)new Ellipse { Width = 6, Height = 6, Fill = ink, Opacity = i == info.Page ? 1 : 0.35, VerticalAlignment = VerticalAlignment.Center })
+                .ToArray());
+            dots.HorizontalAlignment = HorizontalAlignment.Center;
+            dots.VerticalAlignment = VerticalAlignment.Center;
+        }
+        var pages = new Border { Background = bars[2 % bars.Length].Brush(), CornerRadius = new CornerRadius(0, round, round, 0), Child = dots };
+        return Ui.Row(6, Ui.Fill(status), Ui.Fixed(new Border { Background = bars[1 % bars.Length].Brush() }, 44), Ui.Fixed(pages, 70))
+            .With(row => row.Height = DeckSize.Legend);
     }
 
     // MARK: - 음악 위젯
@@ -211,8 +243,9 @@ public sealed class DeckScreenView : Border
 
     private static UIElement MediaWindow(DeckTheme theme, DeckType type, MediaShown? media, Size size)
     {
-        var inset = theme.Style.Depth is DeckTheme.Depth.Flat or DeckTheme.Depth.Offset ? theme.Shape.Border * 2 : 0;
-        var box = new Size(Math.Max(0, size.Width - inset), Math.Max(0, size.Height - inset));
+        var inset = theme.Style.Depth is DeckTheme.Depth.Flat or DeckTheme.Depth.Offset or DeckTheme.Depth.Gloss ? theme.Shape.Border * 2 : 0;
+        var bar = theme.Colors.WindowBar is null ? 0 : DeckDraw.WindowBar;
+        var box = new Size(Math.Max(0, size.Width - inset - bar), Math.Max(0, size.Height - inset));
         return DeckDraw.WindowFace(theme, new MediaWindowView(theme, type, media, box));
     }
 }

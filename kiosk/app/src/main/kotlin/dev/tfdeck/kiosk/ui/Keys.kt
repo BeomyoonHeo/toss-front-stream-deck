@@ -1,6 +1,7 @@
 package dev.tfdeck.kiosk.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -14,7 +15,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -24,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -33,12 +37,16 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.tfdeck.kiosk.deck.Appearance
+import dev.tfdeck.kiosk.ui.theme.Accent
 import dev.tfdeck.kiosk.ui.theme.Depth
 import dev.tfdeck.kiosk.ui.theme.Glow
+import dev.tfdeck.kiosk.ui.theme.LabelAlign
 import dev.tfdeck.kiosk.ui.theme.Level
 import dev.tfdeck.kiosk.ui.theme.Lit
+import kotlin.math.max
 import kotlin.math.roundToInt
 
 private const val SEGMENTS = 12
@@ -46,12 +54,12 @@ private const val PEAK_FROM = 9
 private val numberAndUnit = Regex("""^([\d.,]+)(.*)$""")
 private val digit = Regex("""\d""")
 
-/** 키 안의 글자와 그림이 쓰는 색 */
-internal class Ink(val color: Color, val shadow: Shadow?, val iconGlow: Color?)
+/** 키 안의 글자와 그림이 쓰는 색. [accent] 는 이 키의 장식 색(accentPalette)이다. */
+internal class Ink(val color: Color, val shadow: Shadow?, val iconGlow: Color?, val accent: Color? = null)
 
 /**
  * 키 하나의 틀. 면을 그리고, 눌림을 받고, 안쪽 색을 정해 [content] 에 넘긴다.
- * [index] 는 키마다 다른 색을 쓰는 테마에서 색을 고르는 데 쓴다.
+ * [index] 는 키마다 다른 색을 쓰는 테마에서 색을 고르는 데 쓴다. [decorated] 인 키(레이아웃의 키)에만 장식을 그린다.
  */
 @Composable
 internal fun KeyFrame(
@@ -61,25 +69,27 @@ internal fun KeyFrame(
     enabled: Boolean = true,
     index: Int = 0,
     description: String? = null,
+    decorated: Boolean = false,
     content: @Composable BoxScope.(Ink) -> Unit,
 ) {
     val theme = LocalTheme.current
     val c = theme.colors
     val s = theme.style
     val litFill = on && s.lit == Lit.FILL
-    val face = if (litFill) c.lit else c.keyPalette?.let { it[index % it.size] } ?: c.key
+    val accent = c.accentPalette?.let { it[index % it.size] }
+    val face = if (litFill) (accent?.takeIf { s.litPalette } ?: c.lit) else c.keyPalette?.let { it[index % it.size] } ?: c.key
     val color = if (!on) c.ink else if (s.lit == Lit.FILL) c.litInk else c.lit
     val glowing = when (s.glow) {
         Glow.ALL -> !on
         Glow.LIT -> on
         Glow.NONE -> false
     }
-    val ink = Ink(color, LocalType.current.glow.takeIf { glowing }, c.glow.takeIf { glowing })
+    val ink = Ink(color, LocalType.current.glow.takeIf { glowing }, c.glow.takeIf { glowing }, accent)
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     Box(
         modifier
-            .keyFace(theme, LocalPatterns.current, face, on, pressed)
+            .keyFace(theme, LocalPatterns.current, face, on, pressed, index, decorated)
             .clickable(interaction, indication = null, enabled = enabled, role = Role.Button, onClick = onPress)
             .then(if (description != null) Modifier.semantics { contentDescription = description } else Modifier)
             .padding(theme.shape.border.dp),
@@ -98,39 +108,73 @@ internal fun DeckKey(a: Appearance, index: Int, compact: Boolean, w: Int, h: Int
     val tint = a.tint == true
     val big = w >= 2 && h >= 2
     val scale = if (big) 1.6f else if (h >= 2) 1.25f else 1f
-    KeyFrame(modifier, onPress, on, enabled, index) { ink ->
+    val s = LocalTheme.current.style
+    // 머리 띠가 있으면 그만큼 내려 쓴다
+    val band = if (s.accent == Accent.BAND) 10.dp else 0.dp
+    KeyFrame(modifier, onPress, on, enabled, index, decorated = true) { ink ->
         if (a.value == null && a.level == null) {
             val size = (if (tint) (if (compact) 28.dp else 34.dp) else (if (compact) 40.dp else 48.dp)) * scale
-            if (w >= 2 && h == 1) {
-                Row(Modifier.fillMaxSize().padding(horizontal = 16.dp), Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) {
-                    a.icon?.let { DeckIcon(it, tint, size, ink.color, ink.iconGlow, revision) }
+            if (s.labelAlign == LabelAlign.END) {
+                // 아이콘은 왼쪽 위, 이름은 오른쪽 아래
+                Box(Modifier.fillMaxSize().padding(start = 14.dp, top = 12.dp + band, end = 16.dp, bottom = 10.dp)) {
+                    a.icon?.let { KeyIcon(it, tint, (if (tint) 26.dp else 30.dp) * scale, ink, on, revision, Modifier.align(Alignment.TopStart)) }
+                    a.label?.let { Label(it, ink, if (w >= 2 || big) 1.2f else 1f, Modifier.align(Alignment.BottomEnd)) }
+                }
+            } else if (w >= 2 && h == 1) {
+                Row(Modifier.fillMaxSize().padding(start = 16.dp, top = band, end = 16.dp), Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) {
+                    a.icon?.let { KeyIcon(it, tint, size, ink, on, revision) }
                     a.label?.let { Label(it, ink, 1.1f, Modifier.weight(1f, fill = false)) }
                 }
             } else {
                 Column(
-                    Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = if (compact) 8.dp else 10.dp),
+                    Modifier.fillMaxSize().padding(start = 10.dp, top = (if (compact) 8.dp else 10.dp) + band, end = 10.dp, bottom = if (compact) 8.dp else 10.dp),
                     Arrangement.spacedBy((if (compact) 6.dp else 8.dp) * scale, Alignment.CenterVertically),
                     Alignment.CenterHorizontally,
                 ) {
-                    a.icon?.let { DeckIcon(it, tint, size, ink.color, ink.iconGlow, revision) }
+                    a.icon?.let { KeyIcon(it, tint, size, ink, on, revision) }
                     a.label?.let { Label(it, ink, if (big) 1.2f else 1f) }
                 }
             }
         } else {
             val grow = if (big) 1.4f else 1f
-            val padding = if (compact) PaddingValues(11.dp * grow, 8.dp * grow, 11.dp * grow, 10.dp * grow) else PaddingValues(12.dp * grow, 11.dp * grow, 12.dp * grow, 12.dp * grow)
+            val padding = if (compact) PaddingValues(11.dp * grow, 8.dp * grow + band, 11.dp * grow, 10.dp * grow) else PaddingValues(12.dp * grow, 11.dp * grow + band, 12.dp * grow, 12.dp * grow)
+            val end = s.labelAlign == LabelAlign.END
             Column(Modifier.fillMaxSize().padding(padding)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    a.icon?.let { DeckIcon(it, tint, 16.dp * (if (big) 1.3f else 1f), ink.color, ink.iconGlow, revision) }
+                Row(
+                    // 색 점 자리는 비워 둔다
+                    Modifier.fillMaxWidth().padding(end = if (s.accent == Accent.DOT) 14.dp else 0.dp),
+                    if (end) Arrangement.SpaceBetween else Arrangement.spacedBy(6.dp),
+                    Alignment.CenterVertically,
+                ) {
+                    a.icon?.let { KeyIcon(it, tint, 16.dp * (if (big) 1.3f else 1f), ink, on, revision) }
                     a.label?.let { Label(it, ink, if (big) 1.2f else 1f) }
                 }
                 // 숫자는 이름과 막대 사이에 남는 자리를 쓴다. 글꼴의 줄 높이가 커도 막대를 밀어내지 않는다.
-                Box(Modifier.weight(1f).fillMaxWidth(), if (a.level == null) Alignment.BottomStart else Alignment.CenterStart) {
+                val place = if (a.level == null) (if (end) Alignment.BottomEnd else Alignment.BottomStart) else (if (end) Alignment.CenterEnd else Alignment.CenterStart)
+                Box(Modifier.weight(1f).fillMaxWidth(), place) {
                     a.value?.let { Number(it, ink, compact, ghost = !(on && LocalTheme.current.style.lit == Lit.FILL), scale) }
                 }
                 a.level?.let { LevelBar(it, ink.color, on, tall = big) }
             }
         }
+    }
+}
+
+/**
+ * 키의 아이콘. 배지를 쓰는 테마는 단색 아이콘을 이 키의 색 동그라미에 넣는다.
+ * 켜지면 동그라미와 아이콘의 색이 서로 바뀐다(동그라미 litInk, 아이콘 키 색).
+ */
+@Composable
+private fun KeyIcon(hash: String, tint: Boolean, size: Dp, ink: Ink, on: Boolean, revision: Int, modifier: Modifier = Modifier) {
+    val theme = LocalTheme.current
+    val accent = ink.accent
+    if (theme.style.accent != Accent.BADGE || !tint || accent == null) {
+        DeckIcon(hash, tint, size, ink.color, ink.iconGlow, revision, modifier)
+        return
+    }
+    val litInk = theme.colors.litInk
+    Box(modifier.size(size * 1.1f).background(if (on) litInk else accent, CircleShape), contentAlignment = Alignment.Center) {
+        DeckIcon(hash, tint = true, size * .7f, if (on) accent else litInk, null, revision)
     }
 }
 
@@ -200,7 +244,7 @@ private fun LevelBar(level: Float, ink: Color, on: Boolean, tall: Boolean) {
                 }
             }
         }
-    } else if (s.depth == Depth.FLAT || s.depth == Depth.OFFSET) {
+    } else if (s.level == Level.BAR && (s.depth == Depth.FLAT || s.depth == Depth.OFFSET)) {
         // 평면과 그림자 방식의 막대는 테두리를 두른다
         Canvas(Modifier.fillMaxWidth().height(if (tall) 16.dp else 10.dp)) {
             val border = 2.dp.toPx().roundToInt().toFloat()
@@ -214,6 +258,15 @@ private fun LevelBar(level: Float, ink: Color, on: Boolean, tall: Boolean) {
                 drawRect(if (litFill) ink else c.levelFill, size = Size(size.width * level, size.height))
             }
             drawRect(ink, Offset(border / 2, border / 2), Size(size.width - border, size.height - border), style = Stroke(border))
+        }
+    } else if (s.depth == Depth.GLOSS) {
+        // 젤 막대: 위아래로 칠하고 위쪽에 광택
+        Canvas(Modifier.fillMaxWidth().height(if (tall) 12.dp else 8.dp)) {
+            val radius = CornerRadius(size.height / 2)
+            val filled = Size(size.width * level, size.height)
+            drawRoundRect(c.track, cornerRadius = radius)
+            drawRoundRect(Brush.verticalGradient(listOf(c.levelFill, c.litBottom ?: c.levelFill)), size = filled, cornerRadius = radius)
+            drawRoundRect(Color.White.copy(alpha = .4f), Offset(size.height / 4, 1.dp.toPx()), Size(max(0f, filled.width - size.height / 2), size.height * .35f), CornerRadius(size.height * .2f))
         }
     } else {
         Canvas(Modifier.fillMaxWidth().height(if (tall) 10.dp else 6.dp)) {

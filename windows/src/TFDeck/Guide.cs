@@ -218,9 +218,9 @@ internal sealed class DeckPicture : Border
             Child = deck;
             return;
         }
-        Background = theme.Colors.Plate.Brush();
+        Background = DeckDraw.PlateBrush(theme);
         var ink = theme.Colors.Legend.Brush();
-        Child = Ui.VStack(14,
+        var message = Ui.VStack(14,
             Ui.Para("컴퓨터를 기다리고 있어요", 40).With(t =>
             {
                 t.FontWeight = FontWeights.Bold;
@@ -236,5 +236,6 @@ internal sealed class DeckPicture : Border
                 s.VerticalAlignment = VerticalAlignment.Center;
                 s.Margin = new Thickness(12, 0, 12, 0);
             });
+        Child = Ui.Layers(DeckDraw.PlateTexture(theme, DeckSize.Base(false)), message);
     }
 }

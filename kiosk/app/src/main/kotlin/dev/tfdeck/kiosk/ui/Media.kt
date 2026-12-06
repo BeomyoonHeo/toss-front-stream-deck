@@ -216,10 +216,13 @@ internal fun Notice(title: String, body: String, modifier: Modifier = Modifier, 
 @Composable
 private fun Window(modifier: Modifier, content: @Composable BoxScope.() -> Unit) {
     val theme = LocalTheme.current
-    val framed = theme.style.depth == Depth.FLAT || theme.style.depth == Depth.OFFSET
+    val framed = theme.style.depth == Depth.FLAT || theme.style.depth == Depth.OFFSET || theme.style.depth == Depth.GLOSS
     val border = if (framed) theme.shape.border else 0f
     Box(
-        modifier.windowFace(theme).padding(border.dp).clip(RoundedCornerShape(max(0f, theme.shape.windowRadius - border).dp)),
+        modifier.windowFace(theme)
+            .padding(start = if (theme.colors.windowBar != null) WindowBar else 0.dp)
+            .padding(border.dp)
+            .clip(RoundedCornerShape(max(0f, theme.shape.windowRadius - border).dp)),
         content = content,
     )
 }

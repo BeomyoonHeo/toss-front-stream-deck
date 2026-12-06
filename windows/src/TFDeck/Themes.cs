@@ -58,7 +58,37 @@ public static class DeckFonts
         [("IBM Plex Sans KR", 500)] = "IBM Plex Sans KR",
         [("IBM Plex Sans KR", 600)] = "IBM Plex Sans KR",
         [("IBM Plex Sans Condensed", 600)] = "IBM Plex Sans Condensed",
+        // 나눔고딕코딩은 파일 안의 영어 이름이 띄어 쓰지 않은 NanumGothicCoding 이다
+        [("Nanum Gothic Coding", 400)] = "NanumGothicCoding",
+        [("Nanum Gothic Coding", 700)] = "NanumGothicCoding",
+        [("VT323", 400)] = "VT323",
+        [("Michroma", 400)] = "Michroma",
+        [("Antonio", 700)] = "Antonio",
+        [("Do Hyeon", 400)] = "Do Hyeon",
+        [("Space Mono", 700)] = "Space Mono",
+        [("Share Tech Mono", 400)] = "Share Tech Mono",
+        [("Black Han Sans", 400)] = "Black Han Sans",
+        [("Audiowide", 400)] = "Audiowide",
     };
+
+    /// <summary>픽셀 글꼴의 한 글자 칸(기기 px). 글자 크기가 이 값의 정수배여야 선명하다. Type.kt 의 grid 와 같다.</summary>
+    private static readonly Dictionary<(string Family, int Weight), int> Grids = new()
+    {
+        [("Galmuri14", 400)] = 15,
+        [("Galmuri11", 400)] = 12,
+        [("Galmuri11", 700)] = 12,
+    };
+
+    /// <summary>픽셀 글꼴 테마면 덱(밀도 1.75)에서 글자 칸의 정수배가 되게 크기를 맞춘다. 덱과 같은 크기로 보이게 한다.</summary>
+    public static double Snap(DeckTheme theme, DeckTheme.FontSpec spec, int weight, double size)
+    {
+        const double density = 1.75;
+        if (!theme.Style.PixelFont) return size;
+        // 파일이 있는 첫 글꼴의 칸을 쓴다
+        var family = spec.Families.FirstOrDefault(f => Faces.ContainsKey((f, weight)));
+        if (family is null || !Grids.TryGetValue((family, weight), out var grid)) return size;
+        return Math.Max(1, Math.Round(size * density / grid, MidpointRounding.AwayFromZero)) * grid / density;
+    }
 
     private static readonly Uri Base = new("pack://application:,,,/");
     private static readonly Dictionary<string, FontFamily> Cache = [];
@@ -105,7 +135,11 @@ public readonly struct DeckType(DeckTheme theme)
     private double NumberSize(bool compact) =>
         compact ? theme.Fonts.Number.SizeCompact ?? theme.Fonts.Number.Size : theme.Fonts.Number.Size;
 
-    private TextLook Look(DeckTheme.FontSpec spec, double size) => Sized(spec, size, spec.Weight ?? LabelWeight);
+    private TextLook Look(DeckTheme.FontSpec spec, double size)
+    {
+        var weight = spec.Weight ?? LabelWeight;
+        return Sized(spec, DeckFonts.Snap(theme, spec, weight, size), weight);
+    }
 }
 
 /// <param name="Tracking">글자 사이 (DIP). WPF 의 TextBlock 은 글자 사이를 바꾸지 못해 쓰지 않는다 (0.01~0.02em 이라 거의 차이가 없다).</param>

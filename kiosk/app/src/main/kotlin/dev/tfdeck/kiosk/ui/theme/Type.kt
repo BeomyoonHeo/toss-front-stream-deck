@@ -37,6 +37,16 @@ private val fontFiles = mapOf(
     ("IBM Plex Sans KR" to 500) to FontFile(R.font.ibm_plex_sans_kr_medium),
     ("IBM Plex Sans KR" to 600) to FontFile(R.font.ibm_plex_sans_kr_semibold),
     ("IBM Plex Sans Condensed" to 600) to FontFile(R.font.ibm_plex_sans_condensed_semibold),
+    ("Nanum Gothic Coding" to 400) to FontFile(R.font.nanum_gothic_coding_regular),
+    ("Nanum Gothic Coding" to 700) to FontFile(R.font.nanum_gothic_coding_bold),
+    ("VT323" to 400) to FontFile(R.font.vt323_regular),
+    ("Michroma" to 400) to FontFile(R.font.michroma_regular),
+    ("Antonio" to 700) to FontFile(R.font.antonio_bold),
+    ("Do Hyeon" to 400) to FontFile(R.font.do_hyeon_regular),
+    ("Space Mono" to 700) to FontFile(R.font.space_mono_bold),
+    ("Share Tech Mono" to 400) to FontFile(R.font.share_tech_mono_regular),
+    ("Black Han Sans" to 400) to FontFile(R.font.black_han_sans_regular),
+    ("Audiowide" to 400) to FontFile(R.font.audiowide_regular),
 )
 
 private val families = HashMap<Pair<List<String>, Int>, FontFamily>()

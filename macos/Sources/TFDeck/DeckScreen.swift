@@ -80,7 +80,13 @@ struct DeckScreenView: View {
     var body: some View {
         let type = DeckType(theme: theme)
         VStack(spacing: DeckSize.gap) {
-            if let legend { LegendView(theme: theme, type: type, info: legend) }
+            if let legend {
+                if let bars = theme.colors.legendBar {
+                    LegendBar(theme: theme, type: type, info: legend, bars: bars)
+                } else {
+                    LegendView(theme: theme, type: type, info: legend)
+                }
+            }
             GeometryReader { area in
                 let g = DeckGeometry(columns: columns, rows: rows, area: area.size)
                 ZStack(alignment: .topLeading) {
@@ -104,8 +110,8 @@ struct DeckScreenView: View {
             }
         }
         .padding(DeckSize.padding)
-        .background(theme.colors.plate.color)
-        .overlay(Texture(theme: theme).allowsHitTesting(false))
+        .background(Plate(theme: theme))
+        .overlay(ScreenTexture(theme: theme).allowsHitTesting(false))
     }
 }
 
@@ -162,6 +168,44 @@ private struct LegendView: View {
             }
         }
         .padding(.horizontal, 4)
+        .frame(height: DeckSize.legend)
+    }
+}
+
+/// 색 막대로 그린 맨 윗줄 (colors.legendBar). 막대 셋: 연결 상태, 빈 칸, 쪽 표시.
+private struct LegendBar: View {
+    let theme: DeckTheme
+    let type: DeckType
+    let info: LegendInfo
+    let bars: [ThemeColor]
+
+    var body: some View {
+        let ink = theme.colors.ink.color
+        let round: CGFloat = 13
+        HStack(spacing: 6) {
+            HStack(spacing: 7) {
+                if info.online {
+                    Circle().fill(ink).frame(width: 7, height: 7)
+                } else {
+                    Circle().strokeBorder(ink, lineWidth: 1.5).frame(width: 7, height: 7)
+                }
+                Text(info.text).font(type.small.font).foregroundStyle(ink).lineLimit(1)
+            }
+            .padding(.horizontal, 12)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            .background(UnevenRoundedRectangle(topLeadingRadius: round, bottomLeadingRadius: round).fill(bars[0].color))
+            bars[1 % bars.count].color.frame(width: 44)
+            HStack(spacing: 6) {
+                if info.pages > 1 {
+                    ForEach(0..<info.pages, id: \.self) { i in
+                        Circle().fill(ink).frame(width: 6, height: 6).opacity(i == info.page ? 1 : 0.35)
+                    }
+                }
+            }
+            .frame(width: 70)
+            .frame(maxHeight: .infinity)
+            .background(UnevenRoundedRectangle(bottomTrailingRadius: round, topTrailingRadius: round).fill(bars[2 % bars.count].color))
+        }
         .frame(height: DeckSize.legend)
     }
 }

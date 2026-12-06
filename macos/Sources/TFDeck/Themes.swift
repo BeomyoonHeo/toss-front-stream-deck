@@ -22,12 +22,37 @@ struct DeckTheme: Decodable, Identifiable {
         let peak: ThemeColor?
         let glass, glassInk, glassInk2, progress: ThemeColor
         let glow: ThemeColor?
+        /// 있으면 판을 위에서 아래로 이 색들로 칠한다 (plate 대신)
+        let plateGradient: [ThemeColor]?
+        /// 광택 방식 키의 아래쪽 색. 위쪽은 key 와 lit 이다.
+        let keyBottom, litBottom: ThemeColor?
+        /// 있으면 키마다 차례로 돌려 쓰는 테두리 색
+        let edgePalette: [ThemeColor]?
+        /// 키 장식(점, 배지)에 키마다 차례로 돌려 쓰는 색
+        let accentPalette: [ThemeColor]?
+        /// 키 머리 띠의 줄 색. 위에서 아래로.
+        let band: [ThemeColor]?
+        /// 있으면 맨 윗줄을 이 색들의 막대로 그린다. 막대 위 글자는 ink 다.
+        let legendBar: [ThemeColor]?
+        /// 있으면 표시창 왼쪽 끝에 이 색의 막대를 둔다
+        let windowBar: ThemeColor?
     }
 
     struct Shape: Decodable {
         let keyRadius: CGFloat
         let windowRadius: CGFloat
         let border: CGFloat
+        let corners: Corners
+
+        init(from decoder: any Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            keyRadius = try c.decode(CGFloat.self, forKey: .keyRadius)
+            windowRadius = try c.decode(CGFloat.self, forKey: .windowRadius)
+            border = try c.decode(CGFloat.self, forKey: .border)
+            corners = try c.decodeIfPresent(Corners.self, forKey: .corners) ?? .all
+        }
+
+        private enum CodingKeys: String, CodingKey { case keyRadius, windowRadius, border, corners }
     }
 
     struct Style: Decodable {
@@ -40,13 +65,56 @@ struct DeckTheme: Decodable, Identifiable {
         let ghostDigits: Bool
         let dither: Bool
         let pixelFont: Bool
+        let frame: Frame
+        let accent: Accent
+        /// 켜지면 lit 대신 그 키의 accentPalette 색으로 채운다
+        let litPalette: Bool
+        let labelAlign: LabelAlign
+
+        init(from decoder: any Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            depth = try c.decode(Depth.self, forKey: .depth)
+            lit = try c.decode(Lit.self, forKey: .lit)
+            level = try c.decode(Level.self, forKey: .level)
+            glow = try c.decode(Glow.self, forKey: .glow)
+            glowRadius = try c.decodeIfPresent(CGFloat.self, forKey: .glowRadius)
+            texture = try c.decode(Texture.self, forKey: .texture)
+            ghostDigits = try c.decode(Bool.self, forKey: .ghostDigits)
+            dither = try c.decode(Bool.self, forKey: .dither)
+            pixelFont = try c.decode(Bool.self, forKey: .pixelFont)
+            frame = try c.decodeIfPresent(Frame.self, forKey: .frame) ?? .none
+            accent = try c.decodeIfPresent(Accent.self, forKey: .accent) ?? .none
+            litPalette = try c.decodeIfPresent(Bool.self, forKey: .litPalette) ?? false
+            labelAlign = try c.decodeIfPresent(LabelAlign.self, forKey: .labelAlign) ?? .center
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case depth, lit, level, glow, glowRadius, texture, ghostDigits, dither, pixelFont, frame, accent, litPalette, labelAlign
+        }
     }
 
-    enum Depth: String, Decodable { case raised, flat, offset, bevel }
+    /// 키 모서리. left 는 왼쪽만 keyRadius 로 둥글고 오른쪽은 거의 각지다.
+    enum Corners: String, Decodable { case all, left }
+    /// 입체 방식. gloss 는 위쪽이 반짝이는 젤 키로, keyBottom·litBottom 까지 위아래로 칠한다.
+    enum Depth: String, Decodable { case raised, flat, offset, bevel, gloss }
     enum Lit: String, Decodable { case fill, caption }
-    enum Level: String, Decodable { case bar, segments }
+    /// 막대 방식. bar 는 평면·그림자 방식에서 테두리를 두르고, round 는 늘 양끝이 둥근 막대다.
+    enum Level: String, Decodable { case bar, segments, round }
     enum Glow: String, Decodable { case none, lit, all }
-    enum Texture: String, Decodable { case none, mesh, pixels }
+    /// 테두리에 더하는 것. ticks 는 점선 테두리와 바깥 모서리 재단 표시, double 은 안쪽에 글자색 선 하나 더, neon 은 번진 빛이다.
+    enum Frame: String, Decodable { case none, ticks, double, neon }
+    /// 키 장식. dot 은 오른쪽 위 색 점, badge 는 단색 아이콘을 감싼 색 동그라미, band 는 키 머리의 색 띠다.
+    enum Accent: String, Decodable { case none, dot, badge, band }
+    /// 아이콘과 이름만 있는 키의 배치. end 는 아이콘을 왼쪽 위, 이름을 오른쪽 아래에 둔다.
+    enum LabelAlign: String, Decodable { case center, end }
+
+    /// 질감. underKeys 인 것은 판에만 깔리고, 나머지는 화면 전체를 덮는다.
+    /// horizon 은 해(progress→lit)와 지평선 격자(edge)를 판 아래쪽에 그린다.
+    enum Texture: String, Decodable {
+        case none, mesh, pixels, crt, grain, brushed, grid, pinstripe, horizon
+
+        var underKeys: Bool { [.brushed, .grid, .pinstripe, .horizon].contains(self) }
+    }
 
     struct IconStyle: Decodable {
         enum Mode: String, Decodable { case original, ramp, threshold, steps }
@@ -91,6 +159,12 @@ struct ThemeColor: Decodable {
     let alpha: Double
 
     var color: Color { Color(.sRGB, red: rgb.0, green: rgb.1, blue: rgb.2, opacity: alpha) }
+
+    /// 상대 휘도 (Compose 의 luminance)
+    var luminance: Double {
+        func linear(_ c: Double) -> Double { c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4) }
+        return 0.2126 * linear(rgb.0) + 0.7152 * linear(rgb.1) + 0.0722 * linear(rgb.2)
+    }
 
     init(from decoder: any Decoder) throws {
         let text = try decoder.singleValueContainer().decode(String.self)
@@ -149,6 +223,16 @@ enum DeckFonts {
         "ibm_plex_sans_kr_medium": ("IBM Plex Sans KR", 500),
         "ibm_plex_sans_kr_semibold": ("IBM Plex Sans KR", 600),
         "ibm_plex_sans_condensed_semibold": ("IBM Plex Sans Condensed", 600),
+        "nanum_gothic_coding_regular": ("Nanum Gothic Coding", 400),
+        "nanum_gothic_coding_bold": ("Nanum Gothic Coding", 700),
+        "vt323_regular": ("VT323", 400),
+        "michroma_regular": ("Michroma", 400),
+        "antonio_bold": ("Antonio", 700),
+        "do_hyeon_regular": ("Do Hyeon", 400),
+        "space_mono_bold": ("Space Mono", 700),
+        "share_tech_mono_regular": ("Share Tech Mono", 400),
+        "black_han_sans_regular": ("Black Han Sans", 400),
+        "audiowide_regular": ("Audiowide", 400),
     ]
     /// "이름|굵기" → PostScript 이름
     private static var names: [String: String] = [:]
