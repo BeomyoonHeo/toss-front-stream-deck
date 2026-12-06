@@ -9,13 +9,12 @@ extension Action {
         case .volumeUp: "볼륨 크게"
         case .volumeDown: "볼륨 작게"
         case .mic: "마이크"
-        case .cpu: "CPU"
-        case .memory: "메모리"
         case .media: "음악"
+        case .system: "시스템"
         }
     }
 
-    /// 음악 위젯은 아이콘이 없다.
+    /// 음악 위젯과 시스템 위젯은 아이콘이 없다.
     public var icon: IconSource? {
         switch self {
         case .app(let path): .app(path: path)
@@ -23,17 +22,15 @@ extension Action {
         case .volumeUp: .symbol("speaker.plus.fill")
         case .volumeDown: .symbol("speaker.minus.fill")
         case .mic: .symbol("mic.fill")
-        case .cpu: .symbol("cpu")
-        case .memory: .symbol("memorychip")
-        case .media: nil
+        case .media, .system: nil
         }
     }
 
     /// 상태를 보여 주는 키인지. 이런 키만 update 를 받는다.
     var hasStatus: Bool {
         switch self {
-        case .volume, .mic, .cpu, .memory: true
-        case .app, .volumeUp, .volumeDown, .media: false
+        case .volume, .mic: true
+        case .app, .volumeUp, .volumeDown, .media, .system: false
         }
     }
 
@@ -49,10 +46,7 @@ extension Action {
             look.on = false
         case .mic:
             look.on = false
-        case .cpu, .memory:
-            look.value = "--"
-            look.level = 0
-        case .app, .volumeUp, .volumeDown, .media:
+        case .app, .volumeUp, .volumeDown, .media, .system:
             break
         }
         return look
@@ -75,11 +69,7 @@ extension Action {
             Appearance(value: r.volume.map(percent), on: r.muted, level: r.volume)
         case .mic:
             Appearance(on: r.micOn ?? false)
-        case .cpu:
-            Appearance(value: r.cpu.map(percent), level: r.cpu)
-        case .memory:
-            Appearance(value: r.memory.map(percent), level: r.memory)
-        case .app, .volumeUp, .volumeDown, .media:
+        case .app, .volumeUp, .volumeDown, .media, .system:
             Appearance()
         }
     }
@@ -107,6 +97,9 @@ extension Profile {
                     if key.action == .media {
                         return LayoutKey(id: key.id, media: true, x: key.x, y: key.y, w: key.w, h: key.h)
                     }
+                    if key.action == .system {
+                        return LayoutKey(id: key.id, system: true, x: key.x, y: key.y, w: key.w, h: key.h)
+                    }
                     let look = key.action.base(label: key.label, icon: key.action.icon.flatMap(iconHash))
                     return LayoutKey(id: key.id, x: key.x, y: key.y, w: key.w, h: key.h, appearance: look)
                 }
@@ -116,12 +109,12 @@ extension Profile {
     }
 
     /// 덱에 보낼 수 있는 프로필인가. 규격의 layout 조건과 같다: 방향은 0·90·180·270, 칸 수와 쪽은 하나 이상,
-    /// id 는 비지 않고 하나뿐이며 `media.` 로 시작하지 않는다. 음악 위젯은 하나까지, 키는 칸 안에 있고 같은 쪽에서 겹치지 않는다.
+    /// id 는 비지 않고 하나뿐이며 `media.` 로 시작하지 않는다. 음악 위젯과 시스템 위젯은 하나까지, 키는 칸 안에 있고 같은 쪽에서 겹치지 않는다.
     public var isValid: Bool {
         guard [0, 90, 180, 270].contains(rotation), columns >= 1, rows >= 1, !pages.isEmpty else { return false }
         let ids = keys.map(\.id)
         guard Set(ids).count == ids.count, !ids.contains(where: { $0.isEmpty || $0.hasPrefix("media.") }),
-              keys.filter({ $0.action == .media }).count <= 1
+              keys.filter({ $0.action == .media }).count <= 1, keys.filter({ $0.action == .system }).count <= 1
         else { return false }
         return pages.allSatisfy { page in
             page.keys.indices.allSatisfy { i in
@@ -134,6 +127,19 @@ extension Profile {
     public func command(for id: String) -> Command? {
         if let media = MediaCommand(rawValue: id) { return .media(media) }
         return keys.first { $0.id == id }.map { .action($0.action) }
+    }
+
+    /// 세로(0)나 가로(90)로 바꾼 프로필과 다음 쪽으로 넘긴 키 수. 칸 수를 맞바꾸고 키를 읽는 순서대로 다시 놓는다.
+    /// 이미 그 방향이면 그대로다. 설정 앱의 세로·가로와 덱의 `rotate` 가 함께 쓴다.
+    public func turned(landscape: Bool) -> (profile: Profile, moved: Int) {
+        guard landscape != (rotation % 180 != 0) else { return (self, 0) }
+        var next = self
+        next.rotation = landscape ? 90 : 0
+        (next.columns, next.rows) = (rows, columns)
+        var keys = pages.map(\.keys)
+        let moved = Arrange.refit(&keys, columns: next.columns, rows: next.rows, keep: false)
+        next.pages = keys.map(Page.init(keys:))
+        return (next, moved)
     }
 
     /// 덱에서 편집한 배치를 적용한 프로필. 규격의 `edit` 확인을 통과하지 못하면 nil 이다.

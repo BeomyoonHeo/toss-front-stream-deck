@@ -192,6 +192,8 @@ private struct ConnectionPane: View {
                 Button("다시 연결") { Task { await editor.send(.reconnect) } }
                     .help("연결을 끊고 바로 다시 찾아요")
             }
+            .contentTransition(.opacity)
+            .animation(.tfFade, value: on)
             if !on, let drop = lastDrop {
                 Label {
                     Text("\(drop.time.formatted(date: .omitted, time: .shortened))에 끊겼어요 (\(drop.detail)). 덱이 켜져 있고 같은 Wi-Fi에 있으면 저절로 다시 이어져요.")
@@ -207,7 +209,8 @@ private struct ConnectionPane: View {
                     LabeledContent("덱 주소", value: info.address)
                     LabeledContent("연결된 지") { Text(info.since, style: .relative) }
                     LabeledContent("응답 시간", value: info.rttMs.map { "\($0)ms" } ?? "재는 중")
-                    LabeledContent("통신 규격", value: "v\(info.protocolVersion) · 메시지 서명")
+                        .rollingNumber(Double(info.rttMs ?? 0))
+                    LabeledContent("통신 규격", value: "v\(info.protocolVersion) · 암호화")
                     LabeledContent("덱 화면", value: "\(info.screenWidth)×\(info.screenHeight)")
                 } else if let until = info.until {
                     LabeledContent("마지막 주소", value: info.address)
@@ -264,8 +267,10 @@ private struct ConnectionPane: View {
                 switch probe {
                 case .succeeded(let message):
                     Label("\(message). 이 주소로 연결해요.", systemImage: "checkmark.circle.fill").foregroundStyle(.green).font(.callout)
+                        .arrive(offset: CGSize(width: 0, height: 4))
                 case .failed(let message):
                     Label(message, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange).font(.callout)
+                        .arrive(offset: CGSize(width: 0, height: 4))
                 case .ok:
                     EmptyView()
                 }
@@ -448,6 +453,8 @@ private struct DiagnosticsPane: View {
             Section {
                 HStack(alignment: .top, spacing: 12) {
                     Button(copied ? "복사했어요" : "진단 정보 복사") { copy() }
+                        .contentTransition(.opacity)
+                        .animation(.tfFade, value: copied)
                     Text("위의 점검 결과와 기록, 덱 이름·주소·규격을 복사해요. 페어링 키와 키 배치는 넣지 않아요.")
                         .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
@@ -521,6 +528,8 @@ private struct StatusPill: View {
         .padding(.vertical, 3)
         .foregroundStyle(on ? .green : waiting ? .orange : .red)
         .background(Capsule().fill((on ? Color.green : waiting ? .orange : .red).opacity(0.14)))
+        .contentTransition(.opacity)
+        .animation(.tfFade, value: on)
     }
 }
 

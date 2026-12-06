@@ -9,6 +9,7 @@ struct OnboardingSheet: View {
     @Environment(Background.self) private var background
     @Environment(Guide.self) private var guide
     @AppStorage("onboarded") private var onboarded = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// 개발용: TFDECK_SNAPSHOT_OPEN=onboarding-<0…4> 이면 그 단계부터 보인다
     @State private var step = Int(ProcessInfo.processInfo.environment["TFDECK_SNAPSHOT_OPEN"]?.split(separator: "-").last ?? "") ?? 0
 
@@ -30,6 +31,7 @@ struct OnboardingSheet: View {
             .padding(.horizontal, 36)
             .padding(.vertical, 26)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .modifier(SlideIn(value: step, distance: 24))
             Divider()
             HStack {
                 if step < Self.steps.count - 1 { Button("건너뛰기") { finish() }.buttonStyle(.borderless) }
@@ -76,6 +78,7 @@ struct OnboardingSheet: View {
                 }
             }
         }
+        .animation(.tfFade, value: step)
     }
 
     // MARK: 1 소개
@@ -171,6 +174,7 @@ struct OnboardingSheet: View {
             }
             if background.state == .on, editor.state?.localNetwork == true {
                 Label("준비가 끝났어요. 다음으로 넘어가세요.", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                    .transition(.tfPop(offset: CGSize(width: 0, height: 6), reduceMotion: reduceMotion))
             } else if editor.state?.localNetwork == false {
                 Text("로컬 네트워크가 막혀 있어요. 시스템 설정 → 개인정보 보호 및 보안 → 로컬 네트워크에서 TFDeckAgent를 켜 주세요.")
                     .font(.callout).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
@@ -203,8 +207,9 @@ struct OnboardingSheet: View {
                     switch editor.state?.link {
                     case .connected(let deck):
                         Image(systemName: "checkmark.circle.fill").font(.system(size: 44)).foregroundStyle(.green)
+                            .arrive(scale: 0.6)
                         Text("\(deck)에 연결됐어요").font(.title.weight(.bold))
-                        lead("이제부터 이 창에서 바꾼 것은 바로 덱에 보여요. 오가는 메시지에는 서명이 붙어 다른 기기가 끼어들 수 없어요.")
+                        lead("이제부터 이 창에서 바꾼 것은 바로 덱에 보여요. 오가는 메시지는 암호화돼 다른 기기가 엿보거나 끼어들 수 없어요.")
                     case .searching(let deck):
                         Text("덱을 찾고 있어요").font(.title.weight(.bold))
                         lead("\(deck)이 켜져 있고 이 Mac과 같은 Wi-Fi에 있으면 저절로 다시 연결돼요. 다른 덱을 쓰려면 아래에서 골라요.")
@@ -269,6 +274,7 @@ struct OnboardingSheet: View {
 private struct Pill: View {
     let ok: Bool?
     let text: String
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let tint: Color = ok == true ? .green : ok == false ? .red : .orange
@@ -281,5 +287,6 @@ private struct Pill: View {
         .padding(.vertical, 4)
         .foregroundStyle(tint)
         .background(Capsule().fill(tint.opacity(0.14)))
+        .transition(.tfPop(scale: 0.8, reduceMotion: reduceMotion))
     }
 }

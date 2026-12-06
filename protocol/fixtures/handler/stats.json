@@ -1,0 +1,22 @@
+{
+  "type": "stats",
+  "items": [
+    {
+      "id": "cpu",
+      "label": "CPU",
+      "value": "12%",
+      "level": 0.12
+    },
+    {
+      "id": "temperature",
+      "label": "온도",
+      "value": "51°C",
+      "level": 0.51
+    },
+    {
+      "id": "power",
+      "label": "전력",
+      "value": "6W"
+    }
+  ]
+}

@@ -15,11 +15,18 @@ struct Ink {
     let glow: Color?
 }
 
+extension EnvironmentValues {
+    /// 미리 보기에서 누르고 있는 키. 덱처럼 내려앉게 그린다.
+    @Entry var keyPressed = false
+}
+
 /// 키의 면. 입체 방식과 켜짐 방식에 따라 그린다 (keyFace).
 struct KeyFace: View {
     let theme: DeckTheme
     let face: Color
     let on: Bool
+    /// 눌리면 아래 그림자가 없어지고 베벨이 뒤집힌다. 키를 옮기는 것은 [KeyFrame] 이 한다.
+    @Environment(\.keyPressed) private var pressed
 
     var body: some View {
         let c = theme.colors
@@ -34,18 +41,18 @@ struct KeyFace: View {
             }
             switch s.depth {
             case .raised:
-                shape.fill((litFill ? c.litEdge ?? c.edge : c.edge).color).offset(y: 2)
+                shape.fill((litFill ? c.litEdge ?? c.edge : c.edge).color).offset(y: 2).opacity(pressed ? 0 : 1)
                 shape.fill(face)
             case .flat:
                 shape.fill(face)
                 Frame(color: (litFill ? c.lit : c.edge).color, width: border, radius: radius)
             case .offset:
-                shape.fill(c.edge.color).offset(x: 4, y: 4)
+                shape.fill(c.edge.color).offset(x: 4, y: 4).opacity(pressed ? 0 : 1)
                 shape.fill(face)
                 Frame(color: c.edge.color, width: border, radius: radius)
             case .bevel:
                 if on { Checker(color: c.key.color) } else { Rectangle().fill(face) }
-                if on {
+                if on || pressed {
                     Bevel(outerTopLeft: .black, outerBottomRight: .white, innerTopLeft: c.edge.color, innerBottomRight: bevelLight, topLeftOnTop: true)
                 } else {
                     Bevel(outerTopLeft: .white, outerBottomRight: .black, innerTopLeft: bevelLight, innerBottomRight: c.edge.color, topLeftOnTop: false)
@@ -124,6 +131,7 @@ struct KeyFrame<Content: View>: View {
     var on = false
     var index = 0
     @ViewBuilder let content: (Ink) -> Content
+    @Environment(\.keyPressed) private var pressed
 
     var body: some View {
         let c = theme.colors
@@ -136,10 +144,18 @@ struct KeyFrame<Content: View>: View {
         case .lit: on
         case .none: false
         }
+        // 눌리면 덱처럼 그림자 자리로 내려앉고, 평면 테마는 흐려진다
+        let sink = switch s.depth {
+        case .raised: CGSize(width: 0, height: 2)
+        case .offset: CGSize(width: 4, height: 4)
+        case .flat, .bevel: CGSize.zero
+        }
         content(Ink(color: color, glow: glowing ? c.glow?.color : nil))
             .padding(theme.shape.border)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(KeyFace(theme: theme, face: face, on: on))
+            .offset(pressed ? sink : .zero)
+            .opacity(pressed && s.depth == .flat ? 0.7 : 1)
     }
 }
 
@@ -153,6 +169,7 @@ struct DeckKeyView: View {
     let compact: Bool
     let w: Int
     let h: Int
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let on = look.on == true
@@ -191,12 +208,64 @@ struct DeckKeyView: View {
                                        ghost: !(on && theme.style.lit == .fill), scale: scale)
                         }
                     }
-                    if let level = look.level { LevelBar(theme: theme, level: level, ink: ink.color, on: on, tall: big) }
+                    if let level = look.level {
+                        LevelBar(theme: theme, level: level, ink: ink.color, on: on, tall: big)
+                            .animation(reduceMotion ? nil : .tfValue, value: level)
+                    }
                 }
                 .padding(.leading, (compact ? 11 : 12) * grow)
                 .padding(.trailing, (compact ? 11 : 12) * grow)
                 .padding(.top, (compact ? 8 : 11) * grow)
                 .padding(.bottom, (compact ? 10 : 12) * grow)
+            }
+        }
+        .animation(.tfFade, value: on)
+    }
+}
+
+/// 시스템 위젯의 칸 하나. 계기 키처럼 이름, 숫자, 막대(`level` 이 있을 때)를 그린다.
+/// 낮은 칸은 이름과 숫자를 한 줄에 놓는다. 좁은 칸에서는 숫자를 줄여 넣는다.
+struct StatTile: View {
+    let theme: DeckTheme
+    let type: DeckType
+    let stat: Stat
+    let index: Int
+    let low: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        KeyFrame(theme: theme, index: index) { ink in
+            VStack(alignment: .leading, spacing: 0) {
+                if low {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        LabelText(text: stat.label, look: type.label(), ink: ink, theme: theme)
+                        Spacer(minLength: 0)
+                        number(ink).layoutPriority(1)
+                    }
+                    Spacer(minLength: 0)
+                } else {
+                    LabelText(text: stat.label, look: type.label(), ink: ink, theme: theme)
+                    ZStack(alignment: stat.level == nil ? .bottomLeading : .leading) {
+                        Color.clear
+                        number(ink)
+                    }
+                }
+                if let level = stat.level {
+                    LevelBar(theme: theme, level: level, ink: ink.color, on: false, tall: false)
+                        .animation(reduceMotion ? nil : .tfValue, value: level)
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.top, low ? 7 : 10)
+            .padding(.bottom, low ? 8 : 11)
+        }
+    }
+
+    private func number(_ ink: Ink) -> some View {
+        let base: CGFloat = low ? 0.85 : 1
+        return ViewThatFits(in: .horizontal) {
+            ForEach([1, 0.8, 0.64, 0.5] as [CGFloat], id: \.self) { step in
+                NumberText(value: stat.value, theme: theme, type: type, ink: ink, compact: low, ghost: true, scale: base * step)
             }
         }
     }
@@ -241,6 +310,7 @@ private struct NumberText: View {
                     Text(number.replacing(#/\d/#, with: "8")).foregroundStyle(theme.colors.track.color)
                 }
                 Text(number).foregroundStyle(ink.color).glow(ink.glow, radius: theme.glowRadius)
+                    .rollingNumber(Double(number.replacing(",", with: "")) ?? 0)
             }
             .font(style.font)
             .monospacedDigit()

@@ -136,27 +136,32 @@ private struct DeckPicture: View {
 
     var body: some View {
         let theme = editor.theme ?? DeckTheme.all[0]
-        switch screen {
-        case .keys:
-            let p = editor.profile
-            let readings = editor.state?.readings ?? Readings()
-            DeckScreenView(
-                theme: theme, columns: p.columns, rows: p.rows,
-                keys: (p.pages.first?.keys ?? []).enumerated().map { i, key in
-                    ShownKey(key: key, look: key.action.look(label: key.label, readings: readings), icon: KeyIcon(key.action.icon), index: i)
-                },
-                legend: LegendInfo(text: "\(Host.current().localizedName ?? "Mac")에 Wi-Fi로 연결됨", online: true, pages: 1, page: 0)
-            )
-        case .waiting:
-            ZStack {
-                theme.colors.plate.color
-                VStack(spacing: 14) {
-                    Text("컴퓨터를 기다리고 있어요").font(.system(size: 40, weight: .bold))
-                    Text("같은 Wi-Fi에 있는 컴퓨터의\n덱 설정 앱에서 이 덱을 골라\n연결해 주세요.").font(.system(size: 26))
+        // 연결되어 화면이 바뀌면 둘이 겹쳐 흐려지도록 ZStack 에 둔다
+        ZStack {
+            switch screen {
+            case .keys:
+                let p = editor.profile
+                let readings = editor.state?.readings ?? Readings()
+                DeckScreenView(
+                    theme: theme, columns: p.columns, rows: p.rows,
+                    keys: (p.pages.first?.keys ?? []).enumerated().map { i, key in
+                        ShownKey(key: key, look: key.action.look(label: key.label, readings: readings), icon: KeyIcon(key.action.icon), index: i)
+                    },
+                    stats: readings.stats,
+                    legend: LegendInfo(text: "\(Host.current().localizedName ?? "Mac")에 Wi-Fi로 연결됨", online: true, pages: 1, page: 0)
+                )
+            case .waiting:
+                ZStack {
+                    theme.colors.plate.color
+                    VStack(spacing: 14) {
+                        Text("컴퓨터를 기다리고 있어요").font(.system(size: 40, weight: .bold))
+                        Text("같은 Wi-Fi에 있는 컴퓨터의\n덱 설정 앱에서 이 덱을 골라\n연결해 주세요.").font(.system(size: 26))
+                    }
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(theme.colors.legend.color)
                 }
-                .multilineTextAlignment(.center)
-                .foregroundStyle(theme.colors.legend.color)
             }
         }
+        .animation(.tfFade, value: screen)
     }
 }

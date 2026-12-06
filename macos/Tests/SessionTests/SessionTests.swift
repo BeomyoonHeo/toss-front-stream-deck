@@ -16,7 +16,7 @@ private func deckSaysHelloAndAuth(_ deck: FakeDeck) async throws {
     try await deck.send("app/hello.json")
     try await deck.expect("handler/auth.json")
     try await deck.send("app/auth.json")
-    deck.sign()
+    deck.encrypt()
 }
 
 @Suite("접속과 인증", .timeLimit(.minutes(1)))
@@ -75,8 +75,8 @@ struct Connecting {
         await #expect(throws: SessionError.unsupportedProtocol(2)) { try await flow.value }
     }
 
-    @Test("auth 뒤에 서명이 없거나 틀린 프레임이 오면 badSignature 로 끊는다", arguments: [false, true])
-    func unsignedAfterAuth(forged: Bool) async throws {
+    @Test("auth 뒤에 암호화하지 않았거나 틀린 프레임이 오면 badTag 로 끊는다", arguments: [false, true])
+    func plainAfterAuth(forged: Bool) async throws {
         let (session, deck) = try await connect()
         defer { deck.close() }
         let flow = Task {
@@ -84,7 +84,7 @@ struct Connecting {
             try await session.run(
                 greeting, forceLayout: false,
                 content: Content(layout: exampleLayout, updates: [], media: nil),
-                outbound: AsyncStream { _ in }, handlers: Handlers(pressed: { _ in Issue.record("서명 없는 누름을 처리했다") })
+                outbound: AsyncStream { _ in }, handlers: Handlers(pressed: { _ in Issue.record("암호화하지 않은 누름을 처리했다") })
             )
         }
 
@@ -92,15 +92,15 @@ struct Connecting {
         try await deck.send("app/hello.json")
         try await deck.expect("handler/auth.json")
         try await deck.send("app/auth.json")
-        // 덱 쪽은 서명을 켜지 않았다
+        // 덱 쪽은 암호화를 켜지 않았다
         let press = Fixture.data("app/press.json")
-        try await deck.connection.send(forged ? press + Data(count: 32) : press)
+        try await deck.connection.send(forged ? press + Data(count: 16) : press)
 
-        await #expect(throws: TransportError.badSignature) { try await flow.value }
+        await #expect(throws: TransportError.badTag) { try await flow.value }
     }
 }
 
-/// 페어링이 끝난 뒤 새 키로 auth 를 주고받고 서명을 켠다. 그 전에 보낸 ping 은 건너뛴다.
+/// 페어링이 끝난 뒤 새 키로 auth 를 주고받고 암호화를 켠다. 그 전에 보낸 ping 은 건너뛴다.
 private func deckAuthAfterPairing(_ deck: FakeDeck) async throws {
     let key = Fixture.bytes("pairing.json", "key")
     let handlerNonce = Fixture.bytes("handler/hello.json", "nonce")
@@ -110,7 +110,7 @@ private func deckAuthAfterPairing(_ deck: FakeDeck) async throws {
     #expect(message["type"] as? String == "auth")
     #expect(message["mac"] as? String == PairingMath.mac(key: key, role: "handler", appNonce, handlerNonce).base64EncodedString())
     try await deck.send(json: ["type": "auth", "mac": PairingMath.mac(key: key, role: "app", handlerNonce, appNonce).base64EncodedString()])
-    deck.sign(key: key)
+    deck.encrypt(key: key)
 }
 
 @Suite("코드 페어링", .timeLimit(.minutes(1)))
@@ -144,7 +144,7 @@ struct Pairing {
         try await deckAuthAfterPairing(deck)
 
         #expect(try await flow.value == Fixture.bytes("pairing.json", "key"))
-        // 새 키로 서명을 켰으니 서명한 프레임이 오간다
+        // 새 키로 암호화를 켰으니 암호화한 프레임이 오간다
         try await deck.send("app/pong.json")
     }
 
@@ -295,6 +295,33 @@ struct Running {
         try await flow.value
     }
 
+    @Test("시스템 위젯의 값은 layout 다음에 다시 보내고, 바뀌면 또 보낸다")
+    func statsAfterLayout() async throws {
+        let (session, deck) = try await connect()
+        defer { deck.close() }
+        let (outbound, push) = AsyncStream.makeStream(of: Outbound.self)
+        let flow = Task {
+            let greeting = try await greetAndAuthenticate(session)
+            try await session.run(
+                greeting, forceLayout: false,
+                content: Content(layout: systemLayout, updates: [], media: nil, stats: exampleStats),
+                outbound: outbound, handlers: Handlers()
+            )
+        }
+
+        try await deckSaysHelloAndAuth(deck)
+        let layout = try await deck.receive().mutableCopy() as! NSMutableDictionary
+        layout["hash"] = "c3d9"
+        #expect(layout == Fixture.object("handler/layout_system.json"))
+        try await deck.expect("handler/media_none.json")
+        try await deck.expect("handler/stats.json")
+
+        push.yield(.stats(exampleStats))
+        try await deck.expect("handler/stats.json")
+        push.finish()
+        try await flow.value
+    }
+
     @Test("덱이 같은 layout 을 갖고 있으면 다시 보내지 않는다")
     func sameLayout() async throws {
         let (session, deck) = try await connect()
@@ -315,7 +342,7 @@ struct Running {
         try await deck.send(json: hello)
         try await deck.expect("handler/auth.json")
         try await deck.send("app/auth.json")
-        deck.sign()
+        deck.encrypt()
 
         try await deck.expect("handler/update.json")
         push.finish()
@@ -342,7 +369,7 @@ struct Running {
         try await deck.send(json: hello)
         try await deck.expect("handler/auth.json")
         try await deck.send("app/auth.json")
-        deck.sign()
+        deck.encrypt()
 
         #expect(try await deck.receive()["type"] as? String == "layout")
         push.finish()
@@ -437,7 +464,7 @@ private func connected(
     try await deck.send(json: hello)
     try await deck.expect("handler/auth.json")
     try await deck.send("app/auth.json")
-    deck.sign()
+    deck.encrypt()
     if !deckHasLayout { #expect(try await deck.receive()["type"] as? String == "layout") }
     try await deck.expect("handler/update.json")
     try await deck.expect("handler/media_none.json")
@@ -557,6 +584,52 @@ struct DeckEditing {
         push.yield(.edited(nil))
         #expect(try await deck.receive() == ["type": "edit_result", "accepted": false, "reason": "invalid"])
 
+        push.finish()
+        try await flow.value
+    }
+}
+
+@Suite("화면 미러링", .timeLimit(.minutes(1)))
+struct Mirroring {
+    @Test("덱의 미러링 요청을 넘기고, 목록과 상태와 프레임을 예제대로 보낸다")
+    func requestsAndReplies() async throws {
+        let (session, deck) = try await connect()
+        defer { deck.close() }
+        let (outbound, push) = AsyncStream.makeStream(of: Outbound.self)
+        let (requests, request) = AsyncStream.makeStream(of: MirrorRequest.self)
+        let flow = Task {
+            let greeting = try await greetAndAuthenticate(session)
+            try await session.run(
+                greeting, forceLayout: false,
+                content: Content(layout: exampleLayout, updates: [], media: nil),
+                outbound: outbound, handlers: Handlers(mirror: { request.yield($0) })
+            )
+        }
+        let hello = Fixture.object("app/hello.json").mutableCopy() as! NSMutableDictionary
+        hello["layout_hash"] = Codec.hash(exampleLayout)
+        try await deck.expect("handler/hello.json")
+        try await deck.send(json: hello)
+        try await deck.expect("handler/auth.json")
+        try await deck.send("app/auth.json")
+        deck.encrypt()
+        // 연결 직후의 상태
+        try await deck.expect("handler/media_none.json")
+
+        var asked = requests.makeAsyncIterator()
+        for name in ["app/mirror_sources.json", "app/mirror_start.json", "app/mirror_ack.json", "app/mirror_stop.json"] {
+            try await deck.send(name)
+        }
+        #expect(await asked.next() == .sources)
+        #expect(await asked.next() == .start(stream: 1, source: "display:1", maxPx: 1280))
+        #expect(await asked.next() == .ack(stream: 1, seq: 0))
+        #expect(await asked.next() == .stop(stream: 1))
+
+        push.yield(.mirror(.sources(allowed: false, [])))
+        push.yield(.mirror(.playing(stream: 1, width: 1280, height: 832)))
+        push.yield(.mirror(.frame(stream: 1, seq: 0, key: true, data: Fixture.bytes("handler/mirror_frame.json", "data"))))
+        try await deck.expect("handler/mirror_sources_denied.json")
+        try await deck.expect("handler/mirror_state.json")
+        try await deck.expect("handler/mirror_frame.json")
         push.finish()
         try await flow.value
     }

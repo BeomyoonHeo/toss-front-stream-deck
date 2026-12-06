@@ -28,7 +28,11 @@ final class Agent {
     private var found: [FoundDeck] = []
     /// 설정 앱에서 주소로 확인한 덱. 같은 Wi-Fi 에서 찾지 못해도 페어링할 수 있게 목록에 넣는다.
     private var probed: FoundDeck?
-    private var load = Load()
+    private let monitor = SystemMonitor()
+    /// 화면이 바뀐 횟수를 센다. 시스템 위젯이 있고 덱이 연결된 동안만 있다.
+    private var frames: FrameCounter?
+    /// 이번 실행에서 화면 기록이 되는 것을 봤다 (미러링 목록을 읽었다)
+    private var screenRecording = false
     private var readings = Readings()
     private var board = StatusBoard()
     private var icons: [IconSource: String] = [:]
@@ -38,6 +42,13 @@ final class Agent {
     private var appNames: [String: String] = [:]
     /// 해시 → PNG. 세션이 다른 스레드에서 꺼내 간다.
     private let assets = OSAllocatedUnfairLock(initialState: [String: Data]())
+    /// 미러링 목록의 앱 아이콘. 해시 → PNG 와 앱 위치 → 해시. 키 아이콘을 다시 그려도 남긴다.
+    private let mirrorIcons = OSAllocatedUnfairLock(initialState: [String: Data]())
+    private var mirrorIconHashes: [String: String] = [:]
+    /// 지금 덱에 보내는 미러링. 연결된 동안만 있다.
+    private var mirror: (stream: Int, capture: ScreenMirror)?
+    /// 화면 기록 권한을 이번 실행에서 이미 물었다. macOS 는 처음 한 번만 묻는 창을 띄운다.
+    private var askedScreenRecording = false
 
     /// 연결된 동안만 있다
     private var outbound: AsyncStream<Outbound>.Continuation?
@@ -103,9 +114,11 @@ final class Agent {
         } else {
             log("곡 정보 어댑터가 없어 음악 위젯에 곡 정보를 보내지 않는다")
         }
-        _ = load.cpu()
         Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { _ in
-            Task { @MainActor in self.sampleLoad() }
+            Task { @MainActor in self.statusChanged() }
+        }
+        Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in
+            Task { @MainActor in await self.sampleSystem() }
         }
 
         browser.start { decks in
@@ -562,22 +575,26 @@ final class Agent {
             info?.until = Date()
             info?.rttMs = nil
             continuation.finish()
+            stopMirror()
             watchForDrop()
             publish()
         }
         let assets = assets
+        let mirrorIcons = mirrorIcons
         let presses = presses
         let store = store
         do {
             try await session.run(
                 greeting, forceLayout: forceLayout, content: content, outbound: stream,
                 handlers: Handlers(
-                    asset: { hash in assets.withLock { $0[hash] } },
+                    asset: { hash in assets.withLock { $0[hash] } ?? mirrorIcons.withLock { $0[hash] } },
                     chunk: { hash, offset, length in store.idleChunk(hash: hash, offset: offset, length: length) },
                     pressed: { presses.yield($0) },
                     editing: { active in log(active ? "덱에서 편집을 시작함" : "덱에서 편집을 마침") },
                     edited: { pages in Task { @MainActor in self.applyEdit(pages) } },
-                    pong: { rtt in Task { @MainActor in self.info?.rttMs = rtt.milliseconds } }
+                    rotate: { landscape in Task { @MainActor in self.applyRotation(landscape: landscape) } },
+                    pong: { rtt in Task { @MainActor in self.info?.rttMs = rtt.milliseconds } },
+                    mirror: { request in Task { @MainActor in self.mirrorRequested(request) } }
                 )
             )
         } catch {
@@ -593,7 +610,8 @@ final class Agent {
         return Content(
             layout: profile.layout { [icons] in icons[$0] },
             updates: board.updates(for: profile, readings: readings),
-            media: media()
+            media: media(),
+            stats: profile.keys.contains { $0.action == .system } ? readings.stats ?? [] : []
         )
     }
 
@@ -617,6 +635,85 @@ final class Agent {
         log("덱의 편집을 저장함")
     }
 
+    /// 덱 메뉴에서 세로·가로를 바꿨다. 설정 앱의 세로·가로와 같게 바꿔 저장하고 새 배치를 보낸다.
+    private func applyRotation(landscape: Bool) {
+        let (next, moved) = profile.turned(landscape: landscape)
+        guard next != profile else { return }
+        do {
+            try store.save(next)
+        } catch {
+            log("덱의 방향 바꾸기를 저장하지 못함: \(error)")
+            return
+        }
+        profile = next
+        outbound?.yield(.content(freshContent()))
+        publish()
+        log("덱에서 \(landscape ? "가로" : "세로")로 바꿈" + (moved > 0 ? " · 키 \(moved)개를 다음 쪽으로" : ""))
+    }
+
+    // MARK: 화면 미러링
+
+    private func mirrorRequested(_ request: MirrorRequest) {
+        guard let outbound else { return }
+        switch request {
+        case .sources:
+            let ask = !askedScreenRecording
+            askedScreenRecording = true
+            Task { await sendMirrorSources(ask: ask, to: outbound) }
+        case .start(let stream, let source, let maxPx):
+            stopMirror()
+            let capture = ScreenMirror { event in
+                switch event {
+                case .playing(let width, let height): outbound.yield(.mirror(.playing(stream: stream, width: width, height: height)))
+                case .denied: outbound.yield(.mirror(.denied(stream: stream)))
+                case .ended: outbound.yield(.mirror(.ended(stream: stream)))
+                case .frame(let seq, let key, let data): outbound.yield(.mirror(.frame(stream: stream, seq: seq, key: key, data: data)))
+                }
+            }
+            mirror = (stream, capture)
+            log("미러링 시작: \(source)")
+            Task { await capture.start(sourceId: source, maxPx: maxPx) }
+        case .ack(let stream, let seq):
+            if mirror?.stream == stream { mirror?.capture.ack(seq) }
+        case .stop(let stream):
+            if mirror?.stream == stream { stopMirror() }
+        }
+    }
+
+    private func stopMirror() {
+        guard let current = mirror else { return }
+        current.capture.stop()
+        mirror = nil
+        log("미러링 멈춤")
+    }
+
+    /// 권한이 없으면 빈 목록을 보내고, 처음이면 macOS 에 묻는 창을 띄운다.
+    private func sendMirrorSources(ask: Bool, to outbound: AsyncStream<Outbound>.Continuation) async {
+        guard let list = await ScreenSources.list(excluding: "dev.tfdeck.mac") else {
+            if ask { ScreenSources.ask() }
+            outbound.yield(.mirror(.sources(allowed: false, [])))
+            return
+        }
+        screenRecording = true
+        let sources = list.map { s in
+            MirrorSource(
+                id: s.id, kind: s.display ? .display : .window, name: s.name, app: s.app,
+                icon: s.appPath.flatMap(mirrorIcon), width: s.width, height: s.height, thumb: s.thumb
+            )
+        }
+        outbound.yield(.mirror(.sources(allowed: true, sources)))
+    }
+
+    /// 앱 아이콘을 그려 asset 으로 두고 그 해시를 돌려준다. 앱마다 한 번만 그린다.
+    private func mirrorIcon(_ appPath: String) -> String? {
+        if let known = mirrorIconHashes[appPath] { return known }
+        guard let png = Icons.png(.app(path: appPath)) else { return nil }
+        let hash = SHA256.hash(data: png).map { String(format: "%02x", $0) }.joined()
+        mirrorIconHashes[appPath] = hash
+        mirrorIcons.withLock { $0[hash] = png }
+        return hash
+    }
+
     private func press(_ id: String) {
         switch profile.command(for: id) {
         case .action(let action):
@@ -629,10 +726,41 @@ final class Agent {
         }
     }
 
-    private func sampleLoad() {
-        readings.cpu = load.cpu()
-        readings.memory = Load.memory()
-        statusChanged()
+    /// 시스템 위젯이 있으면 Mac 상태를 읽어, 바뀌었으면 덱과 설정 앱에 보낸다. 1초마다 불린다.
+    private func sampleSystem() async {
+        let widget = profile.keys.first { $0.action == .system }
+        guard let widget else {
+            stopFrames()
+            if readings.stats != nil {
+                readings.stats = nil
+                publish()
+            }
+            return
+        }
+        var now = await monitor.read()
+        // 프레임은 덱이 프레임 칸을 보여 줄 때만 센다. 세는 동안 메뉴 막대에 화면 기록 표시가 뜬다.
+        // 화면 기록 권한은 묻지 않는다.
+        let grid = Stat.grid(w: widget.w, h: widget.h)
+        if outbound != nil, now.framesFit(in: grid.columns * grid.rows) {
+            if frames == nil, screenRecording || FrameCounter.allowed {
+                let counter = FrameCounter()
+                frames = counter
+                Task { await counter.start() }
+            }
+        } else {
+            stopFrames()
+        }
+        if let measured = frames?.take() { (now.fps, now.refreshRate) = measured }
+        let stats = now.stats
+        guard stats != readings.stats else { return }
+        readings.stats = stats
+        outbound?.yield(.stats(stats))
+        publish()
+    }
+
+    private func stopFrames() {
+        frames?.stop()
+        frames = nil
     }
 
     /// 지금 값을 읽어 설정 앱에 알리고, 덱에는 바뀐 상태만 보낸다.
@@ -692,7 +820,7 @@ final class Agent {
 
     private func currentReadings() -> Readings {
         let audio = computer.audio.read()
-        return Readings(volume: audio.volume, muted: audio.muted, micOn: audio.micOn, cpu: readings.cpu, memory: Load.memory())
+        return Readings(volume: audio.volume, muted: audio.muted, micOn: audio.micOn, stats: readings.stats)
     }
 
     /// 키 아이콘을 모두 다시 그린다. 앨범 아트는 남긴다.

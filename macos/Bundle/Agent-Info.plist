@@ -4,6 +4,7 @@
 <plist version="1.0"><dict>
   <key>CFBundleIdentifier</key><string>dev.tfdeck.mac.agent</string>
   <key>CFBundleName</key><string>TFDeck 에이전트</string>
+  <key>CFBundleDevelopmentRegion</key><string>ko</string>
   <key>NSLocalNetworkUsageDescription</key><string>덱(토스 프론트)을 같은 Wi-Fi에서 찾아 연결해요.</string>
   <key>NSBonjourServices</key><array><string>_tfdeck._tcp</string></array>
 </dict></plist>

@@ -2,10 +2,12 @@ package dev.tfdeck.kiosk.session
 
 import dev.tfdeck.kiosk.deck.Layout
 import dev.tfdeck.kiosk.deck.MediaSession
+import dev.tfdeck.kiosk.deck.MirrorSource
 import dev.tfdeck.kiosk.deck.Page
 import dev.tfdeck.kiosk.deck.Patch
+import dev.tfdeck.kiosk.deck.Stat
 
-const val PROTOCOL = 3
+const val PROTOCOL = 4
 
 /** 규격(protocol/README.md)의 메시지. 이름은 규격의 type 을 따른다. */
 sealed interface Message
@@ -20,9 +22,13 @@ class LayoutMsg(val layout: Layout) : Message
 class Asset(val hash: String, val data: ByteArray) : Message
 class Update(val id: String, val patch: Patch) : Message
 class Media(val session: MediaSession?) : Message
+class Stats(val items: List<Stat>) : Message
 class Chunk(val hash: String, val offset: Long, val data: ByteArray) : Message
 class EditResult(val accepted: Boolean, val reason: String?) : Message
 data object Ping : Message
+class MirrorSources(val allowed: Boolean, val sources: List<MirrorSource>) : Message
+class MirrorState(val stream: Int, val state: String, val width: Int?, val height: Int?) : Message
+class MirrorFrame(val stream: Int, val seq: Long, val key: Boolean, val data: ByteArray) : Message
 
 // app → handler
 class DeviceHello(
@@ -40,7 +46,13 @@ class NeedChunk(val hash: String, val offset: Long) : Message
 class Press(val id: String) : Message
 class Editing(val active: Boolean) : Message
 class Edit(val base: String, val pages: List<Page>) : Message
+class Rotate(val landscape: Boolean) : Message
 data object Pong : Message
+/** 미러링 목록을 달라는 것. 답은 [MirrorSources] 다. */
+data object MirrorSourcesAsk : Message
+class MirrorStart(val stream: Int, val source: String, val maxPx: Int) : Message
+class MirrorAck(val stream: Int, val seq: Long) : Message
+class MirrorStop(val stream: Int) : Message
 
 // 양쪽
 class Auth(val mac: ByteArray) : Message

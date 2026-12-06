@@ -6,25 +6,25 @@
       "from": "handler",
       "sequence": 0,
       "body": "{\"type\":\"ping\"}",
-      "signature": "v+hQfazU4ZdJ3eDFA1izyRy/jiw1dYLRRbvbpGgErQM="
+      "frame": "BY35NyNAxxmWFRtM/7Jhm17tc4flFhVyRUlp5yLXoA=="
     },
     {
       "from": "handler",
       "sequence": 1,
       "body": "{\"type\":\"ping\"}",
-      "signature": "6TtK8COZXMkr2Mj94taZAfHd6XyjPE9AEs0y8j6OKfY="
+      "frame": "w4SAWwVRBLsm5/K0gHvbOpC767LJu1OiiLZeSri01A=="
     },
     {
       "from": "app",
       "sequence": 0,
       "body": "{\"type\":\"pong\"}",
-      "signature": "tmcqqEdOY5xkJLP1zh83MoPIGMGEhmo5BE5Ns1Mmn2I="
+      "frame": "Yli9+1/r7KzGQ5ujA9Ug2ugJEehh+GiZ3L0aiLexRw=="
     },
     {
       "from": "app",
       "sequence": 1,
       "body": "{\"type\":\"pong\"}",
-      "signature": "+oJdXnaJbqQuUkAEsKa+osGxjw0n7rrrIZjnw0jQC8M="
+      "frame": "WeN0sZ1GuK9msQSaWDRbZ5q/GCtJi34WGdiIJfl3YA=="
     }
   ]
 }

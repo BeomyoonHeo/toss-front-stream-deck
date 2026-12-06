@@ -1,11 +1,16 @@
 package dev.tfdeck.kiosk.ui
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateRectAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -55,6 +60,7 @@ import dev.tfdeck.kiosk.deck.Layout
 import dev.tfdeck.kiosk.deck.Link
 import dev.tfdeck.kiosk.deck.MEDIA
 import dev.tfdeck.kiosk.deck.Page
+import dev.tfdeck.kiosk.deck.SYSTEM
 import kotlin.math.floor
 import kotlin.math.roundToInt
 
@@ -108,14 +114,15 @@ internal fun Grid(state: DeckState, layout: Layout, deck: Deck, modifier: Modifi
     LaunchedEffect(editing) { if (!editing) selected = null }
     // 테마의 키 색은 자리가 아니라 키마다 정해 둔다. 끄는 동안 색이 바뀌지 않게 한다.
     val colorIndex = remember(layout) { layout.pages.flatMap { it.keys }.withIndex().associate { it.value.id to it.index } }
+    val dim by animateFloatAsState(if (online) 0f else .55f, Motion.fade(), label = "offline")
 
     BoxWithConstraints(
         modifier.drawWithContent {
             drawContent()
             // 끊긴 동안에는 기본 모양을 흐리게 보여 준다
-            if (!online) {
+            if (dim > 0f) {
                 val margin = 4.dp.toPx()
-                drawRect(theme.colors.plate.copy(alpha = .55f), Offset(-margin, -margin), Size(size.width + margin * 2, size.height + margin * 2))
+                drawRect(theme.colors.plate.copy(alpha = dim), Offset(-margin, -margin), Size(size.width + margin * 2, size.height + margin * 2))
             }
         },
     ) {
@@ -193,47 +200,53 @@ internal fun Grid(state: DeckState, layout: Layout, deck: Deck, modifier: Modifi
         }
 
         Box(Modifier.fillMaxSize().then(input)) {
-            // 빈칸
-            val taken = shown.flatMap { k -> (k.y until k.y + k.h).flatMap { y -> (k.x until k.x + k.w).map { x -> x to y } } }.toSet()
-            for (y in 0 until rows) for (x in 0 until columns) {
-                if (x to y in taken) continue
-                val r = g.rect(Key("", x, y, 1, 1))
-                Box(
-                    Modifier.at { r }.padding(bottom = 2.dp).wellFace(theme, patterns).drawWithContent {
-                        drawContent()
-                        if (editing) {
-                            val radius = theme.shape.keyRadius.dp.toPx()
-                            val line = 1.dp.toPx()
-                            drawRoundRect(
-                                Color(127, 127, 127, 115),
-                                Offset(line / 2, line / 2),
-                                Size(size.width - line, size.height - line),
-                                CornerRadius(radius),
-                                Stroke(line, pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()))),
-                            )
-                        }
-                    },
-                )
-            }
+            // 쪽을 넘기면 민 방향으로 지금 쪽이 밀려 나가고 다음 쪽이 들어온다
+            AnimatedContent(page, Modifier.fillMaxSize(), transitionSpec = { turn(targetState > initialState) }, label = "page") { p ->
+                val keys = if (p == page) shown else pages.getOrNull(p)?.keys.orEmpty()
+                Box(Modifier.fillMaxSize()) {
+                    // 빈칸
+                    val taken = keys.flatMap { k -> (k.y until k.y + k.h).flatMap { y -> (k.x until k.x + k.w).map { x -> x to y } } }.toSet()
+                    for (y in 0 until rows) for (x in 0 until columns) {
+                        if (x to y in taken) continue
+                        val r = g.rect(Key("", x, y, 1, 1))
+                        Box(
+                            Modifier.at { r }.padding(bottom = 2.dp).wellFace(theme, patterns).drawWithContent {
+                                drawContent()
+                                if (editing) {
+                                    val radius = theme.shape.keyRadius.dp.toPx()
+                                    val line = 1.dp.toPx()
+                                    drawRoundRect(
+                                        Color(127, 127, 127, 115),
+                                        Offset(line / 2, line / 2),
+                                        Size(size.width - line, size.height - line),
+                                        CornerRadius(radius),
+                                        Stroke(line, pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()))),
+                                    )
+                                }
+                            },
+                        )
+                    }
 
-            // 키
-            val wiggle = if (editing) {
-                rememberInfiniteTransition(label = "wiggle").animateFloat(-.6f, .6f, infiniteRepeatable(tween(260), RepeatMode.Reverse), label = "wiggle").value
-            } else {
-                0f
-            }
-            for (k in shown) {
-                key(k.id) {
-                    val rect by animateRectAsState(g.rect(k), label = "key")
-                    val index = colorIndex[k.id] ?: 0
-                    val placeholder = k.id == moving
-                    Box(
-                        Modifier.at { rect }.padding(bottom = 2.dp).graphicsLayer {
-                            rotationZ = if (editing && !placeholder) (if (index % 2 == 0) wiggle else -wiggle) else 0f
-                            alpha = if (placeholder) .28f else 1f
-                        },
-                    ) {
-                        Item(state, layout, k, index, compact, cellWidth, cellHeight, enabled = online && !editing, deck::press)
+                    // 키
+                    val wiggle = if (editing) {
+                        rememberInfiniteTransition(label = "wiggle").animateFloat(-.6f, .6f, infiniteRepeatable(tween(260), RepeatMode.Reverse), label = "wiggle").value
+                    } else {
+                        0f
+                    }
+                    for (k in keys) {
+                        key(k.id) {
+                            val rect by animateRectAsState(g.rect(k), label = "key")
+                            val index = colorIndex[k.id] ?: 0
+                            val placeholder = p == page && k.id == moving
+                            Box(
+                                Modifier.at { rect }.padding(bottom = 2.dp).graphicsLayer {
+                                    rotationZ = if (editing && !placeholder) (if (index % 2 == 0) wiggle else -wiggle) else 0f
+                                    alpha = if (placeholder) .28f else 1f
+                                },
+                            ) {
+                                Item(state, layout, k, index, compact, cellWidth, cellHeight, enabled = online && !editing, deck::press)
+                            }
+                        }
                     }
                 }
             }
@@ -284,12 +297,22 @@ internal fun Grid(state: DeckState, layout: Layout, deck: Deck, modifier: Modifi
     }
 }
 
-/** 키 하나의 그림. 음악 위젯은 하나만 그리고, 모르는 종류는 자리만 차지한다. */
+private fun turn(forward: Boolean): ContentTransform {
+    val toward = if (forward) 1 else -1
+    return ContentTransform(
+        slideInHorizontally(Motion.slide()) { it * toward },
+        slideOutHorizontally(Motion.slide()) { -it * toward },
+        sizeTransform = null,
+    )
+}
+
+/** 키 하나의 그림. 음악 위젯과 시스템 위젯은 하나만 그리고, 모르는 종류는 자리만 차지한다. */
 @Composable
 private fun Item(state: DeckState, layout: Layout, k: Key, index: Int, compact: Boolean, cellWidth: Dp, cellHeight: Dp, enabled: Boolean, onPress: (String) -> Unit) {
     when {
         k.kind == null -> DeckKey(state.appearance(k), index, compact, k.w, k.h, enabled, state.assetRevision, { onPress(k.id) }, Modifier.fillMaxSize())
         k.kind == MEDIA && k.id == layout.media?.id -> MediaWidget(state.media, k.w, k.h, cellWidth, cellHeight, enabled, state.assetRevision, onPress, Modifier.fillMaxSize())
+        k.kind == SYSTEM && k.id == layout.system?.id -> SystemWidget(state.stats, k.w, k.h, index, Modifier.fillMaxSize())
     }
 }
 

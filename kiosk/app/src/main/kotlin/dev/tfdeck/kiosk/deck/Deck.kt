@@ -19,6 +19,9 @@ sealed interface DeckEvent {
 
     /** 덱에서 바꾼 배치. [base] 는 편집을 시작한 layout 의 hash 다. */
     data class Edit(val base: String, val pages: List<Page>) : DeckEvent
+
+    /** 덱 메뉴에서 세로·가로를 바꾼 것 */
+    data class Rotate(val landscape: Boolean) : DeckEvent
 }
 
 /** 덱 상태를 쥐고 규칙을 지킨다. 화면도 통신도 모른다. */
@@ -37,7 +40,7 @@ class Deck(initial: Layout? = null, private val now: () -> Long = System::curren
     /** 새 레이아웃을 받으면 이전 상태는 모두 버린다. 편집 중이었으면 바꾼 것을 버리고 편집을 끝낸다. */
     fun setLayout(layout: Layout?) {
         val editing = _state.getAndUpdate {
-            it.copy(layout = layout, overlays = emptyMap(), draft = null, sent = null, page = it.page.coerceIn(0, lastPage(layout?.pages)))
+            it.copy(layout = layout, overlays = emptyMap(), stats = emptyList(), draft = null, sent = null, page = it.page.coerceIn(0, lastPage(layout?.pages)))
         }.draft != null
         if (editing) _events.trySend(DeckEvent.Editing(false))
     }
@@ -51,6 +54,8 @@ class Deck(initial: Layout? = null, private val now: () -> Long = System::curren
 
     fun setMedia(media: MediaSession?) = _state.update { it.copy(media = media?.copy(receivedAt = now())) }
 
+    fun setStats(stats: List<Stat>) = _state.update { it.copy(stats = stats) }
+
     fun assetArrived() = _state.update { it.copy(assetRevision = it.assetRevision + 1) }
 
     fun showPage(page: Int) = _state.update { s -> s.copy(page = page.coerceIn(0, lastPage(s.pages))) }
@@ -61,7 +66,7 @@ class Deck(initial: Layout? = null, private val now: () -> Long = System::curren
     fun disconnected() {
         while (_events.tryReceive().isSuccess) Unit
         _state.update {
-            it.copy(link = Link.Offline, overlays = emptyMap(), media = null, draft = null, sent = null, page = it.page.coerceIn(0, lastPage(it.layout?.pages)))
+            it.copy(link = Link.Offline, overlays = emptyMap(), media = null, stats = emptyList(), draft = null, sent = null, page = it.page.coerceIn(0, lastPage(it.layout?.pages)))
         }
     }
 
@@ -69,6 +74,12 @@ class Deck(initial: Layout? = null, private val now: () -> Long = System::curren
     fun press(id: String) {
         val s = _state.value
         if (s.link is Link.Online && s.draft == null) _events.trySend(DeckEvent.Press(id))
+    }
+
+    /** 가로나 세로로 바꿔 달라고 한다. 연결돼 있고 편집 중이 아닐 때만. 컴퓨터가 새 layout 으로 답한다. */
+    fun rotate(landscape: Boolean) {
+        val s = _state.value
+        if (s.link is Link.Online && s.draft == null && s.sent == null) _events.trySend(DeckEvent.Rotate(landscape))
     }
 
     /** 키를 길게 누르면 편집 모드가 된다. 연결돼 있고 묻는 화면이 없고, 보낸 배치의 답을 기다리는 중이 아닐 때만. */

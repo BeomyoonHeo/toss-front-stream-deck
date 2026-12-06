@@ -20,6 +20,25 @@ func memoryLoad() throws {
     #expect(memory > 0 && memory <= 1)
 }
 
+@Test("SMC 와 주고받는 구조체는 C 의 SMCKeyData_t 와 같은 배치다")
+func smcLayout() {
+    #expect(MemoryLayout<SMCParam>.stride == 80)
+    #expect(MemoryLayout<SMCParam>.offset(of: \.result) == 40)
+    #expect(MemoryLayout<SMCParam>.offset(of: \.bytes) == 48)
+}
+
+@Test("이 Mac 의 상태를 1초 뒤에 읽으면 규격 순서로 읽은 값만 나온다")
+func readThisMac() async throws {
+    let monitor = SystemMonitor()
+    try await Task.sleep(for: .seconds(1))
+    let stats = await monitor.read().stats
+    let order = ["cpu", "memory", "gpu", "temperature", "fps", "fan", "power", "download", "upload", "disk", "battery"]
+    #expect(stats.map(\.id) == order.filter { id in stats.contains { $0.id == id } })
+    // CPU 와 메모리는 어느 Mac 에서나 읽는다
+    #expect(stats.prefix(2).map(\.id) == ["cpu", "memory"])
+    #expect(stats.allSatisfy { !$0.value.isEmpty && !$0.value.contains("--") && (0...1).contains($0.level ?? 0) })
+}
+
 @MainActor
 @Test("아이콘은 256×256 PNG 이고, 같은 아이콘은 같은 바이트다")
 func icons() throws {

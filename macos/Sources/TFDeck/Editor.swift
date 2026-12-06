@@ -28,17 +28,29 @@ struct WidgetInfo: Identifiable {
         WidgetInfo(action: .volumeDown, does: "누를 때마다 볼륨이 한 칸씩 작아져요.", short: "누를 때마다 한 칸씩"),
         WidgetInfo(action: .volumeUp, does: "누를 때마다 볼륨이 한 칸씩 커져요.", short: "누를 때마다 한 칸씩"),
         WidgetInfo(action: .mic, does: "누르면 마이크를 끄고 켜요. 켜져 있으면 불이 들어와요.", short: "누르면 마이크를 끄고 켜요"),
-        WidgetInfo(action: .cpu, does: "2초마다 CPU 사용량을 보여 줘요. 눌러도 아무 일도 없어요.", short: "2초마다 사용량을 보여 줘요"),
-        WidgetInfo(action: .memory, does: "2초마다 메모리 사용량을 보여 줘요. 눌러도 아무 일도 없어요.", short: "2초마다 사용량을 보여 줘요"),
+        WidgetInfo(action: .system, does: "CPU·메모리·GPU·온도·프레임·팬·전력·네트워크·디스크·배터리 가운데 이 Mac에서 읽을 수 있는 것을 1초마다 작은 칸으로 보여 줘요. 클수록 많이 보여요. 눌러도 아무 일도 없어요. 하나만 놓을 수 있어요.",
+                   short: "CPU·메모리·온도 같은 Mac 상태를 칸으로 보여 줘요"),
         WidgetInfo(action: .media, does: "곡 정보와 재생 버튼이에요. 크기에 따라 모양이 바뀌어요. 하나만 놓을 수 있어요.", short: "곡 정보와 재생 버튼. 크기에 따라 모양이 바뀌어요"),
     ]
 
     static func of(_ action: Action) -> WidgetInfo? { all.first { $0.action == action } }
 
-    /// 목록과 키 정보에 쓰는 기호. 음악 위젯은 덱에서 아이콘이 없어 따로 정한다.
+    /// 목록과 키 정보에 쓰는 기호. 음악 위젯과 시스템 위젯은 덱에서 아이콘이 없어 따로 정한다.
     var symbol: String {
         if case .symbol(let name) = action.icon { return name }
-        return "music.note"
+        return action == .system ? "gauge.with.dots.needle.33percent" : "music.note"
+    }
+
+    /// 프로필에 하나만 놓는 위젯
+    var single: Bool { action == .media || action == .system }
+
+    /// 새로 놓을 때의 크기 (칸). 음악 위젯은 2×2, 시스템 위젯은 3×1 이고 나머지는 1×1 이다.
+    static func size(_ action: Action) -> (w: Int, h: Int) {
+        switch action {
+        case .media: (2, 2)
+        case .system: (3, 1)
+        default: (1, 1)
+        }
     }
 }
 
@@ -269,22 +281,24 @@ final class Editor {
             let shown = FileManager.default.displayName(atPath: path).replacing(#/\.app$/#, with: "")
             if shown != action.defaultLabel { label = shown }
         }
-        let big = action == .media
-        return Key(id: id, label: label, action: action, x: x, y: y, w: min(big ? 2 : 1, profile.columns), h: min(big ? 2 : 1, profile.rows))
+        let size = WidgetInfo.size(action)
+        return Key(id: id, label: label, action: action, x: x, y: y, w: min(size.w, profile.columns), h: min(size.h, profile.rows))
     }
 
-    /// 음악 위젯은 하나만 놓는다. 이미 있으면 그것을 보여 주고 true.
-    private func mediaBlocked(_ item: LibraryItem) -> Bool {
-        guard item.action == .media, let at = profile.pages.firstIndex(where: { $0.keys.contains { $0.action == .media } }) else { return false }
+    /// 음악 위젯과 시스템 위젯은 하나만 놓는다. 이미 있으면 그것을 보여 주고 true.
+    private func singleBlocked(_ item: LibraryItem) -> Bool {
+        let action = item.action
+        guard WidgetInfo.of(action)?.single == true,
+              let at = profile.pages.firstIndex(where: { $0.keys.contains { $0.action == action } }) else { return false }
         page = at
-        selected = profile.pages[at].keys.first { $0.action == .media }?.id
-        show("음악 위젯은 하나만 놓을 수 있어요. 지금 있는 것을 표시했어요", undoable: false)
+        selected = profile.pages[at].keys.first { $0.action == action }?.id
+        show("\(action.defaultLabel) 위젯은 하나만 놓을 수 있어요. 지금 있는 것을 표시했어요", undoable: false)
         return true
     }
 
     /// 빈칸이나 끌어 놓은 자리에 넣는다. 겹친 키는 옆으로 비킨다.
     func place(_ item: LibraryItem, at cell: Cell) {
-        guard !mediaBlocked(item) else { return }
+        guard !singleBlocked(item) else { return }
         let key = newKey(item, x: cell.x, y: cell.y)
         let target = page
         var moved = 0
@@ -299,7 +313,7 @@ final class Editor {
 
     /// 지금 쪽부터 첫 빈칸에 넣는다. 자리가 없으면 다음 쪽이나 새 쪽에 넣는다.
     func quickAdd(_ item: LibraryItem, from start: Int? = nil) {
-        guard !mediaBlocked(item) else { return }
+        guard !singleBlocked(item) else { return }
         let key = newKey(item)
         let from = start ?? page
         let before = profile.pages.count
@@ -440,11 +454,9 @@ final class Editor {
         guard on != landscape else { return }
         var moved = 0
         commit {
-            $0.rotation = on ? 90 : 0
-            ($0.columns, $0.rows) = ($0.rows, $0.columns)
-            var pages = $0.pages.map(\.keys)
-            moved = Arrange.refit(&pages, columns: $0.columns, rows: $0.rows, keep: false)
-            $0.pages = pages.map(Page.init(keys:))
+            let turned = $0.turned(landscape: on)
+            $0 = turned.profile
+            moved = turned.moved
         }
         if moved > 0 { show(overflowNote(moved)) }
     }

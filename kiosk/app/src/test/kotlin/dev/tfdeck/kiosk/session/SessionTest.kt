@@ -6,6 +6,9 @@ import dev.tfdeck.kiosk.deck.DeckState
 import dev.tfdeck.kiosk.deck.Host
 import dev.tfdeck.kiosk.deck.Layout
 import dev.tfdeck.kiosk.deck.Link
+import dev.tfdeck.kiosk.deck.Mirror
+import dev.tfdeck.kiosk.deck.MirrorView
+import dev.tfdeck.kiosk.deck.VideoSize
 import dev.tfdeck.kiosk.deck.Persisted
 import dev.tfdeck.kiosk.deck.Prompt
 import dev.tfdeck.kiosk.fixture
@@ -77,6 +80,7 @@ class SessionTest {
         }
     }
     private val deck = Deck()
+    private val mirror = Mirror(1280)
 
     @get:Rule
     val temp = TemporaryFolder()
@@ -85,6 +89,7 @@ class SessionTest {
         Session(
             deck, saved, assets, idle, Screen(800, 1280, 1.75f),
             listOf(ThemeInfo("vfd", "형광 표시창"), ThemeInfo("cockpit", "조종석")),
+            mirror = mirror,
             newNonce = { appNonce },
             newKeyPair = { appKeys },
             pairWaitMs = 2_000,
@@ -103,11 +108,11 @@ class SessionTest {
         server.close()
     }
 
-    /** handler 역할. [sign] 뒤로는 보내는 프레임에 서명을 붙이고 받는 프레임의 서명을 확인한다. */
+    /** handler 역할. [encrypt] 뒤로는 보내는 프레임을 암호화하고 받는 프레임을 푼다. */
     private inner class Handler(usb: Boolean) {
         private val socket = Socket(server.inetAddress, server.localPort).apply { soTimeout = 5000 }
-        private var outgoing: FrameSigner? = null
-        private var incoming: FrameSigner? = null
+        private var outgoing: FrameCipher? = null
+        private var incoming: FrameCipher? = null
 
         init {
             val peer = server.accept().also(accepted::add)
@@ -118,25 +123,25 @@ class SessionTest {
         fun sendText(body: String) = write(body.encodeToByteArray())
         fun read(): JsonObject {
             val frame = readRaw()
-            return json(incoming?.let { it.open(frame) ?: throw AssertionError("app 의 서명이 틀렸다") } ?: frame)
+            return json(incoming?.let { it.open(frame) ?: throw AssertionError("app 의 태그가 틀렸다") } ?: frame)
         }
         fun close() = socket.close()
 
-        /** 서명과 상관없이 프레임을 그대로 주고받는다 */
+        /** 암호화와 상관없이 프레임을 그대로 주고받는다 */
         fun writeRaw(frame: ByteArray) = socket.getOutputStream().writeFrame(frame)
         fun readRaw(): ByteArray = socket.getInputStream().readFrame()
 
-        fun sign(keys: FrameKeys) {
-            outgoing = FrameSigner(keys.handler)
-            incoming = FrameSigner(keys.app)
+        fun encrypt(keys: FrameKeys) {
+            outgoing = FrameCipher(keys.handler)
+            incoming = FrameCipher(keys.app)
         }
 
-        /** 코드 페어링 뒤 예제의 새 키로 auth 를 주고받고 서명을 켠다. */
+        /** 코드 페어링 뒤 예제의 새 키로 auth 를 주고받고 암호화를 켠다. */
         fun authAfterPairing() {
             val newKey = base64(pairing["key"]!!.jsonPrimitive.content)
             sendText("""{"type":"auth","mac":"${b64(mac(newKey, "handler", appNonce, handlerNonce))}"}""")
             assertEquals(b64(mac(newKey, "app", handlerNonce, appNonce)), read()["mac"]!!.jsonPrimitive.content)
-            sign(FrameKeys.of(newKey, handlerNonce, appNonce))
+            encrypt(FrameKeys.of(newKey, handlerNonce, appNonce))
         }
 
         private fun write(body: ByteArray) = writeRaw(outgoing?.seal(body) ?: body)
@@ -153,7 +158,7 @@ class SessionTest {
         }
     }
 
-    /** Wi-Fi 로 예제의 auth 를 주고받고 서명을 켠다. */
+    /** Wi-Fi 로 예제의 auth 를 주고받고 암호화를 켠다. */
     private fun pairedOverWifi(): Handler {
         saved.host = Host(hostId, "작업용 Mac", key)
         return Handler(usb = false).apply {
@@ -161,7 +166,7 @@ class SessionTest {
             read()
             send("handler/auth.json")
             assertEquals(expected("app/auth.json"), read())
-            sign(FrameKeys.of(key, handlerNonce, appNonce))
+            encrypt(FrameKeys.of(key, handlerNonce, appNonce))
             await { it.link is Link.Online }
         }
     }
@@ -360,12 +365,12 @@ class SessionTest {
     }
 
     @Test
-    fun `Wi-Fi 에서는 auth 뒤의 프레임에 예제의 서명을 붙인다`() {
+    fun `Wi-Fi 에서는 auth 뒤의 프레임을 예제대로 암호화한다`() {
         val handler = pairedOverWifi()
-        val frames = json(fixture("signing.json"))["frames"]!!.jsonArray.map { it.jsonObject }
+        val frames = json(fixture("encryption.json"))["frames"]!!.jsonArray.map { it.jsonObject }
         fun frame(from: String, sequence: Int): ByteArray {
             val f = frames.single { it["from"]!!.jsonPrimitive.content == from && it["sequence"]!!.jsonPrimitive.int == sequence }
-            return f["body"]!!.jsonPrimitive.content.encodeToByteArray() + base64(f["signature"]!!.jsonPrimitive.content)
+            return base64(f["frame"]!!.jsonPrimitive.content)
         }
 
         for (sequence in 0..1) {
@@ -375,18 +380,18 @@ class SessionTest {
     }
 
     @Test
-    fun `auth 뒤에 서명이 없거나 틀리거나 다시 보낸 프레임이 오면 아무것도 보내지 않고 끊는다`() {
-        val unsigned = pairedOverWifi()
-        unsigned.writeRaw(fixture("handler/ping.json"))
-        unsigned.assertClosed()
+    fun `auth 뒤에 암호화하지 않았거나 틀리거나 다시 보낸 프레임이 오면 아무것도 보내지 않고 끊는다`() {
+        val plain = pairedOverWifi()
+        plain.writeRaw(fixture("handler/ping.json"))
+        plain.assertClosed()
         await { it.link == Link.Offline }
 
         val forged = pairedOverWifi()
-        forged.writeRaw("""{"type":"ping"}""".encodeToByteArray() + ByteArray(FrameSigner.SIGNATURE))
+        forged.writeRaw("""{"type":"ping"}""".encodeToByteArray() + ByteArray(FrameCipher.TAG))
         forged.assertClosed()
 
         val replayed = pairedOverWifi()
-        val first = FrameSigner(FrameKeys.of(key, handlerNonce, appNonce).handler).seal("""{"type":"ping"}""".encodeToByteArray())
+        val first = FrameCipher(FrameKeys.of(key, handlerNonce, appNonce).handler).seal("""{"type":"ping"}""".encodeToByteArray())
         replayed.writeRaw(first)
         replayed.readRaw()
         replayed.writeRaw(first)
@@ -425,7 +430,7 @@ class SessionTest {
         handler.read()
         handler.send("handler/auth.json")
         handler.read()
-        handler.sign(FrameKeys.of(key, handlerNonce, appNonce))
+        handler.encrypt(FrameKeys.of(key, handlerNonce, appNonce))
         handler.send("handler/pair.json")
 
         assertEquals("bad_message", handler.read()["code"]!!.jsonPrimitive.content)
@@ -667,7 +672,7 @@ class SessionTest {
         second.read()
         second.send("handler/auth.json")
         second.read()
-        second.sign(FrameKeys.of(key, handlerNonce, appNonce))
+        second.encrypt(FrameKeys.of(key, handlerNonce, appNonce))
 
         first.assertClosed()
         val state = await { it.link == Link.Online("작업용 Mac", usb = false) }
@@ -686,4 +691,55 @@ class SessionTest {
         handler.sendText("""{"type":"error","code":"bad_message","message":"bye"}""")
         await { it.link == Link.Offline }
     }
+
+    @Test
+    fun `미러링 목록과 영상을 덱에 옮기고 넣은 프레임과 멈춤을 알린다`() {
+        val handler = pairedOverWifi()
+        mirror.open()
+        assertEquals(expected("app/mirror_sources.json"), handler.read())
+
+        handler.send("handler/mirror_sources.json")
+        // 창 아이콘이 캐시에 없으면 달라고 한다
+        val icon = expected("handler/asset.json")["hash"]!!.jsonPrimitive.content
+        assertEquals(listOf(icon), handler.read()["hashes"]!!.jsonArray.map { it.jsonPrimitive.content })
+        val picking = awaitMirror { it is MirrorView.Picking && it.sources != null } as MirrorView.Picking
+        assertEquals(listOf("display:1", "window:4021"), picking.sources!!.map { it.id })
+
+        mirror.pick(picking.sources[0])
+        assertEquals(expected("app/mirror_start.json"), handler.read())
+        handler.send("handler/mirror_state.json")
+        assertEquals(VideoSize(1280, 832), (awaitMirror { it is MirrorView.Watching && it.video != null } as MirrorView.Watching).video)
+
+        handler.send("handler/mirror_frame.json")
+        val frame = runBlocking { withTimeout(5000) { mirror.frames.receive() } }
+        assertTrue(frame.key)
+        mirror.ack(frame)
+        assertEquals(expected("app/mirror_ack.json"), handler.read())
+
+        mirror.close()
+        assertEquals(expected("app/mirror_stop.json"), handler.read())
+    }
+
+    @Test
+    fun `끊긴 동안 미러링을 멈추고 다시 연결되면 보던 화면을 새 번호로 요청한다`() {
+        val first = pairedOverWifi()
+        mirror.open()
+        first.read()
+        first.send("handler/mirror_sources.json")
+        first.read()
+        val source = (awaitMirror { it is MirrorView.Picking && it.sources != null } as MirrorView.Picking).sources!![0]
+        mirror.pick(source)
+        first.read()
+        first.close()
+        await { it.link == Link.Offline }
+
+        val second = pairedOverWifi()
+        val start = second.read()
+        assertEquals("mirror_start", start["type"]!!.jsonPrimitive.content)
+        assertEquals(2, start["stream"]!!.jsonPrimitive.int)
+        assertEquals("display:1", start["source"]!!.jsonPrimitive.content)
+    }
+
+    private fun awaitMirror(condition: (MirrorView?) -> Boolean): MirrorView? =
+        runBlocking { withTimeout(5000) { mirror.view.first(condition) } }
 }
