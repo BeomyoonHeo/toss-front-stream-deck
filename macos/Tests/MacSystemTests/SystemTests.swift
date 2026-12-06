@@ -63,3 +63,64 @@ func parseNothingPlaying() {
     #expect(NowPlaying.parse(Data(#"{"type":"data","diff":false,"payload":{}}"#.utf8)) == .some(nil))
     #expect(NowPlaying.parse(Data("garbage".utf8)) == nil)
 }
+
+/// 어댑터가 내보내는 한 줄을 찍는 perl 문장. [title] 이 nil 이면 재생 중인 것이 없다는 줄이다.
+/// 길이·위치는 초, 그림은 base64 다. nil 인 값은 넣지 않는다.
+private func say(_ title: String?, duration: Int? = 100, elapsed: Int? = 0, art: String? = "AQID") -> String {
+    var fields: [String] = []
+    if let title { fields += [#""title":"\#(title)""#, #""bundleIdentifier":"app""#, #""playing":true"#] }
+    if title != nil, let duration { fields.append(#""durationMicros":\#(duration * 1_000_000)"#) }
+    if title != nil, let elapsed { fields.append(#""elapsedTimeMicros":\#(elapsed * 1_000_000)"#) }
+    if title != nil, let art { fields.append(#""artworkData":"\#(art)""#) }
+    return #"print '{"type":"data","diff":false,"payload":{\#(fields.joined(separator: ","))}}', "\n";"#
+}
+
+private func pause(_ seconds: Double) -> String { "select(undef, undef, undef, \(seconds));" }
+
+/// [script] 를 차례로 내보내는 가짜 어댑터로 NowPlaying 을 띄우고, 전해진 곡을 [last] 가 올 때까지 모은다.
+/// 어댑터는 끝에 5초 머문다. 그보다 일찍 끝나면 NowPlaying 이 곡 정보를 지우기 때문이다.
+private func delivered(_ script: [String], until last: @escaping (NowPlaying.Track?) -> Bool) async throws -> [(track: NowPlaying.Track?, at: ContinuousClock.Instant)] {
+    let folder = FileManager.default.temporaryDirectory.appending(path: "tfdeck-nowplaying-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: folder.appending(path: "MediaRemoteAdapter.framework"), withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    try (["$| = 1;"] + script + ["sleep 5;"]).joined(separator: "\n")
+        .write(to: folder.appending(path: "mediaremote-adapter.pl"), atomically: true, encoding: .utf8)
+
+    let nowPlaying = try #require(NowPlaying(directory: folder))
+    let (events, continuation) = AsyncStream.makeStream(of: (track: NowPlaying.Track?, at: ContinuousClock.Instant).self)
+    nowPlaying.start { continuation.yield(($0, .now)) }
+    var seen: [(track: NowPlaying.Track?, at: ContinuousClock.Instant)] = []
+    for await event in events {
+        seen.append(event)
+        if last(event.track) { break }
+    }
+    return seen
+}
+
+@Test("곡을 바꾸는 사이 잠깐 재생 중인 것이 없다고 와도 넘기지 않고, 3초 동안 계속 없을 때만 넘긴다")
+func nothingPlayingWaits() async throws {
+    // 다음 곡으로 넘길 때 기록한 순서: 곡 A → 없음 → 0.6초 → 곡 B → 없음
+    let seen = try await delivered([say("A"), say(nil), pause(0.6), say("B", duration: 200), say(nil)]) { $0 == nil }
+    #expect(seen.map(\.track?.title) == ["A", "B", nil])
+    let waited = seen[2].at - seen[1].at
+    #expect(waited >= .seconds(2.9) && waited < .seconds(4), "\(waited)")
+}
+
+@Test("새 곡의 정보가 덜 오면 이전 곡을 두고 기다렸다가, 다 온 정보만 넘긴다")
+func newTrackSettles() async throws {
+    let seen = try await delivered([
+        say("A", duration: 100, elapsed: 95, art: "AQID"),
+        // 저절로 넘어갈 때 기록한 순서: 제목만 B 이고 나머지는 A 그대로 → 0.5초 → B 의 정보
+        say("B", duration: 100, elapsed: 95, art: "AQID"), pause(0.5), say("B", duration: 200, elapsed: 0, art: "BAUG"),
+        // 제목만 있고 길이·그림이 없는 정보 → 0.5초 → C 의 정보
+        say("C", duration: nil, elapsed: nil, art: nil), pause(0.5), say("C", duration: 300),
+        // 끝내 덜 온 채면 1초 뒤에 그대로 넘긴다
+        say("D", art: nil),
+    ]) { $0?.title == "D" }
+
+    #expect(seen.map(\.track?.title) == ["A", "B", "C", "D"])
+    #expect(seen[1].track?.durationMs == 200_000 && seen[1].track?.artwork == Data([4, 5, 6]))
+    #expect(seen[2].track?.durationMs == 300_000)
+    let waited = seen[3].at - seen[2].at
+    #expect(waited >= .seconds(0.9) && waited < .seconds(1.5), "\(waited)")
+}

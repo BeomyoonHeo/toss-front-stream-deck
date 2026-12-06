@@ -1,3 +1,4 @@
+import CryptoKit
 import Deck
 import Foundation
 
@@ -49,6 +50,37 @@ public struct Store: Sendable {
         try write(pairing, "pairing.json")
     }
 
+    /// 덱에 맞게 바꾼 대기 화면 파일을 저장한다. 이전 파일은 지운다.
+    public func saveIdle(_ data: Data, kind: IdleKind) throws -> IdleFile {
+        let hash = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        try clearIdle()
+        try FileManager.default.createDirectory(at: idleDirectory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        try data.write(to: idleDirectory.appending(path: hash), options: .atomic)
+        return IdleFile(hash: hash, kind: kind, size: data.count)
+    }
+
+    /// 대기 화면 파일을 모두 지운다.
+    public func clearIdle() throws {
+        guard FileManager.default.fileExists(atPath: idleDirectory.path) else { return }
+        try FileManager.default.removeItem(at: idleDirectory)
+    }
+
+    /// 저장한 대기 화면 파일의 [offset] 부터 [length] 바이트까지. 없으면 nil.
+    public func idleChunk(hash: String, offset: Int, length: Int) -> Data? {
+        // 덱이 보낸 값이 경로가 되므로 해시 모양만 받는다
+        guard hash.count == 64, hash.allSatisfy({ $0.isHexDigit && !$0.isUppercase }),
+              let file = try? FileHandle(forReadingFrom: idleDirectory.appending(path: hash))
+        else { return nil }
+        defer { try? file.close() }
+        guard (try? file.seek(toOffset: UInt64(offset))) != nil else { return nil }
+        return try? file.read(upToCount: length)
+    }
+
+    /// 저장한 대기 화면 파일의 자리
+    public func idleURL(hash: String) -> URL { idleDirectory.appending(path: hash) }
+
+    private var idleDirectory: URL { directory.appending(path: "idle") }
+
     private func read<T: Decodable>(_ type: T.Type, _ name: String) throws -> T? {
         let url = directory.appending(path: name)
         guard FileManager.default.fileExists(atPath: url.path) else { return nil }
@@ -69,14 +101,15 @@ public struct Store: Sendable {
 extension Profile {
     /// 처음 실행했을 때의 배치. 내가 정한 기본값이다.
     public static let starter = Profile(pages: [Page(keys: [
-        Key(id: "volume-down", action: .volumeDown),
-        Key(id: "volume", action: .volume),
-        Key(id: "volume-up", action: .volumeUp),
-        Key(id: "mic", action: .mic),
-        Key(id: "cpu", action: .cpu),
-        Key(id: "memory", action: .memory),
-        Key(id: "safari", action: .app(path: "/Applications/Safari.app")),
-        Key(id: "finder", action: .app(path: "/System/Library/CoreServices/Finder.app")),
-        Key(id: "settings", label: "설정", action: .app(path: "/System/Applications/System Settings.app")),
+        Key(id: "volume-down", action: .volumeDown, x: 0, y: 0),
+        Key(id: "volume", action: .volume, x: 1, y: 0),
+        Key(id: "volume-up", action: .volumeUp, x: 2, y: 0),
+        Key(id: "mic", action: .mic, x: 0, y: 1),
+        Key(id: "cpu", action: .cpu, x: 1, y: 1),
+        Key(id: "memory", action: .memory, x: 2, y: 1),
+        Key(id: "safari", action: .app(path: "/Applications/Safari.app"), x: 0, y: 2),
+        Key(id: "finder", action: .app(path: "/System/Library/CoreServices/Finder.app"), x: 1, y: 2),
+        Key(id: "settings", label: "설정", action: .app(path: "/System/Applications/System Settings.app"), x: 2, y: 2),
+        Key(id: "music", action: .media, x: 0, y: 3, w: 3, h: 2),
     ])])
 }

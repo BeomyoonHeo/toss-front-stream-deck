@@ -6,11 +6,15 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DeckTest {
-    private val volume = Key("volume", Appearance(label = "볼륨", value = "--", level = 0f))
-    private val layout = Layout("h1", 0, 3, 5, "vfd", listOf(Page(listOf(volume, null))))
+    private val volume = Key("volume", 0, 0, 1, 1, base = Appearance(label = "볼륨", value = "--", level = 0f))
+    private val mute = Key("mute", 1, 0, 1, 1, base = Appearance(label = "음소거"))
+    private val music = Key("music", 0, 1, 2, 1, kind = MEDIA)
+    private val layout = Layout("h1", 0, 3, 2, "vfd", listOf(Page(listOf(volume, mute, music))))
     private val deck = Deck(layout).apply { connected("Mac", usb = true) }
 
     private fun shown() = deck.state.value.appearance(volume)
+
+    private fun events() = generateSequence { deck.events.tryReceive().getOrNull() }.toList()
 
     @Test
     fun `update 는 들어 있는 값만 덮어쓴다`() {
@@ -30,8 +34,9 @@ class DeckTest {
     }
 
     @Test
-    fun `모르는 키의 update 는 무시한다`() {
+    fun `모르는 키와 음악 위젯의 update 는 무시한다`() {
         deck.update("nope", Patch(Appearance(value = "1")))
+        deck.update("music", Patch(Appearance(value = "1")))
 
         assertTrue(deck.state.value.overlays.isEmpty())
     }
@@ -62,8 +67,7 @@ class DeckTest {
         deck.press("a")
         deck.press("b")
 
-        assertEquals("a", deck.presses.tryReceive().getOrNull())
-        assertEquals("b", deck.presses.tryReceive().getOrNull())
+        assertEquals(listOf(DeckEvent.Press("a"), DeckEvent.Press("b")), events())
     }
 
     @Test
@@ -73,6 +77,91 @@ class DeckTest {
         deck.press("while offline")
         deck.connected("Mac", usb = true)
 
-        assertNull(deck.presses.tryReceive().getOrNull())
+        assertEquals(emptyList<DeckEvent>(), events())
+    }
+
+    @Test
+    fun `편집 모드는 연결돼 있을 때만 들어가고 그동안의 누름은 보내지 않는다`() {
+        val offline = Deck(layout)
+        offline.startEdit()
+        assertNull(offline.state.value.draft)
+
+        deck.startEdit()
+        deck.press("volume")
+
+        assertEquals(layout.pages, deck.state.value.draft!!.pages)
+        assertEquals(listOf(DeckEvent.Editing(true)), events())
+    }
+
+    @Test
+    fun `옮기면 겹친 키가 비키고, 완료하면 바뀐 배치를 보내고 답이 올 때까지 보여 준다`() {
+        deck.startEdit()
+        deck.move("mute", 0, 0)
+
+        val moved = listOf(Page(listOf(mute.copy(x = 0), volume.copy(x = 1), music)))
+        assertEquals(moved, deck.state.value.pages)
+        deck.finishEdit()
+
+        assertEquals(listOf(DeckEvent.Editing(true), DeckEvent.Edit("h1", moved), DeckEvent.Editing(false)), events())
+        assertNull(deck.state.value.draft)
+        assertEquals(moved, deck.state.value.pages)
+        deck.press("mute")
+        assertEquals("편집이 끝나면 다시 누를 수 있다", listOf(DeckEvent.Press("mute")), events())
+    }
+
+    @Test
+    fun `거절되면 받은 레이아웃으로 돌아가고, 받아들여지면 새 레이아웃이 올 때까지 기다린다`() {
+        deck.startEdit()
+        deck.remove("mute")
+        deck.finishEdit()
+        deck.editResult(accepted = true)
+        assertEquals(listOf(volume, music), deck.state.value.pages.single().keys)
+
+        deck.setLayout(layout.copy(hash = "h2", pages = listOf(Page(listOf(volume, music)))))
+        assertNull(deck.state.value.sent)
+
+        deck.startEdit()
+        deck.resize("volume", 3, 1)
+        deck.finishEdit()
+        deck.editResult(accepted = false)
+        assertEquals(listOf(volume, music), deck.state.value.pages.single().keys)
+    }
+
+    @Test
+    fun `바뀐 것이 없으면 edit 를 보내지 않는다`() {
+        deck.startEdit()
+        deck.move("mute", 0, 0)
+        deck.undo()
+        deck.finishEdit()
+
+        assertEquals(listOf(DeckEvent.Editing(true), DeckEvent.Editing(false)), events())
+        assertNull(deck.state.value.sent)
+    }
+
+    @Test
+    fun `자리가 없으면 다음 쪽으로 넘기고 넘긴 수를 알린다`() {
+        deck.startEdit()
+        deck.resize("volume", 3, 2)
+
+        val draft = deck.state.value.draft!!
+        assertEquals(2, draft.moved)
+        assertEquals(listOf("volume"), draft.pages[0].keys.map { it.id })
+        assertEquals(listOf("mute", "music"), draft.pages[1].keys.map { it.id })
+    }
+
+    @Test
+    fun `편집 중에 레이아웃을 받거나 끊기면 바꾼 것을 버린다`() {
+        deck.startEdit()
+        deck.remove("mute")
+        deck.setLayout(layout.copy(hash = "h2"))
+
+        assertNull(deck.state.value.draft)
+        assertEquals(listOf(DeckEvent.Editing(true), DeckEvent.Editing(false)), events())
+
+        deck.startEdit()
+        deck.remove("mute")
+        deck.disconnected()
+        assertNull(deck.state.value.draft)
+        assertEquals(layout.copy(hash = "h2").pages, deck.state.value.pages)
     }
 }

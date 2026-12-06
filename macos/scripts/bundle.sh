@@ -1,0 +1,61 @@
+#!/bin/bash
+# TFDeck.app 을 만들고 서명해 ~/Applications 에 넣는다.
+#
+#   SIGN_IDENTITY=<인증서 SHA-1 또는 이름> scripts/bundle.sh
+#
+# 인증서는 `security find-identity -v -p codesigning` 의 Apple Development 인증서 중 하나다.
+# 매번 같은 인증서로 서명해야 macOS 가 로컬 네트워크 권한과 로그인 항목을 같은 앱으로 기억한다.
+# 처음 한 번은 곡 정보 어댑터(mediaremote-adapter)를 받아 빌드하므로 git, cmake, ninja 가 필요하다.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+: "${SIGN_IDENTITY:?SIGN_IDENTITY 에 서명할 인증서를 넣어 주세요 (security find-identity -v -p codesigning)}"
+INSTALL_DIR="${INSTALL_DIR:-$HOME/Applications}"
+
+# 곡 정보 어댑터. macOS 15.4 부터 일반 앱은 MediaRemote 를 쓸 수 없어 이 우회를 쓴다 (BSD-3).
+ADAPTER_REPO=https://github.com/ungive/mediaremote-adapter.git
+ADAPTER_COMMIT=9e9dcbe4f05e322a35e818c256b3e960c3a74f28
+ADAPTER=.build/mediaremote-adapter
+if [ ! -d "$ADAPTER/build/MediaRemoteAdapter.framework" ]; then
+    echo "곡 정보 어댑터를 받아 빌드합니다"
+    rm -rf "$ADAPTER"
+    git clone --quiet "$ADAPTER_REPO" "$ADAPTER/src"
+    git -C "$ADAPTER/src" checkout --quiet "$ADAPTER_COMMIT"
+    git -C "$ADAPTER/src" submodule --quiet update --init --recursive
+    cmake -S "$ADAPTER/src" -B "$ADAPTER/build" -G Ninja -DCMAKE_BUILD_TYPE=Release > /dev/null
+    cmake --build "$ADAPTER/build" > /dev/null
+fi
+
+echo "빌드합니다"
+swift build -c release --product TFDeckAgent
+swift build -c release --product TFDeck
+BIN=$(swift build -c release --show-bin-path)
+
+APP=.build/TFDeck.app
+rm -rf "$APP"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/MediaRemoteAdapter" "$APP/Contents/Resources/Fonts" "$APP/Contents/Library/LaunchAgents"
+cp Bundle/App-Info.plist "$APP/Contents/Info.plist"
+cp "$BIN/TFDeck" "$BIN/TFDeckAgent" "$APP/Contents/MacOS/"
+cp Bundle/dev.tfdeck.mac.agent.plist "$APP/Contents/Library/LaunchAgents/"
+cp "$ADAPTER/src/bin/mediaremote-adapter.pl" "$APP/Contents/Resources/MediaRemoteAdapter/"
+cp -R "$ADAPTER/build/MediaRemoteAdapter.framework" "$APP/Contents/Resources/MediaRemoteAdapter/"
+# 덱 미리보기를 덱과 같게 그리려고 덱 앱의 테마와 글꼴을 그대로 넣는다
+cp ../kiosk/app/src/main/assets/themes.json "$APP/Contents/Resources/"
+cp ../kiosk/app/src/main/res/font/*.ttf "$APP/Contents/Resources/Fonts/"
+
+echo "서명합니다"
+# 안쪽부터 서명한다
+codesign --force --timestamp=none --sign "$SIGN_IDENTITY" "$APP/Contents/Resources/MediaRemoteAdapter/MediaRemoteAdapter.framework"
+codesign --force --timestamp=none --sign "$SIGN_IDENTITY" "$APP/Contents/MacOS/TFDeckAgent"
+codesign --force --timestamp=none --sign "$SIGN_IDENTITY" "$APP"
+codesign --verify --deep --strict "$APP"
+
+mkdir -p "$INSTALL_DIR"
+# 떠 있는 설정 앱은 닫고 바꾼다. 에이전트는 바꾼 뒤 다시 띄운다.
+osascript -e 'tell application id "dev.tfdeck.mac" to quit' > /dev/null 2>&1 || true
+# 자동화 권한이 없으면 위의 것은 조용히 실패한다. 옛 앱이 남지 않게 프로세스를 끝낸다.
+pkill -x TFDeck > /dev/null 2>&1 || true
+rm -rf "$INSTALL_DIR/TFDeck.app"
+ditto "$APP" "$INSTALL_DIR/TFDeck.app"
+launchctl kickstart -k "gui/$(id -u)/dev.tfdeck.mac.agent" > /dev/null 2>&1 || true
+echo "설치했습니다: $INSTALL_DIR/TFDeck.app"

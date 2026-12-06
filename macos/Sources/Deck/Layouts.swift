@@ -11,10 +11,12 @@ extension Action {
         case .mic: "마이크"
         case .cpu: "CPU"
         case .memory: "메모리"
+        case .media: "음악"
         }
     }
 
-    public var icon: IconSource {
+    /// 음악 위젯은 아이콘이 없다.
+    public var icon: IconSource? {
         switch self {
         case .app(let path): .app(path: path)
         case .volume: .symbol("speaker.wave.2.fill")
@@ -23,6 +25,7 @@ extension Action {
         case .mic: .symbol("mic.fill")
         case .cpu: .symbol("cpu")
         case .memory: .symbol("memorychip")
+        case .media: nil
         }
     }
 
@@ -30,7 +33,7 @@ extension Action {
     var hasStatus: Bool {
         switch self {
         case .volume, .mic, .cpu, .memory: true
-        case .app, .volumeUp, .volumeDown: false
+        case .app, .volumeUp, .volumeDown, .media: false
         }
     }
 
@@ -49,9 +52,19 @@ extension Action {
         case .cpu, .memory:
             look.value = "--"
             look.level = 0
-        case .app, .volumeUp, .volumeDown:
+        case .app, .volumeUp, .volumeDown, .media:
             break
         }
+        return look
+    }
+
+    /// 지금 값으로 덱에 보일 모양. 설정 앱의 미리 보기에 쓴다. 아이콘 해시는 넣지 않는다.
+    public func look(label: String?, readings: Readings) -> Appearance {
+        var look = base(label: label, icon: nil)
+        let now = status(readings)
+        if let value = now.value { look.value = value }
+        if let on = now.on { look.on = on }
+        if let level = now.level { look.level = level }
         return look
     }
 
@@ -66,7 +79,7 @@ extension Action {
             Appearance(value: r.cpu.map(percent), level: r.cpu)
         case .memory:
             Appearance(value: r.memory.map(percent), level: r.memory)
-        case .app, .volumeUp, .volumeDown:
+        case .app, .volumeUp, .volumeDown, .media:
             Appearance()
         }
     }
@@ -77,10 +90,10 @@ private func percent(_ fraction: Double) -> String {
 }
 
 extension Profile {
-    public var keys: [Key] { pages.flatMap { $0.keys.compactMap { $0 } } }
+    public var keys: [Key] { pages.flatMap(\.keys) }
 
     /// 아이콘으로 그려야 하는 것 전부
-    public var iconSources: Set<IconSource> { Set(keys.map(\.action.icon)) }
+    public var iconSources: Set<IconSource> { Set(keys.compactMap(\.action.icon)) }
 
     /// 덱에 보낼 layout. [iconHash] 는 아이콘 이미지의 해시를 돌려주고, 아직 없으면 nil 이다.
     public func layout(iconHash: (IconSource) -> String?) -> Layout {
@@ -90,17 +103,58 @@ extension Profile {
             rows: rows,
             theme: theme,
             pages: pages.map { page in
-                page.keys.map { key in
-                    key.map { LayoutKey(id: $0.id, appearance: $0.action.base(label: $0.label, icon: iconHash($0.action.icon))) }
+                page.keys.sorted(by: readingOrder).map { key in
+                    if key.action == .media {
+                        return LayoutKey(id: key.id, media: true, x: key.x, y: key.y, w: key.w, h: key.h)
+                    }
+                    let look = key.action.base(label: key.label, icon: key.action.icon.flatMap(iconHash))
+                    return LayoutKey(id: key.id, x: key.x, y: key.y, w: key.w, h: key.h, appearance: look)
                 }
-            }
+            },
+            idle: idleOn ? idle : nil
         )
+    }
+
+    /// 덱에 보낼 수 있는 프로필인가. 규격의 layout 조건과 같다: 방향은 0·90·180·270, 칸 수와 쪽은 하나 이상,
+    /// id 는 비지 않고 하나뿐이며 `media.` 로 시작하지 않는다. 음악 위젯은 하나까지, 키는 칸 안에 있고 같은 쪽에서 겹치지 않는다.
+    public var isValid: Bool {
+        guard [0, 90, 180, 270].contains(rotation), columns >= 1, rows >= 1, !pages.isEmpty else { return false }
+        let ids = keys.map(\.id)
+        guard Set(ids).count == ids.count, !ids.contains(where: { $0.isEmpty || $0.hasPrefix("media.") }),
+              keys.filter({ $0.action == .media }).count <= 1
+        else { return false }
+        return pages.allSatisfy { page in
+            page.keys.indices.allSatisfy { i in
+                page.keys[i].inside(columns: columns, rows: rows) && !page.keys[..<i].contains { $0.overlaps(page.keys[i]) }
+            }
+        }
     }
 
     /// 덱에서 누른 id 가 뜻하는 것. 모르는 id 면 nil 이다.
     public func command(for id: String) -> Command? {
         if let media = MediaCommand(rawValue: id) { return .media(media) }
         return keys.first { $0.id == id }.map { .action($0.action) }
+    }
+
+    /// 덱에서 편집한 배치를 적용한 프로필. 규격의 `edit` 확인을 통과하지 못하면 nil 이다.
+    /// 빠진 키는 지우고, 남은 키는 자리와 크기만 바꾼다.
+    public func applying(_ edit: [[Placement]]) -> Profile? {
+        let known = Dictionary(uniqueKeysWithValues: keys.map { ($0.id, $0) })
+        let ids = edit.flatMap { $0.map(\.id) }
+        guard !edit.isEmpty, Set(ids).count == ids.count, ids.allSatisfy({ known[$0] != nil }) else { return nil }
+        var next = self
+        next.pages = []
+        for placements in edit {
+            for (i, p) in placements.enumerated() {
+                guard p.inside(columns: columns, rows: rows), !placements[..<i].contains(where: { $0.overlaps(p) }) else { return nil }
+            }
+            next.pages.append(Page(keys: placements.map { p in
+                var key = known[p.id]!
+                (key.x, key.y, key.w, key.h) = (p.x, p.y, p.w, p.h)
+                return key
+            }.sorted(by: readingOrder)))
+        }
+        return next
     }
 }
 

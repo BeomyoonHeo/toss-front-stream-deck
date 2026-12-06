@@ -2,6 +2,11 @@ package dev.tfdeck.kiosk.session
 
 import dev.tfdeck.kiosk.deck.Appearance
 import dev.tfdeck.kiosk.deck.Field
+import dev.tfdeck.kiosk.deck.Idle
+import dev.tfdeck.kiosk.deck.IdleFile
+import dev.tfdeck.kiosk.deck.Key
+import dev.tfdeck.kiosk.deck.MEDIA
+import dev.tfdeck.kiosk.deck.Page
 import dev.tfdeck.kiosk.fixture
 import dev.tfdeck.kiosk.json
 import org.junit.Assert.assertArrayEquals
@@ -23,7 +28,7 @@ class CodecTest {
     @Test
     fun `handler 의 hello, pair, auth 를 읽는다`() {
         val hello = decode("handler/hello.json") as HostHello
-        assertEquals(1, hello.protocol)
+        assertEquals(3, hello.protocol)
         assertEquals("8f1c2d3e-4a5b-4c6d-8e7f-90a1b2c3d4e5", hello.hostId)
         assertEquals("작업용 Mac", hello.hostName)
         assertEquals(16, hello.nonce.size)
@@ -48,11 +53,64 @@ class CodecTest {
         assertEquals(0, layout.rotation)
         assertEquals(3 to 5, layout.columns to layout.rows)
         assertEquals("vfd", layout.theme)
-        val keys = layout.pages.single().keys
-        assertEquals(listOf("browser", "volume", null, "mute", "cpu"), keys.map { it?.id })
-        assertEquals(Appearance(icon = keys[1]!!.base.icon, tint = true, label = "볼륨", value = "--", level = 0f), keys[1]!!.base)
-        assertEquals(false, keys[3]!!.base.on)
+        val keys = layout.pages[0].keys
+        assertEquals(listOf("browser", "volume", "mute", "cpu", "music"), keys.map { it.id })
+        assertEquals(Key("volume", 1, 0, 2, 1, base = Appearance(icon = keys[1].base.icon, tint = true, label = "볼륨", value = "--", level = 0f)), keys[1])
+        assertEquals(false, keys[2].base.on)
+        assertEquals(Key("music", 0, 3, 3, 2, kind = MEDIA), keys[4])
+        assertEquals(keys[4], layout.media)
+        assertEquals(listOf("memory"), layout.pages[1].keys.map { it.id })
         assertEquals(2, layout.icons.size)
+
+        val file = layout.idle!!.file!!
+        assertEquals(300, layout.idle!!.afterS)
+        assertEquals(64, file.hash.length)
+        assertEquals(false, file.video)
+        assertEquals(166L, file.size)
+    }
+
+    @Test
+    fun `칸을 벗어나거나 앞의 키와 겹치거나 id 가 겹치는 키는 빼고 읽는 순서로 놓는다`() {
+        val layout = (
+            Codec.decode(
+                """{"type":"layout","hash":"h","columns":3,"rows":2,"pages":[{"keys":[
+                  {"id":"b","x":1,"y":1,"w":1,"h":1},
+                  {"id":"a","x":0,"y":0,"w":2,"h":1},
+                  {"id":"over","x":1,"y":0,"w":1,"h":1},
+                  {"id":"out","x":2,"y":1,"w":2,"h":1},
+                  {"id":"zero","x":2,"y":0,"w":0,"h":1},
+                  {"id":"b","x":2,"y":0,"w":1,"h":1},
+                  {"id":"future","kind":"slider","x":0,"y":1,"w":1,"h":1}
+                ]}]}""".encodeToByteArray(),
+            ) as LayoutMsg
+            ).layout
+
+        assertEquals(listOf("a", "future", "b"), layout.pages.single().keys.map { it.id })
+        assertNull(layout.idle)
+    }
+
+    @Test
+    fun `대기 화면 파일이 너무 크거나 모르는 종류면 파일이 없는 것으로 본다`() {
+        fun idle(json: String) = (Codec.decode("""{"type":"layout","hash":"h","columns":1,"rows":1,"pages":[{"keys":[]}],"idle":$json}""".encodeToByteArray()) as LayoutMsg).layout.idle
+
+        val hash = "0".repeat(64)
+        assertEquals(Idle(30, IdleFile(hash, video = true, 1000)), idle("""{"after_s":30,"file":{"hash":"$hash","kind":"video","size":1000}}"""))
+        assertEquals(Idle(30, null), idle("""{"after_s":30,"file":{"hash":"$hash","kind":"video","size":${(64L shl 20) + 1}}}"""))
+        assertEquals(Idle(30, null), idle("""{"after_s":30,"file":{"hash":"$hash","kind":"gif","size":1000}}"""))
+        assertEquals("10초보다 짧으면 10초", Idle(10, null), idle("""{"after_s":3,"file":null}"""))
+    }
+
+    @Test
+    fun `chunk 와 edit_result 를 읽는다`() {
+        val first = decode("handler/chunk.json") as Chunk
+        val rest = decode("handler/chunk_rest.json") as Chunk
+        assertEquals(0L to 64, first.offset to first.data.size)
+        assertEquals(64L, rest.offset)
+        assertEquals(first.hash, rest.hash)
+
+        assertEquals(true, (decode("handler/edit_result.json") as EditResult).accepted)
+        val stale = decode("handler/edit_result_stale.json") as EditResult
+        assertEquals(false to "stale", stale.accepted to stale.reason)
     }
 
     @Test
@@ -97,14 +155,35 @@ class CodecTest {
         )
         assertEquals(hello, json(Codec.encode(sent)))
 
-        val needed = (decode("handler/layout.json") as LayoutMsg).layout.pages.single().keys.mapNotNull { it?.base?.icon }
-        assertEquals(json(fixture("app/need_assets.json")), json(Codec.encode(NeedAssets(needed))))
+        val layout = (decode("handler/layout.json") as LayoutMsg).layout
+        assertEquals(json(fixture("app/need_assets.json")), json(Codec.encode(NeedAssets(layout.icons.toList()))))
+        val file = layout.idle!!.file!!
+        assertEquals(json(fixture("app/need_chunk.json")), json(Codec.encode(NeedChunk(file.hash, 0))))
+        assertEquals(json(fixture("app/need_chunk_rest.json")), json(Codec.encode(NeedChunk(file.hash, 64))))
+        assertEquals(json(fixture("app/editing.json")), json(Codec.encode(Editing(true))))
         assertEquals(json(fixture("app/pair_result.json")), json(Codec.encode(PairResult(true))))
         val appPublic = json(fixture("app/pair_public.json"))["public_key"].toString().trim('"')
         assertEquals(json(fixture("app/pair_public.json")), json(Codec.encode(PairPublic(bytes(appPublic)))))
         assertEquals(json(fixture("app/press.json")), json(Codec.encode(Press("browser"))))
         assertEquals(json(fixture("app/pong.json")), json(Codec.encode(Pong)))
         assertEquals(json(fixture("error.json")), json(Codec.encode(ErrorMsg("auth_failed", "페어링된 컴퓨터가 아니다"))))
+    }
+
+    @Test
+    fun `edit 는 키마다 자리와 크기만 읽는 순서로 보낸다`() {
+        val layout = (decode("handler/layout.json") as LayoutMsg).layout
+        // mute 를 빼고 browser 를 cpu 자리로 옮겨 cpu 가 비킨 배치. 순서는 일부러 섞었다.
+        val first = layout.pages[0].keys.filter { it.id != "mute" }.map {
+            when (it.id) {
+                "browser" -> it.copy(x = 1, y = 1)
+                "cpu" -> it.copy(x = 0, y = 1)
+                else -> it
+            }
+        }
+
+        val sent = Codec.encode(Edit("b7e2", listOf(Page(first), layout.pages[1])))
+
+        assertEquals(json(fixture("app/edit.json")), json(sent))
     }
 
     @Test

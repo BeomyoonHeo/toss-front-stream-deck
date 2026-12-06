@@ -35,7 +35,7 @@ public final class DeckBrowser: @unchecked Sendable {
     private static func deck(_ result: NWBrowser.Result) -> FoundDeck? {
         guard case .service(let name, _, _, _) = result.endpoint,
               case .bonjour(let txt) = result.metadata,
-              txt["v"] == "1", let id = txt["id"], !id.isEmpty
+              txt["v"] == "3", let id = txt["id"], !id.isEmpty
         else { return nil }
         return FoundDeck(id: id, name: name, endpoint: result.endpoint)
     }

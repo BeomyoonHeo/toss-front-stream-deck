@@ -10,6 +10,7 @@ import dev.tfdeck.kiosk.deck.Persisted
 import dev.tfdeck.kiosk.deck.Prompt
 import dev.tfdeck.kiosk.fixture
 import dev.tfdeck.kiosk.json
+import dev.tfdeck.kiosk.store.FileStore
 import dev.tfdeck.kiosk.transport.SocketConnection
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -19,13 +20,18 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import java.io.EOFException
 import java.math.BigInteger
 import java.net.InetAddress
@@ -38,12 +44,15 @@ import java.security.interfaces.ECPublicKey
 import java.security.spec.ECPrivateKeySpec
 import java.util.Base64
 import java.util.concurrent.ConcurrentHashMap
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
 
 class SessionTest {
     private val hostId = "8f1c2d3e-4a5b-4c6d-8e7f-90a1b2c3d4e5"
     private val key = (Codec.decode(fixture("handler/pair.json")) as PairKey).key
     private val layout = (Codec.decode(fixture("handler/layout.json")) as LayoutMsg).layout
     private val appNonce = Base64.getDecoder().decode(json(fixture("app/hello.json"))["nonce"]!!.jsonPrimitive.content)
+    private val handlerNonce = Base64.getDecoder().decode(json(fixture("handler/hello.json"))["nonce"]!!.jsonPrimitive.content)
 
     /** 예제(pairing.json, app/pair_public.json)의 app 키 쌍 */
     private val appKeys: KeyPair by lazy {
@@ -68,13 +77,20 @@ class SessionTest {
         }
     }
     private val deck = Deck()
-    private val session = Session(
-        deck, saved, assets, Screen(800, 1280, 1.75f),
-        listOf(ThemeInfo("vfd", "형광 표시창"), ThemeInfo("cockpit", "조종석")),
-        newNonce = { appNonce },
-        newKeyPair = { appKeys },
-        pairWaitMs = 2_000,
-    )
+
+    @get:Rule
+    val temp = TemporaryFolder()
+    private val idle by lazy { FileStore(temp.newFolder()) }
+    private val session by lazy {
+        Session(
+            deck, saved, assets, idle, Screen(800, 1280, 1.75f),
+            listOf(ThemeInfo("vfd", "형광 표시창"), ThemeInfo("cockpit", "조종석")),
+            newNonce = { appNonce },
+            newKeyPair = { appKeys },
+            pairWaitMs = 2_000,
+        )
+    }
+    private val idleFile get() = layout.idle!!.file!!
 
     private val server = ServerSocket(0, 50, InetAddress.getLoopbackAddress())
     private val scope = CoroutineScope(Dispatchers.IO)
@@ -87,18 +103,43 @@ class SessionTest {
         server.close()
     }
 
-    /** handler 역할 */
+    /** handler 역할. [sign] 뒤로는 보내는 프레임에 서명을 붙이고 받는 프레임의 서명을 확인한다. */
     private inner class Handler(usb: Boolean) {
         private val socket = Socket(server.inetAddress, server.localPort).apply { soTimeout = 5000 }
+        private var outgoing: FrameSigner? = null
+        private var incoming: FrameSigner? = null
 
         init {
             val peer = server.accept().also(accepted::add)
             scope.launch { session.serve(SocketConnection(peer, isLoopback = usb)) }
         }
 
-        fun send(name: String) = socket.getOutputStream().writeFrame(fixture(name))
-        fun sendText(body: String) = socket.getOutputStream().writeFrame(body.encodeToByteArray())
-        fun read(): JsonObject = json(socket.getInputStream().readFrame())
+        fun send(name: String) = write(fixture(name))
+        fun sendText(body: String) = write(body.encodeToByteArray())
+        fun read(): JsonObject {
+            val frame = readRaw()
+            return json(incoming?.let { it.open(frame) ?: throw AssertionError("app 의 서명이 틀렸다") } ?: frame)
+        }
+        fun close() = socket.close()
+
+        /** 서명과 상관없이 프레임을 그대로 주고받는다 */
+        fun writeRaw(frame: ByteArray) = socket.getOutputStream().writeFrame(frame)
+        fun readRaw(): ByteArray = socket.getInputStream().readFrame()
+
+        fun sign(keys: FrameKeys) {
+            outgoing = FrameSigner(keys.handler)
+            incoming = FrameSigner(keys.app)
+        }
+
+        /** 코드 페어링 뒤 예제의 새 키로 auth 를 주고받고 서명을 켠다. */
+        fun authAfterPairing() {
+            val newKey = base64(pairing["key"]!!.jsonPrimitive.content)
+            sendText("""{"type":"auth","mac":"${b64(mac(newKey, "handler", appNonce, handlerNonce))}"}""")
+            assertEquals(b64(mac(newKey, "app", handlerNonce, appNonce)), read()["mac"]!!.jsonPrimitive.content)
+            sign(FrameKeys.of(newKey, handlerNonce, appNonce))
+        }
+
+        private fun write(body: ByteArray) = writeRaw(outgoing?.seal(body) ?: body)
 
         fun assertClosed() {
             try {
@@ -111,6 +152,27 @@ class SessionTest {
             }
         }
     }
+
+    /** Wi-Fi 로 예제의 auth 를 주고받고 서명을 켠다. */
+    private fun pairedOverWifi(): Handler {
+        saved.host = Host(hostId, "작업용 Mac", key)
+        return Handler(usb = false).apply {
+            send("handler/hello.json")
+            read()
+            send("handler/auth.json")
+            assertEquals(expected("app/auth.json"), read())
+            sign(FrameKeys.of(key, handlerNonce, appNonce))
+            await { it.link is Link.Online }
+        }
+    }
+
+    private fun mac(key: ByteArray, role: String, first: ByteArray, second: ByteArray): ByteArray =
+        Mac.getInstance("HmacSHA256").run {
+            init(SecretKeySpec(key, "HmacSHA256"))
+            doFinal(role.encodeToByteArray() + first + second)
+        }
+
+    private fun b64(bytes: ByteArray) = Base64.getEncoder().encodeToString(bytes)
 
     private fun pairedOverUsb(): Handler {
         saved.host = Host(hostId, "작업용 Mac", key)
@@ -148,6 +210,7 @@ class SessionTest {
         deck.answer(true)
 
         assertEquals(expected("app/pair_result.json"), handler.read())
+        handler.authAfterPairing()
         val state = await { it.link is Link.Online }
         assertEquals(Link.Online("작업용 Mac", usb = false), state.link)
         assertNull(state.prompt)
@@ -165,11 +228,12 @@ class SessionTest {
 
         handler.send("handler/pair_confirm.json")
         assertEquals(true, handler.read()["accepted"]!!.jsonPrimitive.content.toBoolean())
+        handler.authAfterPairing()
         await { it.link is Link.Online }
     }
 
     @Test
-    fun `컴퓨터가 먼저 승인하면 덱의 답을 기다리는 동안 ping 에 답하고 승인 직후의 layout 도 받는다`() {
+    fun `컴퓨터가 먼저 승인하면 덱의 답을 기다리는 동안 ping 에 답하고 승인 직후의 ping 과 auth 도 받는다`() {
         val handler = codePairing()
         handler.send("handler/pair_confirm.json")
         handler.send("handler/ping.json")
@@ -178,7 +242,10 @@ class SessionTest {
 
         deck.answer(true)
         assertEquals(expected("app/pair_result.json"), handler.read())
-        // 덱이 승인할 때 막혀 있던 읽기가 이 layout 을 받는다
+        // 덱이 승인할 때 막혀 있던 읽기가 이 ping 을 받는다. 컴퓨터가 승인 전에 보낸 것이다.
+        handler.send("handler/ping.json")
+        assertEquals(expected("app/pong.json"), handler.read())
+        handler.authAfterPairing()
         handler.send("handler/layout.json")
 
         assertEquals(layout, await { it.layout != null }.layout)
@@ -243,6 +310,7 @@ class SessionTest {
         deck.answer(true)
 
         handler.read()
+        handler.authAfterPairing()
         assertNull(await { it.link is Link.Online }.layout)
         assertNull(saved.layout)
         assertEquals(hostId, saved.host!!.id)
@@ -292,6 +360,40 @@ class SessionTest {
     }
 
     @Test
+    fun `Wi-Fi 에서는 auth 뒤의 프레임에 예제의 서명을 붙인다`() {
+        val handler = pairedOverWifi()
+        val frames = json(fixture("signing.json"))["frames"]!!.jsonArray.map { it.jsonObject }
+        fun frame(from: String, sequence: Int): ByteArray {
+            val f = frames.single { it["from"]!!.jsonPrimitive.content == from && it["sequence"]!!.jsonPrimitive.int == sequence }
+            return f["body"]!!.jsonPrimitive.content.encodeToByteArray() + base64(f["signature"]!!.jsonPrimitive.content)
+        }
+
+        for (sequence in 0..1) {
+            handler.writeRaw(frame("handler", sequence))
+            assertArrayEquals(frame("app", sequence), handler.readRaw())
+        }
+    }
+
+    @Test
+    fun `auth 뒤에 서명이 없거나 틀리거나 다시 보낸 프레임이 오면 아무것도 보내지 않고 끊는다`() {
+        val unsigned = pairedOverWifi()
+        unsigned.writeRaw(fixture("handler/ping.json"))
+        unsigned.assertClosed()
+        await { it.link == Link.Offline }
+
+        val forged = pairedOverWifi()
+        forged.writeRaw("""{"type":"ping"}""".encodeToByteArray() + ByteArray(FrameSigner.SIGNATURE))
+        forged.assertClosed()
+
+        val replayed = pairedOverWifi()
+        val first = FrameSigner(FrameKeys.of(key, handlerNonce, appNonce).handler).seal("""{"type":"ping"}""".encodeToByteArray())
+        replayed.writeRaw(first)
+        replayed.readRaw()
+        replayed.writeRaw(first)
+        replayed.assertClosed()
+    }
+
+    @Test
     fun `Wi-Fi 에서 auth 값이 틀리면 끊는다`() {
         saved.host = Host(hostId, "작업용 Mac", ByteArray(32))
         val handler = Handler(usb = false)
@@ -323,6 +425,7 @@ class SessionTest {
         handler.read()
         handler.send("handler/auth.json")
         handler.read()
+        handler.sign(FrameKeys.of(key, handlerNonce, appNonce))
         handler.send("handler/pair.json")
 
         assertEquals("bad_message", handler.read()["code"]!!.jsonPrimitive.content)
@@ -396,17 +499,91 @@ class SessionTest {
     }
 
     @Test
-    fun `layout 을 받으면 저장하고 없는 아이콘을 요청한다`() {
+    fun `layout 을 받으면 저장하고 없는 아이콘과 대기 화면 파일을 요청한다`() {
         val handler = pairedOverUsb()
         handler.send("handler/layout.json")
 
         assertEquals(expected("app/need_assets.json"), handler.read())
+        assertEquals(expected("app/need_chunk.json"), handler.read())
         assertEquals(layout, saved.layout)
         assertEquals(layout, deck.state.value.layout)
 
         handler.send("handler/asset.json")
         await { it.assetRevision == 1 }
-        assertTrue(layout.pages[0].keys[0]!!.base.icon!! in assets)
+        assertTrue(layout.pages[0].keys[0].base.icon!! in assets)
+    }
+
+    @Test
+    fun `대기 화면 파일을 나눠 받고 다 받으면 확인해서 보관한다`() {
+        val handler = pairedOverUsb()
+        handler.send("handler/layout.json")
+        handler.read()
+        assertEquals(expected("app/need_chunk.json"), handler.read())
+
+        handler.send("handler/chunk.json")
+        assertEquals(expected("app/need_chunk_rest.json"), handler.read())
+        handler.send("handler/chunk_rest.json")
+
+        await { it.assetRevision == 1 }
+        assertTrue(idle.has(idleFile))
+        assertEquals(false, idle.shown(idleFile)!!.video)
+        handler.send("handler/ping.json")
+        assertEquals("다 받았으면 더 요청하지 않는다", expected("app/pong.json"), handler.read())
+    }
+
+    @Test
+    fun `끊겼다가 다시 접속하면 받은 데부터 이어 받는다`() {
+        val first = pairedOverUsb()
+        first.send("handler/layout.json")
+        first.read()
+        first.read()
+        first.send("handler/chunk.json")
+        first.read()
+        first.close()
+        await { it.link == Link.Offline }
+
+        val second = pairedOverUsb()
+        assertEquals(expected("app/need_assets.json"), second.read())
+        assertEquals(expected("app/need_chunk_rest.json"), second.read())
+    }
+
+    @Test
+    fun `다른 파일의 chunk 는 버리고, 해시가 두 번 연달아 틀리면 그 연결에서는 더 받지 않는다`() {
+        val handler = pairedOverUsb()
+        handler.send("handler/layout.json")
+        handler.read()
+        handler.read()
+        val wrong = Base64.getEncoder().encodeToString(ByteArray(idleFile.size.toInt()))
+
+        handler.sendText("""{"type":"chunk","hash":"${"0".repeat(64)}","offset":0,"data":"$wrong"}""")
+        handler.sendText("""{"type":"chunk","hash":"${idleFile.hash}","offset":0,"data":"$wrong"}""")
+        assertEquals("처음부터 다시 받는다", expected("app/need_chunk.json"), handler.read())
+        handler.sendText("""{"type":"chunk","hash":"${idleFile.hash}","offset":0,"data":"$wrong"}""")
+        handler.send("handler/ping.json")
+
+        assertEquals(expected("app/pong.json"), handler.read())
+        assertEquals(false, idle.has(idleFile))
+        assertEquals(0L, idle.received(idleFile.hash))
+    }
+
+    @Test
+    fun `덱에서 편집한 배치를 보내고, 거절되면 받은 레이아웃으로 돌아간다`() {
+        val handler = pairedOverUsb()
+        handler.send("handler/layout.json")
+        handler.read()
+        handler.read()
+
+        deck.startEdit()
+        assertEquals(expected("app/editing.json"), handler.read())
+        deck.press("cpu")
+        deck.remove("mute")
+        deck.move("browser", 1, 1)
+        deck.finishEdit()
+        assertEquals("편집 중의 누름은 보내지 않는다", expected("app/edit.json"), handler.read())
+        assertEquals(json("""{"type":"editing","active":false}""".encodeToByteArray()), handler.read())
+
+        handler.send("handler/edit_result_stale.json")
+        assertEquals(layout.pages, await { it.sent == null }.pages)
     }
 
     @Test
@@ -430,6 +607,20 @@ class SessionTest {
     }
 
     @Test
+    fun `요청하지 않은 asset 도 받아 두고, 그것을 가리키는 media 에는 다시 요청하지 않는다`() {
+        val handler = pairedOverUsb()
+        handler.send("handler/asset.json")
+        await { it.assetRevision == 1 }
+        val art = expected("handler/asset.json")["hash"]!!.jsonPrimitive.content
+        handler.sendText("""{"type":"media","session":{"title":"곡 제목","art":"$art","playing":true}}""")
+        handler.send("handler/ping.json")
+
+        // need_assets 를 보냈다면 pong 보다 먼저 온다
+        assertEquals(expected("app/pong.json"), handler.read())
+        assertEquals(art, await { it.media != null }.media!!.art)
+    }
+
+    @Test
     fun `update 와 media 를 덱에 옮긴다`() {
         val handler = pairedOverUsb()
         handler.send("handler/layout.json")
@@ -442,6 +633,7 @@ class SessionTest {
         assertEquals("45%", state.appearance(volume).value)
         assertEquals(0.45f, state.appearance(volume).level)
         assertEquals("곡 제목", state.media!!.title)
+        assertEquals("need_chunk", handler.read()["type"]!!.jsonPrimitive.content)
         assertEquals("앨범 그림도 요청한다", "need_assets", handler.read()["type"]!!.jsonPrimitive.content)
 
         handler.send("handler/update_reset.json")
@@ -465,6 +657,7 @@ class SessionTest {
         val first = pairedOverUsb()
         first.send("handler/layout.json")
         first.read()
+        first.read()
         first.send("handler/update.json")
         first.send("handler/ping.json")
         first.read()
@@ -474,12 +667,14 @@ class SessionTest {
         second.read()
         second.send("handler/auth.json")
         second.read()
+        second.sign(FrameKeys.of(key, handlerNonce, appNonce))
 
         first.assertClosed()
         val state = await { it.link == Link.Online("작업용 Mac", usb = false) }
         assertTrue("이전 연결에서 받은 상태는 버린다", state.overlays.isEmpty())
         second.send("handler/ping.json")
         assertEquals("need_assets", second.read()["type"]!!.jsonPrimitive.content)
+        assertEquals("need_chunk", second.read()["type"]!!.jsonPrimitive.content)
         assertEquals(expected("app/pong.json"), second.read())
     }
 

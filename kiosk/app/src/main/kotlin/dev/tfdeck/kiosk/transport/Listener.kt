@@ -37,7 +37,7 @@ fun advertise(context: Context, deviceId: String, port: Int = PORT) {
         serviceType = "_tfdeck._tcp"
         this.port = port
         setAttribute("id", deviceId)
-        setAttribute("v", "2")
+        setAttribute("v", "3")
     }
     val listener = object : NsdManager.RegistrationListener {
         override fun onServiceRegistered(info: NsdServiceInfo) = Unit

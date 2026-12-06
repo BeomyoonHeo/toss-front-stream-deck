@@ -8,6 +8,8 @@ import Store
 //   TFDECK_MEDIAREMOTE=/tmp/…     곡 정보 어댑터가 있는 폴더 (번들에서는 Resources/MediaRemoteAdapter)
 // 개발용 인자
 //   --pair                        터미널에서 코드 페어링을 한 뒤 그대로 이어 간다
+//   --idle <파일|off>             대기 화면을 사진·GIF·동영상으로 바꾸거나 끈다
+//   --idle-after <초>             대기 화면까지 기다리는 시간 (10 이상)
 let environment = ProcessInfo.processInfo.environment
 let fixedDeck = environment["TFDECK_DECK"].flatMap { text -> NWEndpoint? in
     let parts = text.split(separator: ":")
@@ -26,7 +28,23 @@ do {
     exit(1)
 }
 agent.start()
+/// `--이름 값` 의 값
+func argument(_ name: String) -> String? {
+    guard let i = CommandLine.arguments.firstIndex(of: name), i + 1 < CommandLine.arguments.count else { return nil }
+    return CommandLine.arguments[i + 1]
+}
+
 Task {
+    let idleSource = argument("--idle")
+    let idleAfter = argument("--idle-after").flatMap(Int.init)
+    if idleSource != nil || idleAfter != nil {
+        do {
+            try await agent.changeIdle(source: idleSource, after: idleAfter)
+        } catch {
+            log("대기 화면을 바꾸지 못함: \(error)")
+            exit(1)
+        }
+    }
     if CommandLine.arguments.contains("--pair") {
         do {
             try await agent.pairFromTerminal()

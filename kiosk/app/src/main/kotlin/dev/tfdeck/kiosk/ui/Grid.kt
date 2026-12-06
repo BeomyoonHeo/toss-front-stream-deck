@@ -43,6 +43,7 @@ import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -177,8 +178,10 @@ internal fun Grid(state: DeckState, layout: Layout, deck: Deck, modifier: Modifi
                     }
                     return@awaitEachGesture
                 }
-                val handle = keys.firstOrNull { it.id == now.selected }?.takeIf { handleArea(now.g.rect(it)).contains(down.position) }
-                val minus = keys.lastOrNull { minusArea(now.g.rect(it)).contains(down.position) }
+                // 빼기 버튼과 손잡이는 작게 그리지만 손가락으로 누르기 쉽게 넓게 받는다
+                val handle = keys.firstOrNull { it.id == now.selected }
+                    ?.takeIf { Rect(handleCenter(now.g.rect(it), this), 28.dp.toPx()).contains(down.position) }
+                val minus = keys.lastOrNull { Rect(minusCenter(now.g.rect(it), this), 24.dp.toPx()).contains(down.position) }
                 when {
                     handle != null -> dragKey(handle, resize = true)
                     minus != null -> if (!slopOrUp(down)) deck.remove(minus.id)
@@ -250,7 +253,7 @@ internal fun Grid(state: DeckState, layout: Layout, deck: Deck, modifier: Modifi
                                 if (k.id == selected) {
                                     Box(Modifier.at { rect.inflate(with(density) { 5.dp.toPx() }) }.border(2.5.dp, Accent, RoundedCornerShape(12.dp)))
                                 }
-                                MinusBadge(Modifier.at { badge(rect.topLeft + with(density) { Offset(3.dp.toPx(), 3.dp.toPx()) }, 24.dp, density) })
+                                MinusBadge(Modifier.at { badge(minusCenter(rect, density), 24.dp, density) })
                                 if (k.id == selected) {
                                     ResizeHandle(Modifier.at { badge(handleCenter(rect, density), 18.dp, density) })
                                 }
@@ -317,17 +320,12 @@ private fun targetOf(d: Drag, p: Offset, g: Geometry): Key? {
     return d.key.copy(x = cell.x - grabbed.x, y = cell.y - grabbed.y)
 }
 
-/** 빼기 버튼과 손잡이는 작게 그리지만 손가락으로 누르기 쉽게 넓게 받는다. */
-private fun minusArea(key: Rect) = Rect(key.topLeft + Offset(3f, 3f), 48f)
+/** 빼기 버튼은 키의 왼쪽 위 모서리에, 손잡이는 오른쪽 아래 모서리에 걸친다. */
+private fun minusCenter(key: Rect, density: Density) = with(density) { key.topLeft + Offset(3.dp.toPx(), 3.dp.toPx()) }
 
-private fun handleArea(key: Rect) = Rect(Offset(key.right, key.bottom), 56f)
+private fun handleCenter(key: Rect, density: Density) = with(density) { Offset(key.right, key.bottom - 2.dp.toPx()) }
 
-private fun handleCenter(rect: Rect, density: androidx.compose.ui.unit.Density) = with(density) { Offset(rect.right, rect.bottom - 2.dp.toPx()) }
-
-private fun badge(center: Offset, size: Dp, density: androidx.compose.ui.unit.Density): Rect {
-    val half = with(density) { size.toPx() } / 2
-    return Rect(center, half)
-}
+private fun badge(center: Offset, size: Dp, density: Density) = Rect(center, with(density) { size.toPx() } / 2)
 
 /** 넓이를 [rect] 로 정하고 그 자리에 둔다. 위치를 그리기 단계에서 읽어서 움직일 때 다시 구성하지 않는다. */
 private fun Modifier.at(rect: () -> Rect) = layout { measurable, _ ->

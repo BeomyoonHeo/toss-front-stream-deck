@@ -28,4 +28,12 @@ enum PairingMath {
     static func mac(key: Data, role: String, _ first: Data, _ second: Data) -> Data {
         Data(HMAC<SHA256>.authenticationCode(for: Data(role.utf8) + first + second, using: SymmetricKey(data: key)))
     }
+
+    /// 연결 하나의 프레임 서명 키. 방향마다 하나다.
+    static func frameKeys(key: Data, handlerNonce: Data, appNonce: Data) -> (handler: SymmetricKey, app: SymmetricKey) {
+        func derive(_ role: String) -> SymmetricKey {
+            SymmetricKey(data: mac(key: key, role: "tfdeck frame \(role)", handlerNonce, appNonce))
+        }
+        return (derive("handler"), derive("app"))
+    }
 }

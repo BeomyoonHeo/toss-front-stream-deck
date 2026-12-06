@@ -1,0 +1,30 @@
+{
+  "handler_frame_key": "4Q06jHGdGzzXghAZjw/DXMyWQkISoJ60z4qOHsFHwZs=",
+  "app_frame_key": "jcpZDNUg0YZ3NJhqhzr8/o9YKCGLvb52Kjj/XrOSflA=",
+  "frames": [
+    {
+      "from": "handler",
+      "sequence": 0,
+      "body": "{\"type\":\"ping\"}",
+      "signature": "v+hQfazU4ZdJ3eDFA1izyRy/jiw1dYLRRbvbpGgErQM="
+    },
+    {
+      "from": "handler",
+      "sequence": 1,
+      "body": "{\"type\":\"ping\"}",
+      "signature": "6TtK8COZXMkr2Mj94taZAfHd6XyjPE9AEs0y8j6OKfY="
+    },
+    {
+      "from": "app",
+      "sequence": 0,
+      "body": "{\"type\":\"pong\"}",
+      "signature": "tmcqqEdOY5xkJLP1zh83MoPIGMGEhmo5BE5Ns1Mmn2I="
+    },
+    {
+      "from": "app",
+      "sequence": 1,
+      "body": "{\"type\":\"pong\"}",
+      "signature": "+oJdXnaJbqQuUkAEsKa+osGxjw0n7rrrIZjnw0jQC8M="
+    }
+  ]
+}

@@ -1,6 +1,7 @@
 import CryptoKit
 import Deck
 import Foundation
+import os
 import Transport
 
 /// 이 Mac. host_id 는 처음 실행할 때 만들어 저장한다.
@@ -38,10 +39,43 @@ public struct Greeting: Sendable {
 
 /// 연결된 동안 덱에 보낼 것
 public enum Outbound: Sendable {
-    case layout(Layout)
+    /// Mac 에서 바꾼 배치. 새 layout 다음에 상태를 보낸다.
+    case content(Content)
     case update(Update)
     case media(MediaInfo?)
+    /// 덱의 `edit` 에 대한 답. 받아들였으면 새 내용이고, 확인을 통과하지 못했으면 nil 이다.
+    case edited(Content?)
 }
+
+/// 덱이 요청하거나 알려 오는 것을 처리한다. 받는 순서대로 바로 불리므로, 오래 걸리는 일은 부른 쪽이 따로 돌린다.
+public struct Handlers: Sendable {
+    /// 해시의 이미지. 없으면 nil
+    public var asset: @Sendable (String) -> Data?
+    /// 대기 화면 파일의 [offset] 부터 [length] 바이트. 지금 layout 의 파일일 때만 불린다.
+    public var chunk: @Sendable (_ hash: String, _ offset: Int, _ length: Int) -> Data?
+    public var pressed: @Sendable (String) -> Void
+    /// 덱이 편집 모드에 들어가거나 나왔다
+    public var editing: @Sendable (Bool) -> Void
+    /// 덱에서 편집한 배치. `base` 는 이미 확인했다. 답은 outbound 의 [Outbound.edited] 로 한다.
+    public var edited: @Sendable ([[Placement]]) -> Void
+
+    public init(
+        asset: @escaping @Sendable (String) -> Data? = { _ in nil },
+        chunk: @escaping @Sendable (String, Int, Int) -> Data? = { _, _, _ in nil },
+        pressed: @escaping @Sendable (String) -> Void = { _ in },
+        editing: @escaping @Sendable (Bool) -> Void = { _ in },
+        edited: @escaping @Sendable ([[Placement]]) -> Void = { _ in }
+    ) {
+        self.asset = asset
+        self.chunk = chunk
+        self.pressed = pressed
+        self.editing = editing
+        self.edited = edited
+    }
+}
+
+/// `chunk` 하나에 담는 최대 바이트 (규격)
+let maxChunk = 512 * 1024
 
 /// 연결 직후 덱에 보내는 전부. 덱은 끊길 때 상태를 버리므로 매번 다시 보낸다.
 public struct Content: Sendable {
@@ -112,21 +146,29 @@ public struct DeckSession: Sendable {
         }
     }
 
-    /// 페어링해 둔 키로 서로를 확인한다.
+    /// 페어링해 둔 키로 서로를 확인한다. 이 뒤로 오가는 프레임에는 서명이 붙는다.
     public func authenticate(_ greeting: Greeting, key: Data) async throws {
         try await send(.auth(mac: PairingMath.mac(key: key, role: "handler", greeting.device.nonce, greeting.nonce)))
-        switch try await next() {
-        case .auth(let mac):
-            let expected = PairingMath.mac(key: key, role: "app", greeting.nonce, greeting.device.nonce)
-            guard constantTimeEqual(mac, expected) else {
-                try await fail("auth_failed", "페어링한 덱이 아니다", .authFailed)
+        while true {
+            switch try await next() {
+            // 코드 페어링 중에 보낸 ping 의 답이 늦게 올 수 있다
+            case .pong:
+                continue
+            case .auth(let mac):
+                let expected = PairingMath.mac(key: key, role: "app", greeting.nonce, greeting.device.nonce)
+                guard constantTimeEqual(mac, expected) else {
+                    try await fail("auth_failed", "페어링한 덱이 아니다", .authFailed)
+                }
+                let keys = PairingMath.frameKeys(key: key, handlerNonce: greeting.nonce, appNonce: greeting.device.nonce)
+                connection.startSigning(send: keys.handler, receive: keys.app)
+                return
+            case let other:
+                try await unexpected(other, waiting: "auth")
             }
-        case let other:
-            try await unexpected(other, waiting: "auth")
         }
     }
 
-    /// 코드 페어링. 만든 키를 돌려준다. 부른 쪽이 덱 id 와 함께 저장한다.
+    /// 코드 페어링. 양쪽이 승인하면 새 키로 auth 까지 하고 그 키를 돌려준다. 부른 쪽이 덱 id 와 함께 저장한다.
     ///
     /// [confirm] 은 코드를 Mac 화면에 보여 주고 사람의 답을 돌려준다.
     /// 덱에서 먼저 거절하면 취소되므로, 취소되면 화면을 닫고 바로 돌아와야 한다.
@@ -156,7 +198,7 @@ public struct DeckSession: Sendable {
             case person(Bool)
             case deck(Bool)
         }
-        return try await withThrowingTaskGroup(of: Answer.self) { group in
+        try await withThrowingTaskGroup(of: Answer.self) { group in
             group.addTask { .person(await confirm(code)) }
             group.addTask { .deck(try await pairResult()) }
             group.addTask { try await pingForever() }
@@ -172,30 +214,51 @@ public struct DeckSession: Sendable {
                 case .deck(true):
                     // 덱은 이쪽 승인을 받은 뒤에만 승인할 수 있다
                     guard confirmed else { try await fail("bad_message", "pair_confirm 전에 pair_result 가 왔다", .badMessage("이른 pair_result")) }
-                    return key
+                    return
                 case .deck(false):
                     throw SessionError.pairingRejected
                 }
             }
             throw SessionError.badMessage("페어링이 끝나지 않았다")
         }
+        try await authenticate(greeting, key: key)
+        return key
     }
 
     /// 연결된 동안 주고받는다. [outbound] 가 끝나면 돌아오고, 끊기면 던진다.
-    /// [pressed] 는 받는 순서대로 바로 불린다. 오래 걸리는 일은 부른 쪽이 따로 돌린다.
     public func run(
         _ greeting: Greeting,
         forceLayout: Bool,
         content: Content,
         outbound: AsyncStream<Outbound>,
-        assets: @escaping @Sendable (String) -> Data?,
-        pressed: @escaping @Sendable (String) -> Void
+        handlers: Handlers
     ) async throws {
+        // 덱이 지금 가진 layout. 보내는 쪽(outbound)이 바꾸고 받는 쪽이 읽는다.
+        let current = OSAllocatedUnfairLock(initialState: content.layout)
+        @Sendable func sendLayout(_ layout: Layout) async throws {
+            current.withLock { $0 = layout }
+            try await send(.layout(layout, hash: Codec.hash(layout)))
+        }
+        // 이 연결에서 마지막으로 먼저 보낸 앨범 그림
+        let sentArt = OSAllocatedUnfairLock<String?>(initialState: nil)
+        /// 앨범 그림은 곡 정보보다 먼저 보낸다. 덱이 곡 정보를 받은 뒤에 달라고 하면 그사이 그림 자리가 빈다.
+        @Sendable func sendMedia(_ media: MediaInfo?) async throws {
+            if let art = media?.art, sentArt.withLock({ $0 }) != art, let data = handlers.asset(art) {
+                try await send(.asset(hash: art, data: data))
+                sentArt.withLock { $0 = art }
+            }
+            try await send(.media(media))
+        }
+        /// layout 을 받으면 덱이 상태를 모두 버리므로 그 뒤에 상태를 다시 보낸다
+        @Sendable func sendState(_ content: Content) async throws {
+            for update in content.updates { try await send(.update(update)) }
+            try await sendMedia(content.media)
+        }
+
         if forceLayout || greeting.device.layoutHash != Codec.hash(content.layout) {
             try await sendLayout(content.layout)
         }
-        for update in content.updates { try await send(.update(update)) }
-        try await send(.media(content.media))
+        try await sendState(content)
 
         try await withThrowingTaskGroup(of: Void.self) { group in
             group.addTask { try await pingForever() }
@@ -205,10 +268,24 @@ public struct DeckSession: Sendable {
                     case .needAssets(let hashes):
                         // 보낸 적 없는 해시는 줄 것이 없다
                         for hash in hashes {
-                            if let data = assets(hash) { try await send(.asset(hash: hash, data: data)) }
+                            if let data = handlers.asset(hash) { try await send(.asset(hash: hash, data: data)) }
                         }
+                    case .needChunk(let hash, let offset):
+                        // 지금 layout 의 파일이 아니거나 파일 끝 이후를 달라는 요청에는 답하지 않는다
+                        guard let file = current.withLock({ $0.idle?.file }), file.hash == hash, (0..<file.size).contains(offset),
+                              let data = handlers.chunk(hash, offset, min(maxChunk, file.size - offset)), !data.isEmpty
+                        else { break }
+                        try await send(.chunk(hash: hash, offset: offset, data: data))
                     case .press(let id):
-                        pressed(id)
+                        handlers.pressed(id)
+                    case .editing(let active):
+                        handlers.editing(active)
+                    case .edit(let base, let pages):
+                        guard base == Codec.hash(current.withLock { $0 }) else {
+                            try await send(.editResult(accepted: false, reason: "stale"))
+                            break
+                        }
+                        handlers.edited(pages)
                     case .pong:
                         break
                     case let other:
@@ -219,9 +296,17 @@ public struct DeckSession: Sendable {
             group.addTask {
                 for await item in outbound {
                     switch item {
-                    case .layout(let layout): try await sendLayout(layout)
+                    case .content(let content):
+                        try await sendLayout(content.layout)
+                        try await sendState(content)
                     case .update(let update): try await send(.update(update))
-                    case .media(let media): try await send(.media(media))
+                    case .media(let media): try await sendMedia(media)
+                    case .edited(nil):
+                        try await send(.editResult(accepted: false, reason: "invalid"))
+                    case .edited(let content?):
+                        try await send(.editResult(accepted: true, reason: nil))
+                        try await sendLayout(content.layout)
+                        try await sendState(content)
                     }
                 }
             }
@@ -231,10 +316,6 @@ public struct DeckSession: Sendable {
     }
 
     // MARK: -
-
-    private func sendLayout(_ layout: Layout) async throws {
-        try await send(.layout(layout, hash: Codec.hash(layout)))
-    }
 
     private func send(_ message: Outgoing) async throws {
         try await connection.send(Codec.encode(message))

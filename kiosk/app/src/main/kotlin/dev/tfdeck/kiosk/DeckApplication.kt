@@ -6,6 +6,7 @@ import android.view.Display
 import android.view.Surface
 import android.view.WindowManager
 import dev.tfdeck.kiosk.deck.Deck
+import dev.tfdeck.kiosk.deck.IdleFiles
 import dev.tfdeck.kiosk.session.Screen
 import dev.tfdeck.kiosk.session.Session
 import dev.tfdeck.kiosk.session.ThemeInfo
@@ -28,6 +29,8 @@ class DeckApplication : Application() {
         private set
     lateinit var icons: IconStore
         private set
+    lateinit var idleFiles: IdleFiles
+        private set
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -37,7 +40,8 @@ class DeckApplication : Application() {
         themes = parseThemes(assets.open("themes.json").bufferedReader().use { it.readText() })
         deck = Deck(store.layout)
         icons = IconStore(store)
-        val session = Session(deck, store, store, screen(), themes.map { ThemeInfo(it.id, it.name) })
+        idleFiles = store
+        val session = Session(deck, store, store, store, screen(), themes.map { ThemeInfo(it.id, it.name) })
         scope.launch { listen { session.serve(it) } }
         advertise(this, store.deviceId)
     }

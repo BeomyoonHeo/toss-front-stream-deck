@@ -35,6 +35,10 @@ public final class NowPlaying: @unchecked Sendable {
     private var process: Process?
     private var buffer = Data()
     private var changed: (@Sendable (Track?) -> Void)?
+    /// 마지막으로 전한 곡
+    private var shown: Track?
+    /// 바로 전하지 않고 기다리는 소식. 시한이 되면 그대로 전한다.
+    private var pending: (track: Track?, timer: DispatchWorkItem)?
 
     /// [directory] 에는 `mediaremote-adapter.pl` 과 `MediaRemoteAdapter.framework` 가 있다.
     public init?(directory: URL) {
@@ -106,7 +110,9 @@ public final class NowPlaying: @unchecked Sendable {
         process.terminationHandler = { [self] _ in
             // 어댑터가 죽으면 곡 정보를 지우고 잠시 뒤에 다시 띄운다
             queue.asyncAfter(deadline: .now() + 5) {
-                self.changed?(nil)
+                self.pending?.timer.cancel()
+                self.pending = nil
+                self.show(nil)
                 self.buffer = Data()
                 self.launch()
             }
@@ -115,7 +121,7 @@ public final class NowPlaying: @unchecked Sendable {
             try process.run()
             self.process = process
         } catch {
-            changed?(nil)
+            show(nil)
         }
     }
 
@@ -124,7 +130,47 @@ public final class NowPlaying: @unchecked Sendable {
         while let end = buffer.firstIndex(of: UInt8(ascii: "\n")) {
             let line = buffer[buffer.startIndex..<end]
             buffer = Data(buffer[(end + 1)...])
-            if let track = Self.parse(Data(line)) { changed?(track) }
+            if let track = Self.parse(Data(line)) { deliver(track) }
         }
+    }
+
+    /// 곡이 바뀌는 사이 macOS 가 보내는 덜 된 정보는 바로 전하지 않는다. 덱의 음악 위젯이 비거나 이전 곡의 그림을 보이지 않게 하려는 것이다.
+    /// - 다음 곡으로 넘기면 새 곡을 알리기 전에 0.6초쯤 재생 중인 것이 없다고 한다. 없다는 소식은 3초 동안 다른 곡이 오지 않을 때만 전한다.
+    /// - 새 곡의 첫 정보는 제목만 새 곡이고 길이·위치·앨범 그림은 이전 곡 그대로이거나, 길이·그림이 아예 없기도 하다.
+    ///   0.5초쯤 뒤에 나머지가 오므로 1초까지 기다린다. 그동안 덱에는 이전 곡이 남는다.
+    private func deliver(_ track: Track?) {
+        if let track, !Self.unsettled(track, after: shown) {
+            pending?.timer.cancel()
+            pending = nil
+            show(track)
+            return
+        }
+        // 같은 것을 기다리는 중이면 시한은 그대로 두고 전할 값만 바꾼다
+        if let waiting = pending, (waiting.track == nil) == (track == nil) {
+            pending = (track, waiting.timer)
+            return
+        }
+        pending?.timer.cancel()
+        let timer = DispatchWorkItem { [self] in
+            let track = pending?.track ?? nil
+            pending = nil
+            show(track)
+        }
+        pending = (track, timer)
+        queue.asyncAfter(deadline: .now() + (track == nil ? 3 : 1), execute: timer)
+    }
+
+    /// 새 곡인데 정보가 덜 온 것: 길이나 앨범 그림이 없거나, 길이·위치·그림이 [shown] 과 같다.
+    /// 그림이 없는 앱의 곡은 늘 덜 온 것으로 보여 1초 늦게 전해진다.
+    static func unsettled(_ track: Track, after shown: Track?) -> Bool {
+        guard track.title != shown?.title else { return false }
+        if track.durationMs == nil || track.artwork == nil { return true }
+        guard let shown else { return false }
+        return track.durationMs == shown.durationMs && track.elapsedMs == shown.elapsedMs && track.artwork == shown.artwork
+    }
+
+    private func show(_ track: Track?) {
+        shown = track
+        changed?(track)
     }
 }

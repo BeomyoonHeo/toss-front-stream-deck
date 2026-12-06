@@ -1,6 +1,6 @@
 {
   "type": "hello",
-  "protocol": 2,
+  "protocol": 3,
   "device_id": "3a90c5e2-6f0b-4d7e-9a41-2b8c1d5e7f30",
   "nonce": "PUFJaNeW9V0Fvxmn2JqLoQ==",
   "screen": {

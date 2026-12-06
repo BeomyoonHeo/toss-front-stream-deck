@@ -27,16 +27,24 @@ func parse(_ data: Data) -> NSDictionary {
 
 /// handler/layout.json 과 같은 layout
 let exampleLayout: Layout = {
-    let keys = (Fixture.object("handler/layout.json")["pages"] as! [NSDictionary])[0]["keys"] as! [Any]
+    let layout = Fixture.object("handler/layout.json")
+    let keys = (layout["pages"] as! [NSDictionary])[0]["keys"] as! [Any]
     let icon = { (i: Int) in (keys[i] as! NSDictionary)["icon"] as? String }
-    return Layout(rotation: 0, columns: 3, rows: 5, theme: "vfd", pages: [[
-        LayoutKey(id: "browser", appearance: Appearance(icon: icon(0), label: "브라우저")),
-        LayoutKey(id: "volume", appearance: Appearance(icon: icon(1), tint: true, label: "볼륨", value: "--", level: 0)),
-        nil,
-        LayoutKey(id: "mute", appearance: Appearance(label: "음소거", on: false)),
-        LayoutKey(id: "cpu", appearance: Appearance(label: "CPU")),
-    ]])
+    let file = layout.value(forKeyPath: "idle.file") as! NSDictionary
+    return Layout(rotation: 0, columns: 3, rows: 5, theme: "vfd", pages: [
+        [
+            LayoutKey(id: "browser", x: 0, y: 0, appearance: Appearance(icon: icon(0), label: "브라우저")),
+            LayoutKey(id: "volume", x: 1, y: 0, w: 2, appearance: Appearance(icon: icon(1), tint: true, label: "볼륨", value: "--", level: 0)),
+            LayoutKey(id: "mute", x: 0, y: 1, appearance: Appearance(label: "음소거", on: false)),
+            LayoutKey(id: "cpu", x: 1, y: 1, appearance: Appearance(label: "CPU")),
+            LayoutKey(id: "music", media: true, x: 0, y: 3, w: 3, h: 2),
+        ],
+        [LayoutKey(id: "memory", x: 0, y: 0, appearance: Appearance(label: "메모리"))],
+    ], idle: IdleSetting(afterS: 300, file: IdleFile(hash: file["hash"] as! String, kind: .image, size: file["size"] as! Int)))
 }()
+
+/// handler/layout.json 의 대기 화면 파일. handler/chunk.json 과 handler/chunk_rest.json 의 data 를 이은 것이다.
+let exampleIdleFile = Fixture.bytes("handler/chunk.json", "data") + Fixture.bytes("handler/chunk_rest.json", "data")
 
 /// handler/update.json, handler/media.json 과 같은 값
 let exampleUpdate = Update(id: "volume", set: Appearance(value: "45%", on: false, level: 0.45))
@@ -83,6 +91,14 @@ final class FakeDeck: @unchecked Sendable {
         }
         connection = DeckConnection(raw)
         try await connection.open()
+    }
+
+    /// auth 를 주고받은 뒤처럼 서명을 켠다. [key] 는 페어링 키다.
+    func sign(key: Data = exampleKey) {
+        let keys = PairingMath.frameKeys(
+            key: key, handlerNonce: Fixture.bytes("handler/hello.json", "nonce"), appNonce: Fixture.bytes("app/hello.json", "nonce")
+        )
+        connection.startSigning(send: keys.app, receive: keys.handler)
     }
 
     func send(_ fixture: String) async throws { try await connection.send(Fixture.data(fixture)) }

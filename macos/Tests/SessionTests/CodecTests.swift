@@ -21,6 +21,10 @@ func encodeMatchesFixtures() {
     same(.update(Update(id: "volume", set: Appearance(), reset: [.value])), "handler/update_reset.json")
     same(.media(exampleMedia), "handler/media.json")
     same(.media(nil), "handler/media_none.json")
+    same(.chunk(hash: Fixture.string("handler/chunk.json", "hash"), offset: 0, data: Fixture.bytes("handler/chunk.json", "data")), "handler/chunk.json")
+    same(.chunk(hash: Fixture.string("handler/chunk_rest.json", "hash"), offset: 64, data: Fixture.bytes("handler/chunk_rest.json", "data")), "handler/chunk_rest.json")
+    same(.editResult(accepted: true, reason: nil), "handler/edit_result.json")
+    same(.editResult(accepted: false, reason: "stale"), "handler/edit_result_stale.json")
     same(.ping, "handler/ping.json")
     same(.error(code: "auth_failed", message: "페어링된 컴퓨터가 아니다"), "error.json")
 }
@@ -30,7 +34,7 @@ func decodeFixtures() throws {
     func read(_ fixture: String) throws -> Incoming? { try Codec.decode(Fixture.data(fixture)) }
 
     #expect(try read("app/hello.json") == .hello(DeviceHello(
-        protocolVersion: 1,
+        protocolVersion: 3,
         deviceId: "3a90c5e2-6f0b-4d7e-9a41-2b8c1d5e7f30",
         nonce: Fixture.bytes("app/hello.json", "nonce"),
         screen: Screen(widthPx: 800, heightPx: 1280, density: 1.75),
@@ -43,6 +47,14 @@ func decodeFixtures() throws {
     #expect(try read("app/pair_result.json") == .pairResult(accepted: true))
     #expect(try read("app/need_assets.json") == .needAssets(Fixture.object("app/need_assets.json")["hashes"] as! [String]))
     #expect(try read("app/press.json") == .press(id: "browser"))
+    let file = exampleLayout.idle!.file!.hash
+    #expect(try read("app/need_chunk.json") == .needChunk(hash: file, offset: 0))
+    #expect(try read("app/need_chunk_rest.json") == .needChunk(hash: file, offset: 64))
+    #expect(try read("app/editing.json") == .editing(active: true))
+    #expect(try read("app/edit.json") == .edit(base: "b7e2", pages: [
+        [Placement(id: "volume", x: 1, y: 0, w: 2), Placement(id: "cpu", x: 0, y: 1), Placement(id: "browser", x: 1, y: 1), Placement(id: "music", x: 0, y: 3, w: 3, h: 2)],
+        [Placement(id: "memory", x: 0, y: 0)],
+    ]))
     #expect(try read("app/pong.json") == .pong)
     #expect(try read("error.json") == .error(code: "auth_failed", message: "페어링된 컴퓨터가 아니다"))
 }
@@ -65,14 +77,21 @@ func unknownAndBroken() throws {
     #expect(throws: SessionError.self) { try Codec.decode(Data("not json".utf8)) }
     #expect(throws: SessionError.self) { try Codec.decode(Data(#"{"type":"press"}"#.utf8)) }
     #expect(throws: SessionError.self) { try Codec.decode(Data(#"{"type":"pair_result","accepted":1}"#.utf8)) }
+    #expect(throws: SessionError.self) { try Codec.decode(Data(#"{"type":"edit","base":"b","pages":[{"keys":[{"id":"a","x":0,"y":0,"w":1}]}]}"#.utf8)) }
 }
 
 @Test("layout 해시는 내용이 같으면 같고 다르면 다르다")
 func layoutHash() {
     var other = exampleLayout
     other.rotation = 90
+    var wider = exampleLayout
+    wider.pages[0][3].w = 2
+    var slower = exampleLayout
+    slower.idle?.afterS = 600
     #expect(Codec.hash(exampleLayout) == Codec.hash(exampleLayout))
     #expect(Codec.hash(exampleLayout) != Codec.hash(other))
+    #expect(Codec.hash(exampleLayout) != Codec.hash(wider))
+    #expect(Codec.hash(exampleLayout) != Codec.hash(slower))
     #expect(Codec.hash(exampleLayout).count == 16)
 }
 

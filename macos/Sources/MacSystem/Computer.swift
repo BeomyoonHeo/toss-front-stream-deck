@@ -28,7 +28,8 @@ public final class Computer {
         case .volumeUp: audio.step(up: true)
         case .volumeDown: audio.step(up: false)
         case .mic: audio.toggleMic()
-        case .cpu, .memory: break
+        // 음악 위젯은 버튼마다 예약된 id 로 누르므로 위젯 id 로는 오지 않는다
+        case .cpu, .memory, .media: break
         }
     }
 

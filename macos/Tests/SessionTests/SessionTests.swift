@@ -2,6 +2,7 @@ import Deck
 import Foundation
 @testable import Session
 import Testing
+import Transport
 
 /// hello 와 auth 까지 하고 그 결과를 돌려준다.
 private func greetAndAuthenticate(_ session: DeckSession) async throws -> Greeting {
@@ -15,6 +16,7 @@ private func deckSaysHelloAndAuth(_ deck: FakeDeck) async throws {
     try await deck.send("app/hello.json")
     try await deck.expect("handler/auth.json")
     try await deck.send("app/auth.json")
+    deck.sign()
 }
 
 @Suite("접속과 인증", .timeLimit(.minutes(1)))
@@ -72,6 +74,43 @@ struct Connecting {
         #expect(try await deck.receive()["code"] as? String == "unsupported_protocol")
         await #expect(throws: SessionError.unsupportedProtocol(2)) { try await flow.value }
     }
+
+    @Test("auth 뒤에 서명이 없거나 틀린 프레임이 오면 badSignature 로 끊는다", arguments: [false, true])
+    func unsignedAfterAuth(forged: Bool) async throws {
+        let (session, deck) = try await connect()
+        defer { deck.close() }
+        let flow = Task {
+            let greeting = try await greetAndAuthenticate(session)
+            try await session.run(
+                greeting, forceLayout: false,
+                content: Content(layout: exampleLayout, updates: [], media: nil),
+                outbound: AsyncStream { _ in }, handlers: Handlers(pressed: { _ in Issue.record("서명 없는 누름을 처리했다") })
+            )
+        }
+
+        try await deck.expect("handler/hello.json")
+        try await deck.send("app/hello.json")
+        try await deck.expect("handler/auth.json")
+        try await deck.send("app/auth.json")
+        // 덱 쪽은 서명을 켜지 않았다
+        let press = Fixture.data("app/press.json")
+        try await deck.connection.send(forged ? press + Data(count: 32) : press)
+
+        await #expect(throws: TransportError.badSignature) { try await flow.value }
+    }
+}
+
+/// 페어링이 끝난 뒤 새 키로 auth 를 주고받고 서명을 켠다. 그 전에 보낸 ping 은 건너뛴다.
+private func deckAuthAfterPairing(_ deck: FakeDeck) async throws {
+    let key = Fixture.bytes("pairing.json", "key")
+    let handlerNonce = Fixture.bytes("handler/hello.json", "nonce")
+    let appNonce = Fixture.bytes("app/hello.json", "nonce")
+    var message = try await deck.receive()
+    while message["type"] as? String == "ping" { message = try await deck.receive() }
+    #expect(message["type"] as? String == "auth")
+    #expect(message["mac"] as? String == PairingMath.mac(key: key, role: "handler", appNonce, handlerNonce).base64EncodedString())
+    try await deck.send(json: ["type": "auth", "mac": PairingMath.mac(key: key, role: "app", handlerNonce, appNonce).base64EncodedString()])
+    deck.sign(key: key)
 }
 
 @Suite("코드 페어링", .timeLimit(.minutes(1)))
@@ -102,8 +141,11 @@ struct Pairing {
         #expect(await iterator.next() == Fixture.string("pairing.json", "code"))
         try await deck.expect("handler/pair_confirm.json")
         try await deck.send("app/pair_result.json")
+        try await deckAuthAfterPairing(deck)
 
         #expect(try await flow.value == Fixture.bytes("pairing.json", "key"))
+        // 새 키로 서명을 켰으니 서명한 프레임이 오간다
+        try await deck.send("app/pong.json")
     }
 
     @Test("사람의 답을 기다리는 동안 ping 을 보낸다")
@@ -127,6 +169,9 @@ struct Pairing {
             try await deck.send("app/pong.json")
         }
         try await deck.send("app/pair_result.json")
+        // 승인 전에 온 ping 의 답이 auth 보다 먼저 간다
+        try await deck.send("app/pong.json")
+        try await deckAuthAfterPairing(deck)
 
         // 확인은 침묵 한도(1초)보다 오래 걸렸지만 pong 이 오가서 끊기지 않았다
         #expect(try await flow.value.count == 32)
@@ -220,8 +265,7 @@ struct Running {
                 greeting, forceLayout: false,
                 content: Content(layout: exampleLayout, updates: [exampleUpdate], media: exampleMedia),
                 outbound: outbound,
-                assets: { $0 == iconHash ? icon : nil },
-                pressed: { pressed.yield($0) }
+                handlers: Handlers(asset: { $0 == iconHash ? icon : nil }, pressed: { pressed.yield($0) })
             )
         }
 
@@ -261,7 +305,7 @@ struct Running {
             try await session.run(
                 greeting, forceLayout: false,
                 content: Content(layout: exampleLayout, updates: [exampleUpdate], media: nil),
-                outbound: outbound, assets: { _ in nil }, pressed: { _ in }
+                outbound: outbound, handlers: Handlers()
             )
         }
 
@@ -271,6 +315,7 @@ struct Running {
         try await deck.send(json: hello)
         try await deck.expect("handler/auth.json")
         try await deck.send("app/auth.json")
+        deck.sign()
 
         try await deck.expect("handler/update.json")
         push.finish()
@@ -287,7 +332,7 @@ struct Running {
             try await session.run(
                 greeting, forceLayout: true,
                 content: Content(layout: exampleLayout, updates: [], media: nil),
-                outbound: outbound, assets: { _ in nil }, pressed: { _ in }
+                outbound: outbound, handlers: Handlers()
             )
         }
 
@@ -297,6 +342,7 @@ struct Running {
         try await deck.send(json: hello)
         try await deck.expect("handler/auth.json")
         try await deck.send("app/auth.json")
+        deck.sign()
 
         #expect(try await deck.receive()["type"] as? String == "layout")
         push.finish()
@@ -313,7 +359,7 @@ struct Running {
             try await session.run(
                 greeting, forceLayout: false,
                 content: Content(layout: exampleLayout, updates: [], media: nil),
-                outbound: outbound, assets: { _ in nil }, pressed: { _ in }
+                outbound: outbound, handlers: Handlers()
             )
         }
 
@@ -321,5 +367,171 @@ struct Running {
         let start = ContinuousClock.now
         await #expect(throws: SessionError.silent) { try await flow.value }
         #expect(ContinuousClock.now - start < .seconds(2))
+    }
+
+    @Test("앨범 그림은 곡 정보보다 먼저 보내고, 한 연결에서 같은 그림은 다시 보내지 않는다")
+    func artBeforeMedia() async throws {
+        let art = try #require(exampleMedia.art)
+        let picture = Data([1, 2, 3])
+        let (deck, push, flow) = try await connected(handlers: Handlers(asset: { $0 == art ? picture : nil }))
+        defer { deck.close() }
+
+        push.yield(.media(exampleMedia))
+        let asset = try await deck.receive()
+        #expect(asset["type"] as? String == "asset" && asset["hash"] as? String == art)
+        #expect(asset["data"] as? String == picture.base64EncodedString())
+        try await deck.expect("handler/media.json")
+
+        // 같은 곡의 재생 위치만 바뀌어도 media 는 다시 가지만 그림은 다시 가지 않는다
+        push.yield(.media(exampleMedia))
+        try await deck.expect("handler/media.json")
+
+        push.finish()
+        try await flow.value
+    }
+}
+
+/// hello·auth 를 마치고 layout, update, media 를 받은 상태의 세션
+private func connected(
+    handlers: Handlers, deckHasLayout: Bool = true
+) async throws -> (deck: FakeDeck, push: AsyncStream<Outbound>.Continuation, flow: Task<Void, any Error>) {
+    let (session, deck) = try await connect()
+    let (outbound, push) = AsyncStream.makeStream(of: Outbound.self)
+    let flow = Task {
+        let greeting = try await greetAndAuthenticate(session)
+        try await session.run(
+            greeting, forceLayout: false,
+            content: Content(layout: exampleLayout, updates: [exampleUpdate], media: nil),
+            outbound: outbound, handlers: handlers
+        )
+    }
+    try await deck.expect("handler/hello.json")
+    let hello = Fixture.object("app/hello.json").mutableCopy() as! NSMutableDictionary
+    hello["layout_hash"] = deckHasLayout ? Codec.hash(exampleLayout) : NSNull()
+    try await deck.send(json: hello)
+    try await deck.expect("handler/auth.json")
+    try await deck.send("app/auth.json")
+    deck.sign()
+    if !deckHasLayout { #expect(try await deck.receive()["type"] as? String == "layout") }
+    try await deck.expect("handler/update.json")
+    try await deck.expect("handler/media_none.json")
+    return (deck, push, flow)
+}
+
+@Suite("대기 화면 파일", .timeLimit(.minutes(1)))
+struct IdleChunks {
+    private let handlers = Handlers(chunk: { hash, offset, length in
+        hash == exampleLayout.idle?.file?.hash ? exampleIdleFile.dropFirst(offset).prefix(length) : nil
+    })
+
+    @Test("need_chunk 하나에 그 위치부터의 chunk 하나로 답한다")
+    func servesChunks() async throws {
+        let (deck, push, flow) = try await connected(handlers: handlers)
+        defer { deck.close() }
+
+        try await deck.send("app/need_chunk_rest.json")
+        try await deck.expect("handler/chunk_rest.json")
+        try await deck.send("app/need_chunk.json")
+        let whole = try await deck.receive()
+        #expect(whole["offset"] as? Int == 0)
+        #expect(Data(base64Encoded: whole["data"] as! String) == exampleIdleFile)
+
+        push.finish()
+        try await flow.value
+    }
+
+    @Test("지금 layout 의 파일이 아니거나 파일 끝 이후를 달라면 답하지 않는다")
+    func ignoresWrongRequests() async throws {
+        let (presses, pressed) = AsyncStream.makeStream(of: String.self)
+        var withPresses = handlers
+        withPresses.pressed = { pressed.yield($0) }
+        let (deck, push, flow) = try await connected(handlers: withPresses)
+        defer { deck.close() }
+        var pressIterator = presses.makeAsyncIterator()
+        /// 덱의 메시지는 순서대로 처리되므로, 누름이 전해졌으면 그 앞의 요청에 답했을 것은 이미 보냈다.
+        /// 그 뒤에 보낸 media 가 바로 오면 아무 답도 없었던 것이다.
+        func expectNoAnswer(sourceLocation: SourceLocation = #_sourceLocation) async throws {
+            try await deck.send("app/press.json")
+            _ = await pressIterator.next()
+            push.yield(.media(nil))
+            #expect(try await deck.receive() == Fixture.object("handler/media_none.json"), sourceLocation: sourceLocation)
+        }
+        let file = exampleLayout.idle!.file!
+
+        try await deck.send(json: ["type": "need_chunk", "hash": String(repeating: "0", count: 64), "offset": 0])
+        try await deck.send(json: ["type": "need_chunk", "hash": file.hash, "offset": file.size])
+        try await deck.send(json: ["type": "need_chunk", "hash": file.hash, "offset": -1])
+        try await expectNoAnswer()
+
+        // 대기 화면 파일이 없는 layout 으로 바꾸면 이전 파일도 주지 않는다
+        var plain = exampleLayout
+        plain.idle = nil
+        push.yield(.content(Content(layout: plain, updates: [], media: nil)))
+        #expect(try await deck.receive()["type"] as? String == "layout")
+        try await deck.expect("handler/media_none.json")
+        try await deck.send("app/need_chunk.json")
+        try await expectNoAnswer()
+
+        push.finish()
+        try await flow.value
+    }
+}
+
+@Suite("덱에서 편집", .timeLimit(.minutes(1)))
+struct DeckEditing {
+    @Test("기준 해시가 맞으면 넘기고, 받아들이면 edit_result 다음에 새 layout 과 상태를 보낸다")
+    func accepted() async throws {
+        let (edits, edited) = AsyncStream.makeStream(of: [[Placement]].self)
+        let (modes, editing) = AsyncStream.makeStream(of: Bool.self)
+        let (deck, push, flow) = try await connected(handlers: Handlers(editing: { editing.yield($0) }, edited: { edited.yield($0) }))
+        defer { deck.close() }
+
+        try await deck.send("app/editing.json")
+        var modeIterator = modes.makeAsyncIterator()
+        #expect(await modeIterator.next() == true)
+
+        let edit = Fixture.object("app/edit.json").mutableCopy() as! NSMutableDictionary
+        edit["base"] = Codec.hash(exampleLayout)
+        try await deck.send(json: edit)
+        var editIterator = edits.makeAsyncIterator()
+        let pages = try #require(await editIterator.next())
+        #expect(pages.map { $0.map(\.id) } == [["volume", "cpu", "browser", "music"], ["memory"]])
+
+        var next = exampleLayout
+        next.pages[0].remove(at: 2)
+        push.yield(.edited(Content(layout: next, updates: [exampleUpdate], media: exampleMedia)))
+        try await deck.expect("handler/edit_result.json")
+        let layout = try await deck.receive()
+        #expect(layout["hash"] as? String == Codec.hash(next))
+        try await deck.expect("handler/update.json")
+        try await deck.expect("handler/media.json")
+
+        // 이제 새 layout 이 기준이라 이전 기준의 edit 는 늦은 것이다
+        try await deck.send(json: edit)
+        try await deck.expect("handler/edit_result_stale.json")
+
+        push.finish()
+        try await flow.value
+    }
+
+    @Test("기준 해시가 다르면 stale 로, 배치가 틀리면 invalid 로 거절한다")
+    func rejected() async throws {
+        let (edits, edited) = AsyncStream.makeStream(of: [[Placement]].self)
+        let (deck, push, flow) = try await connected(handlers: Handlers(edited: { edited.yield($0) }))
+        defer { deck.close() }
+
+        try await deck.send("app/edit.json")
+        try await deck.expect("handler/edit_result_stale.json")
+
+        let edit = Fixture.object("app/edit.json").mutableCopy() as! NSMutableDictionary
+        edit["base"] = Codec.hash(exampleLayout)
+        try await deck.send(json: edit)
+        var iterator = edits.makeAsyncIterator()
+        _ = await iterator.next()
+        push.yield(.edited(nil))
+        #expect(try await deck.receive() == ["type": "edit_result", "accepted": false, "reason": "invalid"])
+
+        push.finish()
+        try await flow.value
     }
 }

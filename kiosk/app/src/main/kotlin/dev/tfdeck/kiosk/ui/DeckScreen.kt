@@ -4,7 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,25 +21,22 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.tfdeck.kiosk.deck.Deck
 import dev.tfdeck.kiosk.deck.DeckState
-import dev.tfdeck.kiosk.deck.Layout
+import dev.tfdeck.kiosk.deck.Draft
 import dev.tfdeck.kiosk.deck.Link
 import dev.tfdeck.kiosk.deck.Prompt
 import dev.tfdeck.kiosk.ui.theme.Glow
@@ -58,9 +54,7 @@ fun DeckScreen(
     state: DeckState,
     themes: List<Theme>,
     icons: IconStore,
-    onPress: (String) -> Unit,
-    onPage: (Int) -> Unit,
-    onAnswer: (Boolean) -> Unit,
+    deck: Deck,
     onSettings: (wifi: Boolean) -> Unit,
 ) {
     val layout = state.layout
@@ -84,26 +78,26 @@ fun DeckScreen(
                 .padding(12.dp),
             Arrangement.spacedBy(10.dp),
         ) {
-            Legend(state.link, pages = layout?.pages?.size ?: 0, page = state.page, onHold = { admin = true })
+            val draft = state.draft
+            if (draft != null) EditLegend(draft, deck)
+            else Legend(state.link, pages = state.pages.size, page = state.page, onHold = { admin = true })
             when {
                 prompt != null -> {
                     Spacer(Modifier.weight(1f))
-                    PairPrompt(prompt, onAnswer)
+                    PairPrompt(prompt, deck::answer)
                 }
                 admin -> {
                     Spacer(Modifier.weight(1f))
                     AdminMenu(onSettings, onClose = { admin = false })
                 }
-                layout == null || layout.pages.isEmpty() -> {
+                layout == null || (draft == null && state.pages.all { it.keys.isEmpty() }) -> {
                     Spacer(Modifier.weight(1f))
                     if (online) Notice("아직 키가 없어요", "컴퓨터에서 키를 추가하면 여기에 나타나요.")
                     else Notice("컴퓨터를 기다리고 있어요", "같은 Wi-Fi에 있는 컴퓨터의 덱 설정 앱에서\n이 덱을 골라 연결해 주세요.")
                 }
                 else -> {
-                    val media = state.media
-                    Grid(layout, state, compact = media != null || !online, enabled = online, onPress, onPage, Modifier.weight(1f))
+                    Grid(state, layout, deck, Modifier.weight(1f).fillMaxWidth())
                     if (!online) Notice("컴퓨터와 연결이 끊겼어요", "컴퓨터가 켜져 있고 같은 Wi-Fi에 있으면 다시 이어져요.")
-                    else if (media != null) MediaBand(media, if (layout.landscape) layout.rows else layout.columns, layout.landscape, state.assetRevision, onPress)
                 }
             }
         }
@@ -145,51 +139,30 @@ private fun Legend(link: Link, pages: Int, page: Int, onHold: () -> Unit) {
     }
 }
 
-/** 키는 읽는 순서대로 놓는다. 가로에서는 열과 행을 맞바꿔 줄바꿈 위치만 달라진다. */
+/** 편집 모드의 맨 윗줄: 안내와 되돌리기, 완료 */
 @Composable
-private fun Grid(layout: Layout, state: DeckState, compact: Boolean, enabled: Boolean, onPress: (String) -> Unit, onPage: (Int) -> Unit, modifier: Modifier) {
+private fun EditLegend(draft: Draft, deck: Deck) {
     val theme = LocalTheme.current
-    val patterns = LocalPatterns.current
-    val columns = if (layout.landscape) layout.rows else layout.columns
-    val rows = if (layout.landscape) layout.columns else layout.rows
-    val page by rememberUpdatedState(state.page.coerceIn(0, layout.pages.lastIndex))
-    val keys = layout.pages[page].keys
-    Column(
-        modifier
-            .pointerInput(layout.pages.size) {
-                // 옆으로 밀어 쪽을 넘긴다
-                var moved = 0f
-                detectHorizontalDragGestures(
-                    onDragStart = { moved = 0f },
-                    onDragEnd = { if (moved < -48.dp.toPx()) onPage(page + 1) else if (moved > 48.dp.toPx()) onPage(page - 1) },
-                ) { _, delta -> moved += delta }
-            }
-            .drawWithContent {
-                drawContent()
-                // 끊긴 동안에는 기본 모양을 흐리게 보여 준다
-                if (!enabled) {
-                    val margin = 4.dp.toPx()
-                    drawRect(theme.colors.plate.copy(alpha = .55f), Offset(-margin, -margin), Size(size.width + margin * 2, size.height + margin * 2))
-                }
-            },
-        Arrangement.spacedBy(10.dp),
-    ) {
-        repeat(rows) { row ->
-            Row(Modifier.weight(1f).fillMaxWidth(), Arrangement.spacedBy(10.dp)) {
-                repeat(columns) { column ->
-                    val index = row * columns + column
-                    val cell = Modifier.weight(1f).fillMaxHeight().padding(bottom = 2.dp)
-                    val item = keys.getOrNull(index)
-                    if (item == null) {
-                        Box(cell.wellFace(theme, patterns))
-                    } else {
-                        key(item.id) {
-                            DeckKey(state.appearance(item), index, compact, enabled, state.assetRevision, { onPress(item.id) }, cell)
-                        }
-                    }
-                }
-            }
-        }
+    val type = LocalType.current
+    Row(Modifier.fillMaxWidth().height(26.dp).padding(horizontal = 4.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+        val text = if (draft.moved > 0) "자리가 없는 키 ${draft.moved}개를 다음 쪽으로 옮겼어요" else "끌어서 옮기고, 모서리를 당겨 크기를 바꿔요"
+        BasicText(
+            text,
+            Modifier.weight(1f),
+            style = type.small.copy(color = theme.colors.legend, shadow = type.glow.takeIf { theme.style.glow == Glow.ALL }),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (draft.history.isNotEmpty()) LegendButton("되돌리기", deck::undo)
+        LegendButton("완료", deck::finishEdit)
+    }
+}
+
+@Composable
+private fun LegendButton(text: String, onPress: () -> Unit) {
+    val type = LocalType.current
+    KeyFrame(Modifier.fillMaxHeight(), onPress) {
+        BasicText(text, Modifier.padding(horizontal = 12.dp), style = type.small.copy(color = it.color, shadow = it.shadow), maxLines = 1)
     }
 }
 

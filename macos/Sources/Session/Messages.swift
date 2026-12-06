@@ -1,7 +1,7 @@
 import Deck
 import Foundation
 
-public let protocolVersion = 1
+public let protocolVersion = 3
 
 public struct Screen: Equatable, Sendable {
     public let widthPx: Int
@@ -37,6 +37,8 @@ enum Outgoing: Sendable {
     case asset(hash: String, data: Data)
     case update(Update)
     case media(MediaInfo?)
+    case chunk(hash: String, offset: Int, data: Data)
+    case editResult(accepted: Bool, reason: String?)
     case ping
     case error(code: String, message: String)
 }
@@ -48,7 +50,10 @@ enum Incoming: Equatable, Sendable {
     case pairPublic(publicKey: Data)
     case pairResult(accepted: Bool)
     case needAssets([String])
+    case needChunk(hash: String, offset: Int)
     case press(id: String)
+    case editing(active: Bool)
+    case edit(base: String, pages: [[Placement]])
     case pong
     case error(code: String, message: String)
 }

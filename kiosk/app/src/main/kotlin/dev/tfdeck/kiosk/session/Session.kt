@@ -50,30 +50,31 @@ class Session(
     /** 연결 하나를 끝날 때까지 다룬다. */
     suspend fun serve(connection: Connection): Unit = withContext(Dispatchers.IO) {
         connection.readTimeoutMs = SILENCE_MS
+        val wire = Wire(connection)
         // 읽기는 여기 한 곳에서만 한다. 사람의 답을 기다리는 동안에도 ping 을 받을 수 있다.
-        // 읽다가 난 예외(끊김, 해석 실패)는 받는 쪽에서 다시 던져진다.
+        // 읽다가 난 예외(끊김, 해석 실패, 틀린 서명)는 받는 쪽에서 다시 던져진다.
         val inbox = Channel<Message>()
         launch {
             try {
-                while (true) inbox.send(connection.receive())
+                while (true) inbox.send(wire.receive())
             } catch (e: Exception) {
                 inbox.close(e)
             }
         }
         try {
-            val host = greet(connection, inbox) ?: return@withContext
+            val host = greet(wire, inbox) ?: return@withContext
             // 세션은 하나다. 이전 연결이 물러난 뒤에 이어받는다.
             current.getAndSet(connection)?.close()
             active.withLock {
                 deck.connected(host.name, usb = connection.isLoopback)
                 try {
-                    converse(connection, inbox, host)
+                    converse(wire, inbox, host)
                 } finally {
                     deck.disconnected()
                 }
             }
         } catch (e: BadMessage) {
-            connection.refuse("bad_message", e.message ?: "")
+            wire.refuse("bad_message", e.message ?: "")
         } catch (e: IOException) {
             // 끊겼다. 다시 접속하는 쪽은 handler 다.
         } finally {
@@ -85,7 +86,7 @@ class Session(
     }
 
     /** 인사와 확인. 상대가 확인되면 그 컴퓨터를, 거절했으면 null 을 돌려준다. */
-    private suspend fun greet(c: Connection, inbox: ReceiveChannel<Message>): Host? {
+    private suspend fun greet(c: Wire, inbox: ReceiveChannel<Message>): Host? {
         val hello = inbox.receive() as? HostHello ?: throw BadMessage("hello 가 먼저 와야 한다")
         if (hello.protocol != PROTOCOL) return c.refuse("unsupported_protocol", "이 기기는 protocol $PROTOCOL 만 안다")
 
@@ -95,19 +96,35 @@ class Session(
 
         if (c.isLoopback && paired?.id == hello.hostId) return paired
         return when (val next = inbox.receive()) {
-            is PairBegin -> pairByCode(c, inbox, hello, next)
+            is PairBegin -> pairByCode(c, inbox, hello, next)?.let { authAfterPairing(c, inbox, hello, nonce, it) }
             is PairKey -> pair(c, hello.hostId, hello.hostName, next.key)
             is Auth -> {
                 if (c.isLoopback) throw BadMessage("페어링되지 않은 컴퓨터다")
                 if (paired == null) return c.refuse("not_paired", "먼저 페어링해야 한다")
-                val expected = hmac(paired.key, "handler", nonce, hello.nonce)
-                if (paired.id != hello.hostId || !MessageDigest.isEqual(expected, next.mac)) {
-                    return c.refuse("auth_failed", "페어링된 컴퓨터가 아니다")
-                }
-                c.send(Auth(hmac(paired.key, "app", hello.nonce, nonce)))
-                paired
+                authenticate(c, next, hello, nonce, paired)
             }
             else -> throw BadMessage(if (c.isLoopback) "페어링되지 않은 컴퓨터다" else "auth 가 와야 한다")
+        }
+    }
+
+    /** handler 의 auth 를 확인하고 답한다. 이 뒤로 오가는 프레임에는 서명이 붙는다. */
+    private fun authenticate(c: Wire, auth: Auth, hello: HostHello, nonce: ByteArray, host: Host): Host? {
+        val expected = hmac(host.key, "handler", nonce, hello.nonce)
+        if (host.id != hello.hostId || !MessageDigest.isEqual(expected, auth.mac)) {
+            return c.refuse("auth_failed", "페어링된 컴퓨터가 아니다")
+        }
+        c.sendThenSign(Auth(hmac(host.key, "app", hello.nonce, nonce)), FrameKeys.of(host.key, hello.nonce, nonce))
+        return host
+    }
+
+    /** 코드 페어링이 끝나면 새 키로 auth 를 주고받는다. 승인 전에 보낸 ping 이 먼저 올 수 있다. */
+    private suspend fun authAfterPairing(c: Wire, inbox: ReceiveChannel<Message>, hello: HostHello, nonce: ByteArray, host: Host): Host? {
+        while (true) {
+            when (val m = inbox.receive()) {
+                is Ping -> c.send(Pong)
+                is Auth -> return authenticate(c, m, hello, nonce, host)
+                else -> throw BadMessage("페어링 뒤에는 auth 가 와야 한다")
+            }
         }
     }
 
@@ -115,7 +132,7 @@ class Session(
      * 코드 페어링. 덱과 컴퓨터 양쪽에서 사람이 같은 코드를 보고 승인해야 키를 저장한다.
      * 승인을 기다리는 동안에도 ping 에 답한다. 컴퓨터는 15초 동안 답이 없으면 끊는다.
      */
-    private suspend fun pairByCode(c: Connection, inbox: ReceiveChannel<Message>, hello: HostHello, begin: PairBegin): Host? {
+    private suspend fun pairByCode(c: Wire, inbox: ReceiveChannel<Message>, hello: HostHello, begin: PairBegin): Host? {
         if (begin.commitment.size != 32) throw BadMessage("commitment 는 32바이트다")
         val mine = newKeyPair()
         val myPublic = Pairing.encode(mine.public)
@@ -165,7 +182,7 @@ class Session(
         }
     }
 
-    private suspend fun pair(c: Connection, hostId: String, hostName: String, key: ByteArray): Host? {
+    private suspend fun pair(c: Wire, hostId: String, hostName: String, key: ByteArray): Host? {
         if (!c.isLoopback) throw BadMessage("pair 는 USB 접속에서만 쓴다")
         if (key.size != 32) throw BadMessage("key 는 32바이트다")
         val paired = saved.host
@@ -186,7 +203,7 @@ class Session(
         return Host(hostId, hostName, key).also { saved.host = it }
     }
 
-    private suspend fun converse(c: Connection, inbox: ReceiveChannel<Message>, host: Host) = coroutineScope {
+    private suspend fun converse(c: Wire, inbox: ReceiveChannel<Message>, host: Host) = coroutineScope {
         val outgoing = launch {
             try {
                 for (event in deck.events) {
@@ -249,7 +266,7 @@ class Session(
      * 대기 화면 파일을 나눠 받는다. need_chunk 하나에 chunk 하나씩, 한 번에 하나만 오간다.
      * 해시가 두 번 연달아 틀리면 이 연결에서는 더 받지 않는다.
      */
-    private inner class Download(private val c: Connection) {
+    private inner class Download(private val c: Wire) {
         /** need_chunk 를 보내고 답을 기다리는 파일 */
         private var asking: String? = null
         private var failures = 0
@@ -282,21 +299,54 @@ class Session(
         }
     }
 
-    /** 모르는 type 은 건너뛴다. */
-    private fun Connection.receive(): Message {
-        while (true) Codec.decode(input.readFrame())?.let { return it }
-    }
+    /** 연결 하나의 프레임. [sendThenSign] 뒤로는 보내는 프레임에 서명을 붙이고 받는 프레임의 서명을 확인한다. */
+    private class Wire(private val connection: Connection) {
+        val isLoopback get() = connection.isLoopback
 
-    private fun Connection.send(message: Message) = synchronized(this) { output.writeFrame(Codec.encode(message)) }
+        /** 읽는 쪽(한 곳)만 쓴다. 바꾸는 쪽은 [sendThenSign] 이다. */
+        @Volatile
+        private var incoming: FrameSigner? = null
 
-    /** error 를 보낸 쪽이 바로 끊는다. 닫는 일은 [serve] 가 한다. */
-    private fun Connection.refuse(code: String, message: String): Nothing? {
-        try {
-            send(ErrorMsg(code, message))
-        } catch (e: IOException) {
-            // 이미 끊겼다
+        /** 보내는 잠금 안에서만 쓴다 */
+        private var outgoing: FrameSigner? = null
+
+        /** 모르는 type 은 건너뛴다. 서명이 틀리면 끊긴 것으로 보고 아무것도 보내지 않는다. */
+        fun receive(): Message {
+            while (true) {
+                val frame = connection.input.readFrame()
+                val body = incoming?.let { it.open(frame) ?: throw IOException("서명이 맞지 않는다") } ?: frame
+                Codec.decode(body)?.let { return it }
+            }
         }
-        return null
+
+        fun send(message: Message) = synchronized(this) { write(message) }
+
+        /**
+         * [message] 는 서명 없이 보내고, 그 뒤로 오가는 프레임에 서명한다.
+         * 상대는 이 메시지를 받기 전에는 아무것도 보내지 않으므로, 확인은 보내기 전에 켠다.
+         */
+        fun sendThenSign(message: Message, keys: FrameKeys) = synchronized(this) {
+            incoming = FrameSigner(keys.handler)
+            write(message)
+            outgoing = FrameSigner(keys.app)
+        }
+
+        /** error 를 보낸 쪽이 바로 끊는다. 닫는 일은 [serve] 가 한다. */
+        fun refuse(code: String, message: String): Nothing? {
+            try {
+                send(ErrorMsg(code, message))
+            } catch (e: IOException) {
+                // 이미 끊겼다
+            }
+            return null
+        }
+
+        fun close() = connection.close()
+
+        private fun write(message: Message) {
+            val body = Codec.encode(message)
+            connection.output.writeFrame(outgoing?.seal(body) ?: body)
+        }
     }
 
     private fun hmac(key: ByteArray, role: String, first: ByteArray, second: ByteArray): ByteArray =

@@ -5,7 +5,7 @@ import dev.tfdeck.kiosk.deck.MediaSession
 import dev.tfdeck.kiosk.deck.Page
 import dev.tfdeck.kiosk.deck.Patch
 
-const val PROTOCOL = 2
+const val PROTOCOL = 3
 
 /** 규격(protocol/README.md)의 메시지. 이름은 규격의 type 을 따른다. */
 sealed interface Message

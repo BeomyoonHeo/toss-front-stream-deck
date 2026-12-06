@@ -27,6 +27,10 @@ enum Codec {
                 .merging(["type": "update", "id": update.id]) { $1 }
         case .media(let info):
             ["type": "media", "session": info.map(mediaObject) ?? NSNull()]
+        case .chunk(let hash, let offset, let data):
+            ["type": "chunk", "hash": hash, "offset": offset, "data": data.base64EncodedString()]
+        case .editResult(let accepted, let reason):
+            ["type": "edit_result", "accepted": accepted].merging(reason.map { ["reason": $0] } ?? [:]) { $1 }
         case .ping:
             ["type": "ping"]
         case .error(let code, let message):
@@ -67,8 +71,21 @@ enum Codec {
             let hashes = try o.array("hashes")
             guard let strings = hashes as? [String] else { throw SessionError.badMessage("hashes 는 문자열 목록이다") }
             return .needAssets(strings)
+        case "need_chunk":
+            return .needChunk(hash: try o.string("hash"), offset: try o.int("offset"))
         case "press":
             return .press(id: try o.string("id"))
+        case "editing":
+            return .editing(active: try o.bool("active"))
+        case "edit":
+            let pages = try o.array("pages").map { page in
+                guard let page = page as? [String: Any] else { throw SessionError.badMessage("pages 의 항목이 객체가 아니다") }
+                return try page.array("keys").map { key in
+                    guard let k = key as? [String: Any] else { throw SessionError.badMessage("keys 의 항목이 객체가 아니다") }
+                    return Placement(id: try k.string("id"), x: try k.int("x"), y: try k.int("y"), w: try k.int("w"), h: try k.int("h"))
+                }
+            }
+            return .edit(base: try o.string("base"), pages: pages)
         case "pong":
             return .pong
         case "error":
@@ -90,13 +107,18 @@ enum Codec {
             "columns": layout.columns,
             "rows": layout.rows,
             "pages": layout.pages.map { keys in
-                ["keys": keys.map { key -> Any in
-                    guard let key else { return NSNull() }
-                    return fields(key.appearance).merging(["id": key.id]) { $1 }
+                ["keys": keys.map { key in
+                    var k = fields(key.appearance).merging(["id": key.id, "x": key.x, "y": key.y, "w": key.w, "h": key.h]) { $1 }
+                    if key.media { k["kind"] = "media" }
+                    return k
                 }]
             },
         ]
         if let theme = layout.theme { o["theme"] = theme }
+        if let idle = layout.idle {
+            let file: Any = idle.file.map { ["hash": $0.hash, "kind": $0.kind.rawValue, "size": $0.size] } ?? NSNull()
+            o["idle"] = ["after_s": idle.afterS, "file": file]
+        }
         return o
     }
 

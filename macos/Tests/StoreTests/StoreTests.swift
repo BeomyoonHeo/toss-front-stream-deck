@@ -1,3 +1,4 @@
+import CryptoKit
 import Deck
 import Foundation
 import Store
@@ -41,4 +42,30 @@ func pairingIsPrivate() throws {
 
     try store.save(nil as PairedDeck?)
     #expect(try store.pairing() == nil)
+}
+
+@Test("처음 배치는 칸 안에 겹치지 않고 음악 위젯이 하나다")
+func starterIsValid() {
+    let keys = Profile.starter.pages[0].keys
+    #expect(keys.allSatisfy { $0.inside(columns: 3, rows: 5) })
+    #expect(keys.indices.allSatisfy { i in !keys[..<i].contains { $0.overlaps(keys[i]) } })
+    #expect(keys.filter { $0.action == .media }.count == 1)
+}
+
+@Test("대기 화면 파일은 하나만 두고, 위치부터 나눠 읽는다")
+func idleFile() throws {
+    let store = temporaryStore()
+    defer { try? FileManager.default.removeItem(at: store.directory) }
+    let old = try store.saveIdle(Data("old".utf8), kind: .image)
+    let data = Data((0..<1000).map { UInt8($0 % 251) })
+    let file = try store.saveIdle(data, kind: .video)
+
+    #expect(file == IdleFile(hash: SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined(), kind: .video, size: 1000))
+    #expect(store.idleChunk(hash: old.hash, offset: 0, length: 10) == nil)
+    #expect(store.idleChunk(hash: file.hash, offset: 0, length: 600) == data.prefix(600))
+    #expect(store.idleChunk(hash: file.hash, offset: 600, length: 600) == data.dropFirst(600))
+    #expect(store.idleChunk(hash: "../profile.json", offset: 0, length: 10) == nil)
+
+    try store.clearIdle()
+    #expect(store.idleChunk(hash: file.hash, offset: 0, length: 10) == nil)
 }
