@@ -99,8 +99,8 @@ private fun Tile(stat: Stat, ink: Ink, tall: Float) {
         val n = measurer.measure(number, type.number(compact = true, scale), maxLines = 1).size.width
         return if (unit.isEmpty()) n else n + measurer.measure(unit, type.unit(compact = true, scale), maxLines = 1).size.width
     }
-    // 그리는 동안 함께 계산하는 값이라 상태로 두지 않는다
-    val widest = remember(stat.label) { Widest(stat.value, 0) }
+    // 그리는 동안 함께 계산하는 값이라 상태로 두지 않는다. 테마가 바뀌면 글꼴이 달라지므로 다시 잰다.
+    val widest = remember(stat.label, type) { Widest(stat.value, 0) }
     val now = width(stat.value, 1f)
     if (now > widest.px) {
         widest.value = stat.value
@@ -108,7 +108,7 @@ private fun Tile(stat: Stat, ink: Ink, tall: Float) {
     }
     BoxWithConstraints(Modifier.fillMaxSize().padding(TilePadding)) {
         val room = with(LocalDensity.current) { constraints.maxWidth - UnitGap.roundToPx() } * .96f
-        val scale = remember(widest.value, room, tall) { Scales.firstOrNull { it <= tall && width(widest.value, it) <= room } ?: Scales.last() }
+        val scale = remember(widest.value, room, tall, type) { Scales.firstOrNull { it <= tall && width(widest.value, it) <= room } ?: Scales.last() }
         Column(Modifier.fillMaxSize()) {
             Label(stat.label, ink, scale = .9f)
             Box(Modifier.weight(1f).fillMaxWidth(), Alignment.CenterStart) {
