@@ -1,7 +1,6 @@
 package dev.tfdeck.kiosk.ui
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateFloat
@@ -9,8 +8,6 @@ import androidx.compose.animation.core.animateRectAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -24,10 +21,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -40,11 +39,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Constraints
@@ -61,10 +62,21 @@ import dev.tfdeck.kiosk.deck.Link
 import dev.tfdeck.kiosk.deck.MEDIA
 import dev.tfdeck.kiosk.deck.Page
 import dev.tfdeck.kiosk.deck.SYSTEM
+import kotlinx.coroutines.launch
+import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.roundToInt
 
 private val Gap = 10.dp
+
+/** 키의 빛 번짐이 키 밖으로 나가는 거리 (빛 번짐 10dp 에 여유를 더했다) */
+private val Spill = 12.dp
+
+/** 이보다 빨리 밀고 놓으면 반을 못 넘겨도 민 쪽으로 넘긴다 (초당) */
+private val FlingSpeed = 300.dp
+
+/** 첫 쪽 앞과 마지막 쪽 뒤로 끌 때 손가락을 따라가는 비율 */
+private const val EDGE_FOLLOW = .3f
 private const val HOLD_MS = 550L
 private val Accent = Color(0xFF0A84FF)
 private val MinusFill = Color(0xFF5B5B60)
@@ -115,6 +127,13 @@ internal fun Grid(state: DeckState, layout: Layout, deck: Deck, modifier: Modifi
     // 테마의 키 색은 자리가 아니라 키마다 정해 둔다. 끄는 동안 색이 바뀌지 않게 한다.
     val colorIndex = remember(layout) { layout.pages.flatMap { it.keys }.withIndex().associate { it.value.id to it.index } }
     val dim by animateFloatAsState(if (online) 0f else .55f, Motion.fade(), label = "offline")
+    // 지금 보이는 자리(쪽 단위). 끄는 동안은 [dragging], 놓은 뒤와 쪽이 바뀔 때는 [scroll] 이 움직인다.
+    val scope = rememberCoroutineScope()
+    val scroll = remember { Animatable(page.toFloat(), visibilityThreshold = .0005f) }
+    var dragging by remember { mutableStateOf<Float?>(null) }
+    LaunchedEffect(page) {
+        if (dragging == null && scroll.targetValue != page.toFloat()) scroll.animateTo(page.toFloat(), Motion.slide())
+    }
 
     BoxWithConstraints(
         modifier.drawWithContent {
@@ -150,6 +169,42 @@ internal fun Grid(state: DeckState, layout: Layout, deck: Deck, modifier: Modifi
                 val keys = now.pages.getOrNull(now.page)?.keys.orEmpty()
                 val hit = keys.lastOrNull { now.g.rect(it).contains(down.position) }
 
+                // 쪽을 손가락을 따라 옮기고, 놓으면 가까운 쪽으로, 빨리 밀었으면 민 쪽으로 넘긴다
+                suspend fun AwaitPointerEventScope.follow() {
+                    val distance = size.width + Spill.toPx() * 2
+                    val last = now.pages.lastIndex
+                    // 넘어가는 중에 잡으면 그 자리에서 이어 간다
+                    val from = dragging ?: scroll.value
+                    scope.launch { scroll.stop() }
+                    val tracker = VelocityTracker()
+                    tracker.addPosition(down.uptimeMillis, down.position)
+                    var start: Float? = null
+                    var at = from
+                    while (true) {
+                        val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                        if (change.positionChanged()) change.consume()
+                        tracker.addPosition(change.uptimeMillis, change.position)
+                        val x0 = start ?: change.position.x.also { start = it }
+                        at = edge(from - (change.position.x - x0) / distance, last)
+                        dragging = at
+                        if (!change.pressed) break
+                    }
+                    val speed = -tracker.calculateVelocity().x / distance
+                    val fling = FlingSpeed.toPx() / distance
+                    val near = when {
+                        speed > fling -> ceil(at)
+                        speed < -fling -> floor(at)
+                        else -> at.roundToInt().toFloat()
+                    }
+                    val target = near.toInt().coerceIn(now.page - 1, now.page + 1).coerceIn(0, last)
+                    if (target != now.page) deck.showPage(target)
+                    scope.launch {
+                        scroll.snapTo(at)
+                        dragging = null
+                        scroll.animateTo(target.toFloat(), Motion.slide(), initialVelocity = speed)
+                    }
+                }
+
                 suspend fun AwaitPointerEventScope.dragKey(key: Key, resize: Boolean) {
                     if (!slopOrUp(down)) {
                         selected = key.id
@@ -173,7 +228,7 @@ internal fun Grid(state: DeckState, layout: Layout, deck: Deck, modifier: Modifi
                 if (!now.editing) {
                     // 누르기는 키가 받는다. 여기서는 길게 누르기와 쪽 넘기기만 본다.
                     when (withTimeoutOrNull(HOLD_MS) { slopOrUp(down) }) {
-                        true -> swipe(down, now, deck)
+                        true -> follow()
                         false -> Unit
                         null -> if (hit != null && now.online) {
                             deck.startEdit()
@@ -193,66 +248,79 @@ internal fun Grid(state: DeckState, layout: Layout, deck: Deck, modifier: Modifi
                     handle != null -> dragKey(handle, resize = true)
                     minus != null -> if (!slopOrUp(down)) deck.remove(minus.id)
                     hit != null -> dragKey(hit, resize = false)
-                    slopOrUp(down) -> swipe(down, now, deck)
+                    slopOrUp(down) -> follow()
                     else -> selected = null
                 }
             }
         }
 
         Box(Modifier.fillMaxSize().then(input)) {
-            // 쪽을 넘기면 민 방향으로 지금 쪽이 밀려 나가고 다음 쪽이 들어온다
-            AnimatedContent(page, Modifier.fillMaxSize(), transitionSpec = { turn(targetState > initialState) }, label = "page") { p ->
-                val keys = if (p == page) shown else pages.getOrNull(p)?.keys.orEmpty()
-                Box(Modifier.fillMaxSize()) {
-                    // 빈칸
-                    val taken = keys.flatMap { k -> (k.y until k.y + k.h).flatMap { y -> (k.x until k.x + k.w).map { x -> x to y } } }.toSet()
-                    for (y in 0 until rows) for (x in 0 until columns) {
-                        if (x to y in taken) continue
-                        val r = g.rect(Key("", x, y, 1, 1))
-                        Box(
-                            Modifier.at { r }.padding(bottom = 2.dp).wellFace(theme, patterns).drawWithContent {
-                                drawContent()
-                                if (editing) {
-                                    val radius = theme.shape.keyRadius.dp.toPx()
-                                    val line = 1.dp.toPx()
-                                    drawRoundRect(
-                                        Color(127, 127, 127, 115),
-                                        Offset(line / 2, line / 2),
-                                        Size(size.width - line, size.height - line),
-                                        CornerRadius(radius),
-                                        Stroke(line, pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()))),
-                                    )
-                                }
-                            },
-                        )
-                    }
+            // 쪽은 옆으로 나란히 놓여 있고 보이는 자리만큼 밀려 그려진다. 넘어가는 동안에는 두 쪽을 그린다.
+            // 나간 쪽이 화면 여백에 남아 보이지 않게, 빛 번짐 자리만 남기고 자르고 그 밖까지 밀어 낸다.
+            val spill = with(density) { Spill.toPx() }
+            val at = { dragging ?: scroll.value }
+            val visible by remember { derivedStateOf { at().let { floor(it).toInt()..ceil(it).toInt() } } }
+            Box(
+                Modifier.fillMaxSize().drawWithContent {
+                    clipRect(-spill, -spill, size.width + spill, size.height + spill) { this@drawWithContent.drawContent() }
+                },
+            ) {
+                for (p in visible) {
+                    if (p !in pages.indices) continue
+                    key(p) {
+                        val keys = if (p == page) shown else pages[p].keys
+                        Box(Modifier.fillMaxSize().graphicsLayer { translationX = (p - at()) * (size.width + spill * 2) }) {
+                            // 빈칸
+                            val taken = keys.flatMap { k -> (k.y until k.y + k.h).flatMap { y -> (k.x until k.x + k.w).map { x -> x to y } } }.toSet()
+                            for (y in 0 until rows) for (x in 0 until columns) {
+                                if (x to y in taken) continue
+                                val r = g.rect(Key("", x, y, 1, 1))
+                                Box(
+                                    Modifier.at { r }.padding(bottom = 2.dp).wellFace(theme, patterns).drawWithContent {
+                                        drawContent()
+                                        if (editing) {
+                                            val radius = theme.shape.keyRadius.dp.toPx()
+                                            val line = 1.dp.toPx()
+                                            drawRoundRect(
+                                                Color(127, 127, 127, 115),
+                                                Offset(line / 2, line / 2),
+                                                Size(size.width - line, size.height - line),
+                                                CornerRadius(radius),
+                                                Stroke(line, pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()))),
+                                            )
+                                        }
+                                    },
+                                )
+                            }
 
-                    // 키
-                    val wiggle = if (editing) {
-                        rememberInfiniteTransition(label = "wiggle").animateFloat(-.6f, .6f, infiniteRepeatable(tween(260), RepeatMode.Reverse), label = "wiggle").value
-                    } else {
-                        0f
-                    }
-                    for (k in keys) {
-                        key(k.id) {
-                            val rect by animateRectAsState(g.rect(k), label = "key")
-                            val index = colorIndex[k.id] ?: 0
-                            val placeholder = p == page && k.id == moving
-                            Box(
-                                Modifier.at { rect }.padding(bottom = 2.dp).graphicsLayer {
-                                    rotationZ = if (editing && !placeholder) (if (index % 2 == 0) wiggle else -wiggle) else 0f
-                                    alpha = if (placeholder) .28f else 1f
-                                },
-                            ) {
-                                Item(state, layout, k, index, compact, cellWidth, cellHeight, enabled = online && !editing, deck::press)
+                            // 키
+                            val wiggle = if (editing) {
+                                rememberInfiniteTransition(label = "wiggle").animateFloat(-.6f, .6f, infiniteRepeatable(tween(260), RepeatMode.Reverse), label = "wiggle").value
+                            } else {
+                                0f
+                            }
+                            for (k in keys) {
+                                key(k.id) {
+                                    val rect by animateRectAsState(g.rect(k), label = "key")
+                                    val index = colorIndex[k.id] ?: 0
+                                    val placeholder = p == page && k.id == moving
+                                    Box(
+                                        Modifier.at { rect }.padding(bottom = 2.dp).graphicsLayer {
+                                            rotationZ = if (editing && !placeholder) (if (index % 2 == 0) wiggle else -wiggle) else 0f
+                                            alpha = if (placeholder) .28f else 1f
+                                        },
+                                    ) {
+                                        Item(state, layout, k, index, compact, cellWidth, cellHeight, enabled = online && !editing, deck::press)
+                                    }
+                                }
                             }
                         }
                     }
                 }
             }
 
-            // 편집 표시: 옮기는 자리, 빼기 버튼, 고른 키의 테두리와 손잡이
-            if (editing) {
+            // 편집 표시: 옮기는 자리, 빼기 버튼, 고른 키의 테두리와 손잡이. 지금 쪽과 함께 밀린다.
+            if (editing) Box(Modifier.fillMaxSize().graphicsLayer { translationX = (page - at()) * (size.width + spill * 2) }) {
                 for (k in shown) {
                     key("mark-" + k.id) {
                         val rect by animateRectAsState(g.rect(k), label = "mark")
@@ -297,13 +365,11 @@ internal fun Grid(state: DeckState, layout: Layout, deck: Deck, modifier: Modifi
     }
 }
 
-private fun turn(forward: Boolean): ContentTransform {
-    val toward = if (forward) 1 else -1
-    return ContentTransform(
-        slideInHorizontally(Motion.slide()) { it * toward },
-        slideOutHorizontally(Motion.slide()) { -it * toward },
-        sizeTransform = null,
-    )
+/** 끄는 자리 [at](쪽 단위)를 첫 쪽 앞과 [last] 쪽 뒤에서는 덜 나가게 줄인다. */
+internal fun edge(at: Float, last: Int): Float = when {
+    at < 0f -> at * EDGE_FOLLOW
+    at > last -> last + (at - last) * EDGE_FOLLOW
+    else -> at
 }
 
 /** 키 하나의 그림. 음악 위젯과 시스템 위젯은 하나만 그리고, 모르는 종류는 자리만 차지한다. */
@@ -389,12 +455,4 @@ private suspend fun AwaitPointerEventScope.track(down: PointerInputChange, onMov
         if (!change.pressed) return change.position
         onMove(change.position)
     }
-}
-
-/** 옆으로 밀어 쪽을 넘긴다. */
-private suspend fun AwaitPointerEventScope.swipe(down: PointerInputChange, now: Snapshot, deck: Deck) {
-    val end = track(down) {} ?: return
-    val moved = end.x - down.position.x
-    val far = 48.dp.toPx()
-    if (moved < -far) deck.showPage(now.page + 1) else if (moved > far) deck.showPage(now.page - 1)
 }
