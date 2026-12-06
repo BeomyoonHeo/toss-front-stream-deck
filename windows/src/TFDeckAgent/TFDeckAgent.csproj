@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- 늘 떠 있는 쪽. 창이 없고 로그인하면 시작한다. 덱과 연결을 맡고 설정 앱의 요청을 받는다. -->
+  <PropertyGroup>
+    <TargetFramework>$(WindowsTarget)</TargetFramework>
+    <OutputType>WinExe</OutputType>
+    <AssemblyName>TFDeckAgent</AssemblyName>
+    <RootNamespace>TFDeck.Agent</RootNamespace>
+    <UseWPF>true</UseWPF>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Deck\Deck.csproj" />
+    <ProjectReference Include="..\Transport\Transport.csproj" />
+    <ProjectReference Include="..\Session\Session.csproj" />
+    <ProjectReference Include="..\Store\Store.csproj" />
+    <ProjectReference Include="..\Control\Control.csproj" />
+    <ProjectReference Include="..\WinSystem\WinSystem.csproj" />
+  </ItemGroup>
+</Project>

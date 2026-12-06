@@ -23,6 +23,8 @@ kiosk/app/build/
 kiosk/local.properties
 macos/.build/
 macos/.swiftpm/
+# 설치 파일 (macos/scripts/bundle.sh --dmg, dotnet publish windows/src/Setup)
+dist/
 __pycache__/
 *.pyc
 

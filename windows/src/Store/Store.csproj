@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- 에이전트가 저장하는 것: host_id, 프로필, 페어링, 연결 설정, 대기 화면 파일 -->
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Deck\Deck.csproj" />
+  </ItemGroup>
+</Project>

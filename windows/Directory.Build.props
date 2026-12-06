@@ -1,0 +1,15 @@
+<Project>
+  <!-- 프로젝트 하나가 레이어 하나다 (macos/Package.swift 와 같은 나눔). 의존 방향은 각 csproj 의 ProjectReference 로만 정한다. -->
+  <PropertyGroup>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>TFDeck.$(MSBuildProjectName)</RootNamespace>
+    <AssemblyName>TFDeck.$(MSBuildProjectName)</AssemblyName>
+    <!-- Mac 에서도 WPF·WinRT 프로젝트를 컴파일만 해 볼 수 있게 한다 (실행은 Windows 에서만) -->
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <!-- Windows 에서 쓰는 API 의 최소 버전: Windows 10 2004 -->
+    <WindowsTarget>net9.0-windows10.0.19041.0</WindowsTarget>
+    <SatelliteResourceLanguages>ko</SatelliteResourceLanguages>
+  </PropertyGroup>
+</Project>

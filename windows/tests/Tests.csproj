@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- 운영체제에 묶이지 않는 레이어의 시험. protocol/fixtures 의 예제로 덱 앱과 같은 결과인지 본다. Mac 에서도 돈다. -->
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>TFDeck.Tests</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.12.0" />
+    <PackageReference Include="xunit" Version="2.9.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\src\Deck\Deck.csproj" />
+    <ProjectReference Include="..\src\Transport\Transport.csproj" />
+    <ProjectReference Include="..\src\Session\Session.csproj" />
+    <ProjectReference Include="..\src\Store\Store.csproj" />
+    <ProjectReference Include="..\src\Control\Control.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,7 +1,8 @@
 #!/bin/bash
 # TFDeck.app 을 만들고 서명해 ~/Applications 에 넣는다.
 #
-#   SIGN_IDENTITY=<인증서 SHA-1 또는 이름> scripts/bundle.sh
+#   SIGN_IDENTITY=<인증서 SHA-1 또는 이름> scripts/bundle.sh          설치
+#   SIGN_IDENTITY=<인증서 SHA-1 또는 이름> scripts/bundle.sh --dmg    설치하지 않고 저장소의 dist/TFDeck.dmg 를 만든다
 #
 # 인증서는 `security find-identity -v -p codesigning` 의 Apple Development 인증서 중 하나다.
 # 매번 같은 인증서로 서명해야 macOS 가 로컬 네트워크 권한과 로그인 항목을 같은 앱으로 기억한다.
@@ -37,7 +38,7 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/MediaRemoteAdapter" "$AP
 cp Bundle/App-Info.plist "$APP/Contents/Info.plist"
 cp "$BIN/TFDeck" "$BIN/TFDeckAgent" "$APP/Contents/MacOS/"
 cp Bundle/dev.tfdeck.mac.agent.plist "$APP/Contents/Library/LaunchAgents/"
-cp "$ADAPTER/src/bin/mediaremote-adapter.pl" "$APP/Contents/Resources/MediaRemoteAdapter/"
+cp "$ADAPTER/src/bin/mediaremote-adapter.pl" "$ADAPTER/src/LICENSE" "$APP/Contents/Resources/MediaRemoteAdapter/"
 cp -R "$ADAPTER/build/MediaRemoteAdapter.framework" "$APP/Contents/Resources/MediaRemoteAdapter/"
 # 덱 미리보기를 덱과 같게 그리려고 덱 앱의 테마와 글꼴을 그대로 넣는다
 cp ../kiosk/app/src/main/assets/themes.json "$APP/Contents/Resources/"
@@ -49,6 +50,20 @@ codesign --force --timestamp=none --sign "$SIGN_IDENTITY" "$APP/Contents/Resourc
 codesign --force --timestamp=none --sign "$SIGN_IDENTITY" "$APP/Contents/MacOS/TFDeckAgent"
 codesign --force --timestamp=none --sign "$SIGN_IDENTITY" "$APP"
 codesign --verify --deep --strict "$APP"
+
+if [ "${1:-}" = "--dmg" ]; then
+    # 받는 사람은 열어서 TFDeck 을 응용 프로그램 폴더로 끌어 놓는다
+    DMG=../dist/TFDeck.dmg
+    STAGE=.build/dmg
+    rm -rf "$STAGE" "$DMG"
+    mkdir -p "$STAGE" ../dist
+    ditto "$APP" "$STAGE/TFDeck.app"
+    ln -s /Applications "$STAGE/Applications"
+    hdiutil create -quiet -volname "TF Deck" -srcfolder "$STAGE" -format UDZO "$DMG"
+    codesign --force --timestamp=none --sign "$SIGN_IDENTITY" "$DMG"
+    echo "만들었습니다: $(cd ../dist && pwd)/TFDeck.dmg"
+    exit 0
+fi
 
 mkdir -p "$INSTALL_DIR"
 # 떠 있는 설정 앱은 닫고 바꾼다. 에이전트는 바꾼 뒤 다시 띄운다.

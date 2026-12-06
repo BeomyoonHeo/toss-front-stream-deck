@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- 이 PC 를 읽고 다루는 것: 소리·마이크, CPU·메모리, 재생 중인 곡, 앱 실행·아이콘, 대기 화면 파일 바꾸기, 알림, 네트워크 -->
+  <PropertyGroup>
+    <TargetFramework>$(WindowsTarget)</TargetFramework>
+    <UseWPF>true</UseWPF>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Deck\Deck.csproj" />
+  </ItemGroup>
+</Project>

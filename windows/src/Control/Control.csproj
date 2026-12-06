@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- 설정 앱 ↔ 에이전트 (이름 있는 파이프) -->
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Deck\Deck.csproj" />
+  </ItemGroup>
+</Project>

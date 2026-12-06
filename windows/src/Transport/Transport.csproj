@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- 덱과의 TCP 프레임 연결, 프레임 암호화, 같은 네트워크의 덱 찾기(mDNS) -->
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+  </PropertyGroup>
+</Project>

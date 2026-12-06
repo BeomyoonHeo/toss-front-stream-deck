@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- 설정 앱 (WPF). 켤 때만 뜨고, 덱과의 연결은 에이전트가 맡는다. -->
+  <PropertyGroup>
+    <TargetFramework>$(WindowsTarget)</TargetFramework>
+    <OutputType>WinExe</OutputType>
+    <AssemblyName>TFDeck</AssemblyName>
+    <RootNamespace>TFDeck.App</RootNamespace>
+    <UseWPF>true</UseWPF>
+    <!-- Application.ThemeMode(Windows 11 Fluent 테마)는 .NET 9 에서 실험 기능으로 표시된다 -->
+    <NoWarn>$(NoWarn);WPF0001</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Deck\Deck.csproj" />
+    <ProjectReference Include="..\Control\Control.csproj" />
+  </ItemGroup>
+  <!-- 덱 그림을 덱과 같게 그리려고 덱 앱의 테마와 글꼴을 그대로 쓴다 -->
+  <ItemGroup>
+    <Resource Include="..\..\..\kiosk\app\src\main\res\font\*.ttf" LinkBase="Fonts" />
+    <Resource Include="..\..\..\kiosk\app\src\main\assets\themes.json" Link="themes.json" />
+  </ItemGroup>
+</Project>

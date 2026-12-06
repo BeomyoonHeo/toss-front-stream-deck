@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- 규격의 접속 순서: hello, 코드 페어링, auth, 연결 중 주고받기 -->
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Deck\Deck.csproj" />
+    <ProjectReference Include="..\Transport\Transport.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- 시험이 규격의 계산(PairingMath)과 메시지(Codec)를 직접 본다 -->
+    <InternalsVisibleTo Include="TFDeck.Tests" />
+  </ItemGroup>
+</Project>

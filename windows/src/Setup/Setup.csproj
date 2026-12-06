@@ -1,0 +1,65 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    설치 파일 TFDeckSetup.exe. 받는 사람이 아무것도 깔지 않아도 되게 Windows 10·11 에 들어 있는 .NET Framework 4.8 로 만들고,
+    설정 앱과 백그라운드 프로그램은 .NET 런타임째(self-contained) 묶어 이 프로그램 뒤에 붙인다.
+
+      dotnet publish windows/src/Setup -c Release     →  저장소의 dist/TFDeckSetup.exe
+
+    Mac 에서도 만들 수 있다. 뒤에 붙은 묶음이 없는 이 프로그램(설치 폴더의 Uninstall.exe)은 제거 프로그램으로 돈다.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <OutputType>WinExe</OutputType>
+    <AssemblyName>TFDeckSetup</AssemblyName>
+    <RootNamespace>TFDeck.Setup</RootNamespace>
+    <!-- 기본 using 에 net48 에 없는 System.Net.Http 가 들어 있다 -->
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Prefer32Bit>false</Prefer32Bit>
+    <!-- 관리자 권한을 묻지 않게 한다 (이름에 Setup 이 들어가면 Windows 가 관리자 권한으로 띄우려 한다) -->
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- 설정 앱과 백그라운드 프로그램을 64비트 Windows 용으로 묶는다. ARM 기기는 에뮬레이션으로 돈다. -->
+    <AppRuntime>win-x64</AppRuntime>
+    <PayloadDir>$(BaseIntermediateOutputPath)payload/app/</PayloadDir>
+    <PayloadZip>$(BaseIntermediateOutputPath)payload/app.zip</PayloadZip>
+    <SetupOutput>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../../../dist/TFDeckSetup.exe'))</SetupOutput>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="System.Windows.Forms" />
+    <Reference Include="System.Drawing" />
+    <Reference Include="System.IO.Compression" />
+    <Reference Include="System.IO.Compression.FileSystem" />
+    <Reference Include="Microsoft.CSharp" />
+    <App Include="../TFDeckAgent/TFDeckAgent.csproj;../TFDeck/TFDeck.csproj" />
+  </ItemGroup>
+
+  <Target Name="PackSetup" AfterTargets="Publish">
+    <RemoveDir Directories="$(PayloadDir)" />
+    <Exec Command="&quot;$(DOTNET_HOST_PATH)&quot; publish &quot;%(App.FullPath)&quot; -c Release -r $(AppRuntime) --self-contained -o &quot;$(PayloadDir)&quot; --nologo -v quiet" />
+    <ZipDirectory SourceDirectory="$(PayloadDir)" DestinationFile="$(PayloadZip)" Overwrite="true" />
+    <MakeDir Directories="$([System.IO.Path]::GetDirectoryName('$(SetupOutput)'))" />
+    <AppendPayload Program="$(TargetPath)" Payload="$(PayloadZip)" Output="$(SetupOutput)" />
+    <Message Importance="high" Text="만들었습니다: $(SetupOutput)" />
+  </Target>
+
+  <!-- 프로그램 + zip + zip 길이(8바이트, little-endian) + "TFDKPACK". Payload.cs 가 이 순서로 읽는다. -->
+  <UsingTask TaskName="AppendPayload" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)/Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <Program ParameterType="System.String" Required="true" />
+      <Payload ParameterType="System.String" Required="true" />
+      <Output ParameterType="System.String" Required="true" />
+    </ParameterGroup>
+    <Task>
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        using (var output = System.IO.File.Create(Output))
+        {
+            foreach (var part in new[] { Program, Payload })
+                using (var input = System.IO.File.OpenRead(part)) input.CopyTo(output);
+            output.Write(System.BitConverter.GetBytes(new System.IO.FileInfo(Payload).Length), 0, 8);
+            var magic = System.Text.Encoding.ASCII.GetBytes("TFDKPACK");
+            output.Write(magic, 0, magic.Length);
+        }
+      ]]></Code>
+    </Task>
+  </UsingTask>
+</Project>
