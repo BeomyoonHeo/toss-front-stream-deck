@@ -8,6 +8,12 @@ public struct FoundDeck: Hashable, Sendable {
     /// 서비스 이름 (tfdeck-…)
     public let name: String
     public let endpoint: NWEndpoint
+
+    public init(id: String, name: String, endpoint: NWEndpoint) {
+        self.id = id
+        self.name = name
+        self.endpoint = endpoint
+    }
 }
 
 /// 같은 네트워크의 `_tfdeck._tcp` 를 찾는다.
@@ -21,9 +27,20 @@ public final class DeckBrowser: @unchecked Sendable {
     public init() {}
 
     /// 목록이 바뀔 때마다 [onChange] 를 부른다.
-    public func start(onChange: @escaping @Sendable ([FoundDeck]) -> Void) {
+    /// [onAllowed] 는 찾기 시작하면 true, 로컬 네트워크 권한이 막혀 찾지 못하면 false 로 불린다.
+    public func start(onChange: @escaping @Sendable ([FoundDeck]) -> Void, onAllowed: @escaping @Sendable (Bool) -> Void = { _ in }) {
         browser.browseResultsChangedHandler = { results, _ in
             onChange(results.compactMap(Self.deck).sorted { $0.name < $1.name })
+        }
+        browser.stateUpdateHandler = { state in
+            switch state {
+            case .ready:
+                onAllowed(true)
+            case .waiting(let error), .failed(let error):
+                if case .dns(let code) = error, code == DNSServiceErrorType(kDNSServiceErr_PolicyDenied) { onAllowed(false) }
+            default:
+                break
+            }
         }
         browser.start(queue: queue)
     }

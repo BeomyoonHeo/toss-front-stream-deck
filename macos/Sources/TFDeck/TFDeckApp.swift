@@ -12,6 +12,7 @@ struct TFDeckApp: App {
     @State private var editor = Editor()
     @State private var background = Background()
     @State private var library = AppLibrary()
+    @State private var guide = Guide()
 
     init() {
         DeckFonts.register()
@@ -20,9 +21,11 @@ struct TFDeckApp: App {
     var body: some Scene {
         Window("TF Deck", id: "main") {
             MainView()
+                .guideLinks()
                 .environment(editor)
                 .environment(background)
                 .environment(library)
+                .environment(guide)
                 .task {
                     background.enableOnFirstLaunch()
                     editor.connect()
@@ -35,7 +38,44 @@ struct TFDeckApp: App {
                 Button("되돌리기") { editor.undo() }.keyboardShortcut("z").disabled(!editor.canUndo)
                 Button("다시 하기") { editor.redo() }.keyboardShortcut("z", modifiers: [.command, .shift]).disabled(!editor.canRedo)
             }
+            CommandGroup(replacing: .help) { HelpMenu(guide: guide) }
         }
+
+        Window("TF Deck 도움말", id: "help") {
+            HelpView()
+                .environment(editor)
+                .environment(background)
+                .environment(guide)
+        }
+        .defaultSize(width: 900, height: 660)
+
+        Settings {
+            SettingsView()
+                .guideLinks()
+                .environment(editor)
+                .environment(background)
+                .environment(guide)
+        }
+    }
+}
+
+/// 도움말 메뉴
+private struct HelpMenu: View {
+    let guide: Guide
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        Button("TF Deck 도움말") {
+            guide.show("intro")
+            openWindow(id: "help")
+        }
+        .keyboardShortcut("?")
+        Button("처음 설정 다시 하기") {
+            guide.onboarding = true
+            openWindow(id: "main")
+        }
+        Divider()
+        Link("덱 설치 안내 (GitHub)", destination: Guide.installURL)
     }
 }
 
@@ -63,8 +103,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 private struct MainView: View {
     @Environment(Editor.self) private var editor
     @Environment(Background.self) private var background
+    @Environment(Guide.self) private var guide
+    @Environment(\.openSettings) private var openSettings
+    @Environment(\.openWindow) private var openWindow
+    @AppStorage("settingsTab") private var settingsTab = SettingsTab.connection
+    @AppStorage("onboarded") private var onboarded = false
 
     var body: some View {
+        @Bindable var guide = guide
         NavigationSplitView {
             LibraryView()
                 .navigationSplitViewColumnWidth(min: 230, ideal: 260, max: 340)
@@ -83,10 +129,37 @@ private struct MainView: View {
             }
             ToolbarItemGroup(placement: .primaryAction) {
                 StatusButton()
-                BackgroundButton()
+                SettingsLink { Image(systemName: "gearshape") }.help("설정 (⌘,)")
+                Button {
+                    guide.show("intro")
+                    openWindow(id: "help")
+                } label: {
+                    Image(systemName: "questionmark.circle")
+                }
+                .help("도움말 (⌘?)")
             }
         }
         .frame(minWidth: 980, minHeight: 680)
+        .sheet(isPresented: $guide.onboarding) { OnboardingSheet() }
+        .onChange(of: editor.state?.link == nil) { _, waiting in
+            // 처음 연 사람이고 페어링한 덱이 없을 때만 안내를 띄운다. 이미 쓰던 사람은 띄우지 않는다.
+            guard !waiting, !onboarded, let link = editor.state?.link else { return }
+            if link == .notPaired { guide.onboarding = true } else { onboarded = true }
+        }
+        .task {
+            // 개발용: TFDECK_SNAPSHOT_OPEN=settings-general|settings-connection|settings-diagnostics 이면 설정 창을 연다
+            let open = ProcessInfo.processInfo.environment["TFDECK_SNAPSHOT_OPEN"] ?? ""
+            if open.hasPrefix("settings-"), let tab = SettingsTab(rawValue: String(open.dropFirst("settings-".count))) {
+                settingsTab = tab
+                openSettings()
+            }
+            // TFDECK_SNAPSHOT_OPEN=onboarding-<0…4> 이면 처음 설정 안내를 그 단계로, help-<글> 이면 도움말을 연다
+            if open.hasPrefix("onboarding") { guide.onboarding = true }
+            if open.hasPrefix("help-") {
+                guide.show(String(open.dropFirst("help-".count)))
+                openWindow(id: "help")
+            }
+        }
     }
 
     @ViewBuilder
@@ -106,6 +179,7 @@ private struct MainView: View {
                 if background.state == .needsApproval {
                     Button("로그인 항목 열기") { SMAppService.openSystemSettingsLoginItems() }
                 }
+                Link("백그라운드 프로그램 도움말", destination: URL(string: "help:background")!)
             }
         } else {
             ProgressView("백그라운드 프로그램에 연결하는 중이에요")

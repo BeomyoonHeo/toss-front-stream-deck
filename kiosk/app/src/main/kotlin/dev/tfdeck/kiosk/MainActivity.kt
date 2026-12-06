@@ -68,7 +68,7 @@ class MainActivity : ComponentActivity() {
                 idle = true
             }
             Box(Modifier.fillMaxSize()) {
-                DeckScreen(state, app.themes, app.icons, app.deck, handle, moveHandle, lockdown::openSettings)
+                DeckScreen(state, app.themes, app.icons, app.deck, app.name, handle, moveHandle, lockdown::openSettings)
                 if (idle) IdleScreen(remember(setting?.file, state.assetRevision) { app.idleFiles.shown(setting?.file) })
             }
         }

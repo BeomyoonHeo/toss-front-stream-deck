@@ -181,3 +181,15 @@ func resetAfterReconnect() {
     board.reset()
     #expect(board.updates(for: profile, readings: readings) == first)
 }
+
+@Test("직접 입력한 덱 주소는 포트를 빼면 47800 이고, 주소 모양이 아니면 받지 않는다")
+func typedAddress() {
+    #expect(ConnectionSettings.parse("192.168.0.23")! == ("192.168.0.23", 47800))
+    #expect(ConnectionSettings.parse(" 127.0.0.1:47801 ")! == ("127.0.0.1", 47801))
+    #expect(ConnectionSettings.parse("tfdeck.local")! == ("tfdeck.local", 47800))
+    #expect(ConnectionSettings.parse("fe80::1")! == ("fe80::1", 47800))
+    #expect(ConnectionSettings.parse("") == nil)
+    #expect(ConnectionSettings.parse("192.168.0.23:") == nil)
+    #expect(ConnectionSettings.parse("192.168.0.23:99999") == nil)
+    #expect(ConnectionSettings.parse("192.168 0.23") == nil)
+}

@@ -7,11 +7,14 @@ public struct PairedDeck: Codable, Equatable, Sendable {
     public var deviceId: String
     public var name: String
     public var key: Data
+    /// 페어링한 때. 이 값을 넣기 전에 페어링했으면 nil
+    public var pairedAt: Date?
 
-    public init(deviceId: String, name: String, key: Data) {
+    public init(deviceId: String, name: String, key: Data, pairedAt: Date? = nil) {
         self.deviceId = deviceId
         self.name = name
         self.key = key
+        self.pairedAt = pairedAt
     }
 }
 
@@ -49,6 +52,13 @@ public struct Store: Sendable {
         }
         try write(pairing, "pairing.json")
     }
+
+    /// 덱을 찾는 방법과 알림. 저장한 적이 없으면 기본값이다.
+    public func connectionSettings() throws -> ConnectionSettings {
+        try read(ConnectionSettings.self, "connection.json") ?? ConnectionSettings()
+    }
+
+    public func save(_ settings: ConnectionSettings) throws { try write(settings, "connection.json") }
 
     /// 덱에 맞게 바꾼 대기 화면 파일을 저장한다. 이전 파일은 지운다.
     public func saveIdle(_ data: Data, kind: IdleKind) throws -> IdleFile {

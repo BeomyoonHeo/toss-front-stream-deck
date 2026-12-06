@@ -369,6 +369,32 @@ struct Running {
         #expect(ContinuousClock.now - start < .seconds(2))
     }
 
+    @Test("ping 을 보내고 pong 을 받기까지 걸린 시간을 알린다")
+    func roundTrip() async throws {
+        let (session, deck) = try await connect(timing: Timing(ping: .milliseconds(100), silence: .seconds(5)))
+        defer { deck.close() }
+        let (outbound, push) = AsyncStream.makeStream(of: Outbound.self)
+        let (times, measured) = AsyncStream.makeStream(of: Duration.self)
+        let flow = Task {
+            let greeting = try await greetAndAuthenticate(session)
+            try await session.run(
+                greeting, forceLayout: false,
+                content: Content(layout: exampleLayout, updates: [], media: nil),
+                outbound: outbound, handlers: Handlers(pong: { measured.yield($0) })
+            )
+        }
+
+        try await deckSaysHelloAndAuth(deck)
+        while try await deck.receive()["type"] as? String != "ping" {}
+        try await Task.sleep(for: .milliseconds(80))
+        try await deck.send("app/pong.json")
+        var iterator = times.makeAsyncIterator()
+        let rtt = try #require(await iterator.next())
+        #expect(rtt >= .milliseconds(80) && rtt < .seconds(1))
+        push.finish()
+        _ = try? await flow.value
+    }
+
     @Test("앨범 그림은 곡 정보보다 먼저 보내고, 한 연결에서 같은 그림은 다시 보내지 않는다")
     func artBeforeMedia() async throws {
         let art = try #require(exampleMedia.art)

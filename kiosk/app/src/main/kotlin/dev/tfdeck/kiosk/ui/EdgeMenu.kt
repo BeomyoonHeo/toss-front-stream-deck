@@ -28,6 +28,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -64,8 +65,11 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.max
 import androidx.compose.ui.unit.min
 import dev.tfdeck.kiosk.deck.Link
+import dev.tfdeck.kiosk.transport.localAddress
 import dev.tfdeck.kiosk.ui.theme.Depth
 import dev.tfdeck.kiosk.ui.theme.Glow
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -87,9 +91,10 @@ private val MenuEdge = 12.dp
  * 왼쪽 가장자리의 손잡이와 그 옆에 뜨는 메뉴. 덱 화면 위에 겹쳐 그린다.
  * 손잡이는 짧게 누르면 메뉴를 열고 닫고, 위아래로 끌면 옮긴다. 메뉴가 열린 채로 끌면 메뉴를 닫는다.
  * [position] 은 손잡이 가운데의 높이를 화면 높이에 대한 비율로 나타낸 것이다. 놓으면 [onMove] 로 알린다.
+ * 메뉴에는 이 덱의 [name] 과 주소를 보여, Mac 에서 주소를 직접 넣을 때 읽어 가게 한다.
  */
 @Composable
-internal fun EdgeMenu(link: Link, position: Float, onMove: (Float) -> Unit, onSettings: (wifi: Boolean) -> Unit) {
+internal fun EdgeMenu(link: Link, name: String, position: Float, onMove: (Float) -> Unit, onSettings: (wifi: Boolean) -> Unit) {
     val theme = LocalTheme.current
     val patterns = LocalPatterns.current
     var open by remember { mutableStateOf(false) }
@@ -108,6 +113,7 @@ internal fun EdgeMenu(link: Link, position: Float, onMove: (Float) -> Unit, onSe
             Box(Modifier.fillMaxSize().background(theme.colors.plate.copy(alpha = .55f)).pointerInput(Unit) { detectTapGestures { open = false } })
             Menu(
                 link,
+                name,
                 Modifier.beside(center).width(min(290.dp, maxWidth - 60.dp)),
                 onSettings = { wifi ->
                     open = false
@@ -183,7 +189,7 @@ private fun Modifier.beside(center: Float) = layout { measurable, constraints ->
 }
 
 @Composable
-private fun Menu(link: Link, modifier: Modifier, onSettings: (wifi: Boolean) -> Unit) {
+private fun Menu(link: Link, name: String, modifier: Modifier, onSettings: (wifi: Boolean) -> Unit) {
     val theme = LocalTheme.current
     val type = LocalType.current
     val c = theme.colors
@@ -207,6 +213,15 @@ private fun Menu(link: Link, modifier: Modifier, onSettings: (wifi: Boolean) -> 
             Box(if (link is Link.Online) dot.background(c.legend, CircleShape) else dot.border(1.5.dp, c.legend, CircleShape))
             BasicText(linkText(link), style = legend, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+        // 메뉴를 열 때마다 읽는다. Wi-Fi 를 바꾸면 주소도 바뀐다.
+        val address by produceState<String?>(null) { value = withContext(Dispatchers.IO) { localAddress() } }
+        BasicText(
+            "이 덱: $name · ${address ?: "주소 없음"}",
+            Modifier.padding(horizontal = 6.dp).alpha(.7f),
+            style = legend,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
         MenuRow(MenuGlyph.WIFI, "Wi-Fi", "Wi-Fi를 고르거나 바꿔요") { onSettings(true) }
         MenuRow(MenuGlyph.GEAR, "기기 설정", "밝기, 날짜, 개발자 옵션") { onSettings(false) }
         BasicText(

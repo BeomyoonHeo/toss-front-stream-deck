@@ -135,7 +135,7 @@ final class Editor {
         Task {
             guard let client else { return }
             switch await client.send(.subscribe) {
-            case .ok:
+            case .ok, .succeeded:
                 unreachable = nil
             case .failed(let message):
                 log.error("에이전트에 연결하지 못함: \(message, privacy: .public)")

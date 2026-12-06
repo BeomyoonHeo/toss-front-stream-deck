@@ -69,3 +69,24 @@ func idleFile() throws {
     try store.clearIdle()
     #expect(store.idleChunk(hash: file.hash, offset: 0, length: 10) == nil)
 }
+
+@Test("덱을 찾는 방법은 저장한 적이 없으면 자동이고 알림은 꺼져 있다")
+func connectionSettings() throws {
+    let store = temporaryStore()
+    defer { try? FileManager.default.removeItem(at: store.directory) }
+    #expect(try store.connectionSettings() == ConnectionSettings(address: nil, notify: false))
+    let typed = ConnectionSettings(address: "192.168.0.23", notify: true)
+    try store.save(typed)
+    #expect(try store.connectionSettings() == typed)
+}
+
+@Test("페어링한 때가 없는 예전 pairing.json 도 읽는다")
+func pairingWithoutDate() throws {
+    let store = temporaryStore()
+    defer { try? FileManager.default.removeItem(at: store.directory) }
+    try FileManager.default.createDirectory(at: store.directory, withIntermediateDirectories: true)
+    let key = Data(repeating: 7, count: 32)
+    try Data(#"{"deviceId":"3a90","name":"tfdeck-3a90","key":"\#(key.base64EncodedString())"}"#.utf8)
+        .write(to: store.directory.appending(path: "pairing.json"))
+    #expect(try store.pairing() == PairedDeck(deviceId: "3a90", name: "tfdeck-3a90", key: key))
+}

@@ -43,6 +43,7 @@ internal val LocalIcons = staticCompositionLocalOf<IconStore> { error("아이콘
 
 /**
  * 화면 전체. 크기와 배치는 모든 테마에서 같다. [themes] 의 첫 번째가 기본 테마다.
+ * [name] 은 이 덱의 이름(tfdeck-…)으로, 메뉴에 주소와 함께 보인다.
  * [handle] 은 왼쪽 손잡이의 높이(화면 높이에 대한 비율)이고, 옮기면 [onHandle] 로 알린다.
  */
 @Composable
@@ -51,6 +52,7 @@ fun DeckScreen(
     themes: List<Theme>,
     icons: IconStore,
     deck: Deck,
+    name: String,
     handle: Float,
     onHandle: (Float) -> Unit,
     onSettings: (wifi: Boolean) -> Unit,
@@ -94,7 +96,7 @@ fun DeckScreen(
                 }
             }
             // 편집 중이거나 페어링을 묻는 동안에는 손잡이를 숨긴다
-            if (draft == null && prompt == null) EdgeMenu(state.link, handle, onHandle, onSettings)
+            if (draft == null && prompt == null) EdgeMenu(state.link, name, handle, onHandle, onSettings)
         }
     }
 }

@@ -24,10 +24,20 @@ public enum ControlRequest: Codable, Equatable, Sendable {
     case cancelPair
     /// 페어링한 덱을 잊는다.
     case unpair
+    /// 지금 연결을 끊고 바로 다시 찾는다.
+    case reconnect
+    /// 페어링한 덱을 이 Mac 에서 부르는 이름
+    case renameDeck(String)
+    /// 덱을 찾는 방법과 알림. 주소가 바뀌면 지금 연결을 끊고 새 방법으로 찾는다.
+    case setConnection(ConnectionSettings)
+    /// 이 주소에 덱 앱이 있는지 인사만 해 본다. 응답한 덱은 페어링할 수 있는 덱 목록에 들어간다.
+    case probe(address: String)
 }
 
 public enum ControlReply: Codable, Equatable, Sendable {
     case ok
+    /// 됐고, 사람에게 보여 줄 문장이 있다
+    case succeeded(String)
     /// 사람에게 보여 줄 문장
     case failed(String)
 }
@@ -47,9 +57,22 @@ public struct ControlState: Codable, Equatable, Sendable {
     public var preparingIdle: Bool
     /// 덱에 맞게 바꿔 둔 대기 화면 파일. 미리 보기에 쓴다.
     public var idlePath: String?
+    public var settings: ConnectionSettings
+    /// 지금 또는 마지막 연결. 에이전트가 켜진 뒤로 연결한 적이 없으면 nil
+    public var connection: ConnectionInfo?
+    /// 페어링한 때. 모르면 nil
+    public var pairedAt: Date?
+    /// 최근 연결 기록. 오래된 것이 앞에 있다. 에이전트가 다시 켜지면 지워진다.
+    public var events: [LinkEvent]
+    /// 이 Mac 의 네트워크 (`Wi-Fi · 192.168.0.10`)
+    public var network: String?
+    /// 로컬 네트워크 권한. 아직 모르면 nil
+    public var localNetwork: Bool?
 
     public init(profile: Profile, link: Link, decks: [NearbyDeck] = [], readings: Readings = Readings(), media: MediaInfo? = nil,
-                artwork: Data? = nil, pairing: PairingStep? = nil, preparingIdle: Bool = false, idlePath: String? = nil) {
+                artwork: Data? = nil, pairing: PairingStep? = nil, preparingIdle: Bool = false, idlePath: String? = nil,
+                settings: ConnectionSettings = ConnectionSettings(), connection: ConnectionInfo? = nil, pairedAt: Date? = nil,
+                events: [LinkEvent] = [], network: String? = nil, localNetwork: Bool? = nil) {
         self.profile = profile
         self.link = link
         self.decks = decks
@@ -59,6 +82,60 @@ public struct ControlState: Codable, Equatable, Sendable {
         self.pairing = pairing
         self.preparingIdle = preparingIdle
         self.idlePath = idlePath
+        self.settings = settings
+        self.connection = connection
+        self.pairedAt = pairedAt
+        self.events = events
+        self.network = network
+        self.localNetwork = localNetwork
+    }
+}
+
+/// 덱과의 연결 하나
+public struct ConnectionInfo: Codable, Equatable, Sendable {
+    /// 덱의 IP
+    public var address: String
+    /// 직접 입력한 주소로 접속했다
+    public var manual: Bool
+    public var since: Date
+    /// 끊긴 때. 연결돼 있으면 nil
+    public var until: Date?
+    /// 마지막 ping 의 응답 시간
+    public var rttMs: Int?
+    public var protocolVersion: Int
+    /// 덱 화면 (회전하지 않은 상태)
+    public var screenWidth: Int
+    public var screenHeight: Int
+
+    public init(address: String, manual: Bool, since: Date, until: Date? = nil, rttMs: Int? = nil,
+                protocolVersion: Int, screenWidth: Int, screenHeight: Int) {
+        self.address = address
+        self.manual = manual
+        self.since = since
+        self.until = until
+        self.rttMs = rttMs
+        self.protocolVersion = protocolVersion
+        self.screenWidth = screenWidth
+        self.screenHeight = screenHeight
+    }
+}
+
+/// 연결 기록 한 줄
+public struct LinkEvent: Codable, Equatable, Sendable {
+    public enum Kind: String, Codable, Sendable {
+        case connected, searching, dropped, note
+    }
+
+    public var time: Date
+    public var kind: Kind
+    public var title: String
+    public var detail: String
+
+    public init(time: Date = Date(), kind: Kind, title: String, detail: String = "") {
+        self.time = time
+        self.kind = kind
+        self.title = title
+        self.detail = detail
     }
 }
 

@@ -58,19 +58,23 @@ public struct Handlers: Sendable {
     public var editing: @Sendable (Bool) -> Void
     /// 덱에서 편집한 배치. `base` 는 이미 확인했다. 답은 outbound 의 [Outbound.edited] 로 한다.
     public var edited: @Sendable ([[Placement]]) -> Void
+    /// ping 을 보내고 pong 을 받기까지 걸린 시간
+    public var pong: @Sendable (Duration) -> Void
 
     public init(
         asset: @escaping @Sendable (String) -> Data? = { _ in nil },
         chunk: @escaping @Sendable (String, Int, Int) -> Data? = { _, _, _ in nil },
         pressed: @escaping @Sendable (String) -> Void = { _ in },
         editing: @escaping @Sendable (Bool) -> Void = { _ in },
-        edited: @escaping @Sendable ([[Placement]]) -> Void = { _ in }
+        edited: @escaping @Sendable ([[Placement]]) -> Void = { _ in },
+        pong: @escaping @Sendable (Duration) -> Void = { _ in }
     ) {
         self.asset = asset
         self.chunk = chunk
         self.pressed = pressed
         self.editing = editing
         self.edited = edited
+        self.pong = pong
     }
 }
 
@@ -260,8 +264,10 @@ public struct DeckSession: Sendable {
         }
         try await sendState(content)
 
+        // 답을 기다리는 ping 을 보낸 때
+        let pinged = OSAllocatedUnfairLock<ContinuousClock.Instant?>(initialState: nil)
         try await withThrowingTaskGroup(of: Void.self) { group in
-            group.addTask { try await pingForever() }
+            group.addTask { try await pingForever { pinged.withLock { $0 = .now } } }
             group.addTask {
                 while true {
                     switch try await next() {
@@ -287,7 +293,7 @@ public struct DeckSession: Sendable {
                         }
                         handlers.edited(pages)
                     case .pong:
-                        break
+                        if let sent = pinged.withLock({ sent in defer { sent = nil }; return sent }) { handlers.pong(.now - sent) }
                     case let other:
                         try await unexpected(other, waiting: "연결 중 메시지")
                     }
@@ -351,9 +357,11 @@ public struct DeckSession: Sendable {
         }
     }
 
-    private func pingForever() async throws -> Never {
+    /// [sent] 는 ping 을 보내기 바로 전에 불린다.
+    private func pingForever(sent: @Sendable () -> Void = {}) async throws -> Never {
         while true {
             try await Task.sleep(for: timing.ping)
+            sent()
             try await send(.ping)
         }
     }

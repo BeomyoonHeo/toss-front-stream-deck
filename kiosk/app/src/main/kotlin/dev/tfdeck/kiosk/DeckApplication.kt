@@ -13,6 +13,7 @@ import dev.tfdeck.kiosk.session.ThemeInfo
 import dev.tfdeck.kiosk.store.FileStore
 import dev.tfdeck.kiosk.transport.advertise
 import dev.tfdeck.kiosk.transport.listen
+import dev.tfdeck.kiosk.transport.serviceName
 import dev.tfdeck.kiosk.ui.IconStore
 import dev.tfdeck.kiosk.ui.theme.Theme
 import dev.tfdeck.kiosk.ui.theme.parseThemes
@@ -32,6 +33,10 @@ class DeckApplication : Application() {
     lateinit var idleFiles: IdleFiles
         private set
 
+    /** mDNS 에 알리는 이름 (tfdeck-…) */
+    lateinit var name: String
+        private set
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     override fun onCreate() {
@@ -43,6 +48,7 @@ class DeckApplication : Application() {
         idleFiles = store
         val session = Session(deck, store, store, store, screen(), themes.map { ThemeInfo(it.id, it.name) })
         scope.launch { listen { session.serve(it) } }
+        name = serviceName(store.deviceId)
         advertise(this, store.deviceId)
     }
 

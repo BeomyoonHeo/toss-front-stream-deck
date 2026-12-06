@@ -36,7 +36,12 @@ public final class DeckConnection: FrameConnection, @unchecked Sendable {
     }
 
     public convenience init(endpoint: NWEndpoint) {
-        self.init(NWConnection(to: endpoint, using: .tcp))
+        let parameters = NWParameters.tcp
+        // mDNS 로 찾은 덱은 IPv6 링크 로컬 주소가 먼저 잡힌다. 덱 메뉴에 보이는 주소와 같도록 IPv4 로 접속한다.
+        if case .service = endpoint, let ip = parameters.defaultProtocolStack.internetProtocol as? NWProtocolIP.Options {
+            ip.version = .v4
+        }
+        self.init(NWConnection(to: endpoint, using: parameters))
     }
 
     public convenience init(host: String, port: UInt16) {
@@ -112,6 +117,16 @@ public final class DeckConnection: FrameConnection, @unchecked Sendable {
 
     public func close() {
         connection.cancel()
+    }
+
+    /// 접속하려는 곳. mDNS 로 찾았으면 `.service`, 주소로 접속하면 `.hostPort` 다.
+    public var endpoint: NWEndpoint { connection.endpoint }
+
+    /// 연결된 상대의 주소. 연결되기 전이면 nil
+    public var remoteAddress: String? {
+        guard case .hostPort(let host, _) = connection.currentPath?.remoteEndpoint else { return nil }
+        // 뒤에 붙는 인터페이스 이름(…%en0)은 사람이 쓸 일이 없다
+        return "\(host)".split(separator: "%").first.map(String.init)
     }
 
     // MARK: queue 에서만 부른다

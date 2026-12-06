@@ -24,7 +24,10 @@ final class Agent {
 
     private var profile: Profile
     private var pairing: PairedDeck?
+    private var settings: ConnectionSettings
     private var found: [FoundDeck] = []
+    /// 설정 앱에서 주소로 확인한 덱. 같은 Wi-Fi 에서 찾지 못해도 페어링할 수 있게 목록에 넣는다.
+    private var probed: FoundDeck?
     private var load = Load()
     private var readings = Readings()
     private var board = StatusBoard()
@@ -40,6 +43,16 @@ final class Agent {
     private var outbound: AsyncStream<Outbound>.Continuation?
     private var connection: DeckConnection?
     private var connectedDeck: String?
+    /// 지금 또는 마지막 연결
+    private var info: ConnectionInfo?
+    /// 이쪽에서 연결을 끊었다. 부른 쪽이 까닭을 기록했으므로 끊김을 따로 남기지 않는다.
+    private var closedHere = false
+    private var events: [LinkEvent] = []
+    private var network: String?
+    private var localNetwork: Bool?
+    /// 끊긴 뒤 알림을 보내기까지 기다린다
+    private var dropAlert: Task<Void, Never>?
+    private let startedAt = ContinuousClock.now
     private let presses: AsyncStream<String>.Continuation
     private let pressStream: AsyncStream<String>
 
@@ -66,10 +79,12 @@ final class Agent {
             try store.save(profile)
         }
         pairing = try store.pairing()
+        settings = try store.connectionSettings()
         (pressStream, presses) = AsyncStream.makeStream(of: String.self)
     }
 
     func start() {
+        note(.note, "백그라운드 시작")
         drawIcons()
         Task { for await id in pressStream { press(id) } }
 
@@ -99,17 +114,28 @@ final class Agent {
                 self.publish()
                 self.kick()
             }
+        } onAllowed: { allowed in
+            Task { @MainActor in
+                if allowed != self.localNetwork, !allowed { self.note(.dropped, "로컬 네트워크 권한이 꺼져 있음", "같은 Wi-Fi에서 덱을 찾지 못함") }
+                self.localNetwork = allowed
+                self.publish()
+            }
         }
         paths.pathUpdateHandler = { path in
-            guard path.status == .satisfied else { return }
-            Task { @MainActor in self.kick() }
+            let up = path.status == .satisfied
+            let network = describe(path)
+            Task { @MainActor in
+                self.network = network
+                self.publish()
+                if up { self.kick() }
+            }
         }
         paths.start(queue: DispatchQueue(label: "dev.tfdeck.agent.paths"))
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { _ in
             Task { @MainActor in
                 // 잠든 사이에 끊긴 연결은 15초를 기다리지 않고 바로 버린다
-                log("깨어남")
-                self.connection?.close()
+                self.note(.note, "Mac 깨어남", "이전 연결을 버리고 바로 다시 찾음")
+                self.closeConnection()
                 self.kick()
             }
         }
@@ -121,7 +147,10 @@ final class Agent {
         while true {
             // 설정 앱에서 페어링하는 동안에는 그쪽이 연결을 쓴다
             if let pairing, pairTask == nil {
-                for endpoint in endpoints(for: pairing) {
+                let targets = endpoints(for: pairing)
+                // 켜진 직후에는 mDNS 결과가 아직 오지 않았을 뿐이다
+                if targets.isEmpty, .now - startedAt > .seconds(5) { note(.searching, "다시 찾는 중", "같은 Wi-Fi에서 이 덱이 보이지 않음") }
+                for endpoint in targets {
                     do {
                         try await connect(endpoint, pairing)
                         delay = .seconds(1)
@@ -156,7 +185,7 @@ final class Agent {
             let answer = await readLine(prompt: "덱 화면의 숫자가 \(code) 이면 y: ")
             return answer?.lowercased() == "y"
         }
-        let paired = PairedDeck(deviceId: greeting.device.deviceId, name: target.name, key: key)
+        let paired = PairedDeck(deviceId: greeting.device.deviceId, name: target.name, key: key, pairedAt: Date())
         try store.save(paired)
         pairing = paired
         log("페어링됨: \(target.name)")
@@ -207,6 +236,19 @@ final class Agent {
             return .ok
         case .unpair:
             return unpair()
+        case .reconnect:
+            if connectedDeck != nil {
+                note(.note, "다시 연결", "설정 앱에서 다시 연결을 누름")
+                closeConnection()
+            }
+            kick()
+            return .ok
+        case .renameDeck(let name):
+            return rename(name)
+        case .setConnection(let next):
+            return setConnection(next)
+        case .probe(let address):
+            return await probe(address)
         }
     }
 
@@ -214,14 +256,15 @@ final class Agent {
     private func publish() {
         guard let control else { return }
         var seen = Set<String>()
-        let decks = found.filter { seen.insert($0.id).inserted }.map {
+        let decks = (found + [probed].compactMap { $0 }).filter { seen.insert($0.id).inserted }.map {
             NearbyDeck(id: $0.id, name: $0.name, paired: $0.id == pairing?.deviceId)
         }
         let link: Link = if let pairing { connectedDeck.map { .connected(deck: $0) } ?? .searching(deck: pairing.name) } else { .notPaired }
         control.publish(ControlState(
             profile: profile, link: link, decks: decks, readings: readings, media: media(),
             artwork: track?.artwork == nil ? nil : art?.png, pairing: pairingStep, preparingIdle: preparingIdle,
-            idlePath: profile.idle?.file.map { store.idleURL(hash: $0.hash).path }
+            idlePath: profile.idle?.file.map { store.idleURL(hash: $0.hash).path },
+            settings: settings, connection: info, pairedAt: pairing?.pairedAt, events: events, network: network, localNetwork: localNetwork
         ))
     }
 
@@ -287,11 +330,12 @@ final class Agent {
 
     private func startPairing(_ deckId: String) -> ControlReply {
         guard pairTask == nil else { return .failed("이미 페어링하는 중이에요") }
-        guard let deck = found.first(where: { $0.id == deckId }) else { return .failed("덱을 찾지 못했어요. 덱이 같은 Wi-Fi에 있는지 확인해 주세요") }
+        guard let deck = (found + [probed].compactMap { $0 }).first(where: { $0.id == deckId }) else { return .failed("덱을 찾지 못했어요. 덱이 같은 Wi-Fi에 있는지 확인해 주세요") }
         pairingStep = .connecting(deck: deck.name)
         publish()
         // 지금 연결은 끊는다. 다른 덱과 페어링하면 이전 덱은 잊는다.
-        connection?.close()
+        note(.note, "페어링 시작", deck.name)
+        closeConnection()
         pairTask = Task { await pair(with: deck) }
         return .ok
     }
@@ -308,11 +352,12 @@ final class Agent {
             let session = DeckSession(connection: connection, host: host)
             let greeting = try await session.greet()
             let key = try await session.pair(greeting) { code in await self.ask(code) }
-            let paired = PairedDeck(deviceId: greeting.device.deviceId, name: deck.name, key: key)
+            let paired = PairedDeck(deviceId: greeting.device.deviceId, name: deck.name, key: key, pairedAt: Date())
             try store.save(paired)
             pairing = paired
             pairingStep = nil
-            log("페어링됨: \(deck.name)")
+            info = nil
+            note(.note, "페어링함", deck.name)
             self.connection = connection
             try await run(session, greeting, forceLayout: true, name: deck.name)
         } catch is CancellationError {
@@ -366,17 +411,116 @@ final class Agent {
         } catch {
             return .failed("페어링 정보를 지우지 못했어요")
         }
+        note(.note, "연결 해제", pairing?.name ?? "")
         pairing = nil
-        connection?.close()
+        info = nil
+        closeConnection()
         publish()
-        log("페어링을 지움")
         return .ok
+    }
+
+    private func rename(_ name: String) -> ControlReply {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard var next = pairing else { return .failed("페어링한 덱이 없어요") }
+        guard !name.isEmpty, name.count <= 40 else { return .failed("이름은 1자에서 40자까지 쓸 수 있어요") }
+        next.name = name
+        do {
+            try store.save(next)
+        } catch {
+            return .failed("이름을 저장하지 못했어요")
+        }
+        pairing = next
+        if connectedDeck != nil { connectedDeck = name }
+        publish()
+        return .ok
+    }
+
+    private func setConnection(_ requested: ConnectionSettings) -> ControlReply {
+        var next = requested
+        next.address = next.address?.trimmingCharacters(in: .whitespaces)
+        if let address = next.address, ConnectionSettings.parse(address) == nil {
+            return .failed("주소 모양이 아니에요. 192.168.0.23처럼 적어 주세요")
+        }
+        do {
+            try store.save(next)
+        } catch {
+            return .failed("설정을 저장하지 못했어요")
+        }
+        let moved = next.address != settings.address
+        settings = next
+        if moved {
+            note(.note, "찾는 방법 바꿈", next.address.map { "입력한 주소 \($0)" } ?? "자동으로 찾기")
+            closeConnection()
+            kick()
+        }
+        publish()
+        return .ok
+    }
+
+    /// 주소에 인사만 해 보고 끊는다. 응답한 덱은 페어링할 수 있게 목록에 넣는다.
+    private func probe(_ address: String) async -> ControlReply {
+        guard let endpoint = Self.endpoint(address) else { return .failed("주소 모양이 아니에요. 192.168.0.23처럼 적어 주세요") }
+        let connection = DeckConnection(endpoint: endpoint)
+        defer { connection.close() }
+        do {
+            try await connection.open(timeout: .seconds(3))
+            let greeting = try await DeckSession(connection: connection, host: host, timing: Timing(silence: .seconds(5))).greet()
+            let id = greeting.device.deviceId
+            let name = "tfdeck-\(id.prefix(8))"
+            probed = FoundDeck(id: id, name: name, endpoint: endpoint)
+            publish()
+            return .succeeded("덱이 응답했어요 · \(name) · 규격 v\(greeting.device.protocolVersion)")
+        } catch SessionError.unsupportedProtocol, SessionError.refused(code: "unsupported_protocol", _) {
+            return .failed("덱 앱이 응답했지만 이 Mac 프로그램과 버전이 달라요. 둘 다 새로 설치해 주세요")
+        } catch {
+            log("주소 확인 실패: \(address) \(error)")
+            return .failed("응답이 없어요. 주소와 Wi-Fi를 확인해 주세요")
+        }
+    }
+
+    /// `192.168.0.23` 또는 `호스트:포트`
+    private static func endpoint(_ address: String) -> NWEndpoint? {
+        guard let target = ConnectionSettings.parse(address), let port = NWEndpoint.Port(rawValue: target.port) else { return nil }
+        return .hostPort(host: NWEndpoint.Host(target.host), port: port)
+    }
+
+    // MARK: - 연결 기록과 알림
+
+    /// 기록을 남긴다. 바로 앞 기록과 같으면 남기지 않고, 다시 찾는 기록이 이어지면 마지막 것만 둔다.
+    private func note(_ kind: LinkEvent.Kind, _ title: String, _ detail: String = "") {
+        if let last = events.last, last.kind == kind, last.title == title, last.detail == detail { return }
+        log(detail.isEmpty ? title : "\(title): \(detail)")
+        if kind == .searching, events.last?.kind == .searching { events.removeLast() }
+        events.append(LinkEvent(kind: kind, title: title, detail: detail))
+        if events.count > 30 { events.removeFirst(events.count - 30) }
+        publish()
+    }
+
+    /// 이쪽에서 지금 연결을 끊는다. 까닭은 부른 쪽이 기록한다.
+    private func closeConnection() {
+        if connectedDeck != nil { closedHere = true }
+        connection?.close()
+    }
+
+    /// 끊긴 뒤 1분 안에 다시 이어지지 않으면 한 번 알린다. 잠든 시간은 세지 않는다.
+    private func watchForDrop() {
+        dropAlert?.cancel()
+        dropAlert = Task {
+            try? await Task.sleep(for: .seconds(60), clock: .suspending)
+            guard !Task.isCancelled, connectedDeck == nil, pairTask == nil, let pairing, settings.notify else { return }
+            if let failure = await Alerts.deckDropped(pairing.name) {
+                note(.dropped, "알림 못 보냄", failure)
+            } else {
+                note(.note, "알림 보냄", "1분 넘게 다시 연결되지 않음")
+            }
+        }
     }
 
     // MARK: - 덱
 
     private func endpoints(for pairing: PairedDeck) -> [NWEndpoint] {
         if let fixedDeck { return [fixedDeck] }
+        if let typed = settings.address.flatMap(Self.endpoint) { return [typed] }
         return found.filter { $0.id == pairing.deviceId }.map(\.endpoint)
     }
 
@@ -384,13 +528,17 @@ final class Agent {
         let connection = DeckConnection(endpoint: endpoint)
         self.connection = connection
         defer { connection.close() }
-        try await connection.open()
         let session = DeckSession(connection: connection, host: host)
-        let greeting = try await session.greet()
-        guard greeting.device.deviceId == pairing.deviceId else {
-            throw SessionError.badMessage("다른 덱이다: \(greeting.device.deviceId)")
+        let greeting: Greeting
+        do {
+            try await connection.open()
+            greeting = try await session.greet()
+            guard greeting.device.deviceId == pairing.deviceId else { throw OtherDeck() }
+            try await session.authenticate(greeting, key: pairing.key)
+        } catch {
+            note(.searching, "연결하지 못함", reason(error))
+            throw error
         }
-        try await session.authenticate(greeting, key: pairing.key)
         try await run(session, greeting, forceLayout: false, name: pairing.name)
     }
 
@@ -399,27 +547,43 @@ final class Agent {
         let (stream, continuation) = AsyncStream.makeStream(of: Outbound.self)
         outbound = continuation
         connectedDeck = name
-        publish()
+        let address = connection?.remoteAddress ?? "주소 모름"
+        let manual = if case .service = connection?.endpoint { false } else { true }
+        info = ConnectionInfo(
+            address: address, manual: manual, since: Date(), protocolVersion: greeting.device.protocolVersion,
+            screenWidth: greeting.device.screen.widthPx, screenHeight: greeting.device.screen.heightPx
+        )
+        dropAlert?.cancel()
+        Alerts.clearDropped()
+        note(.connected, "연결됨", "\(address) · \(manual ? "입력한 주소" : "자동으로 찾음")")
         defer {
             outbound = nil
             connectedDeck = nil
+            info?.until = Date()
+            info?.rttMs = nil
             continuation.finish()
+            watchForDrop()
             publish()
         }
-        log("연결됨: \(name)")
         let assets = assets
         let presses = presses
         let store = store
-        try await session.run(
-            greeting, forceLayout: forceLayout, content: content, outbound: stream,
-            handlers: Handlers(
-                asset: { hash in assets.withLock { $0[hash] } },
-                chunk: { hash, offset, length in store.idleChunk(hash: hash, offset: offset, length: length) },
-                pressed: { presses.yield($0) },
-                editing: { active in log(active ? "덱에서 편집을 시작함" : "덱에서 편집을 마침") },
-                edited: { pages in Task { @MainActor in self.applyEdit(pages) } }
+        do {
+            try await session.run(
+                greeting, forceLayout: forceLayout, content: content, outbound: stream,
+                handlers: Handlers(
+                    asset: { hash in assets.withLock { $0[hash] } },
+                    chunk: { hash, offset, length in store.idleChunk(hash: hash, offset: offset, length: length) },
+                    pressed: { presses.yield($0) },
+                    editing: { active in log(active ? "덱에서 편집을 시작함" : "덱에서 편집을 마침") },
+                    edited: { pages in Task { @MainActor in self.applyEdit(pages) } },
+                    pong: { rtt in Task { @MainActor in self.info?.rttMs = rtt.milliseconds } }
+                )
             )
-        )
+        } catch {
+            if closedHere { closedHere = false } else { note(.dropped, "끊김", reason(error)) }
+            throw error
+        }
     }
 
     /// layout 과 그 뒤에 보낼 상태 전부. 덱은 layout 을 받으면 상태를 버리므로 처음부터 다시 센다.

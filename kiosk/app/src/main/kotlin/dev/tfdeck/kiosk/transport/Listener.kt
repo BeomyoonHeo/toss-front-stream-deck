@@ -9,6 +9,8 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.net.Inet4Address
+import java.net.NetworkInterface
 import java.net.ServerSocket
 
 const val PORT = 47800
@@ -30,10 +32,20 @@ suspend fun listen(port: Int = PORT, serve: suspend (Connection) -> Unit): Unit 
     }
 }
 
+/** mDNS 에 알리는 이 기기의 이름. Mac 의 덱 목록에 이 이름이 보인다. */
+fun serviceName(deviceId: String): String = "tfdeck-${deviceId.take(8)}"
+
+/** 이 기기의 IPv4 주소. 네트워크에 없으면 null. Mac 에서 덱 주소를 직접 넣을 때 사람이 읽어 간다. */
+fun localAddress(): String? = NetworkInterface.getNetworkInterfaces()?.toList().orEmpty()
+    .filter { it.isUp && !it.isLoopback }
+    .flatMap { it.inetAddresses.toList() }
+    .firstOrNull { it is Inet4Address }
+    ?.hostAddress
+
 /** Wi-Fi 에서 handler 가 이 기기를 찾을 수 있게 mDNS 로 알린다. */
 fun advertise(context: Context, deviceId: String, port: Int = PORT) {
     val info = NsdServiceInfo().apply {
-        serviceName = "tfdeck-${deviceId.take(8)}"
+        serviceName = serviceName(deviceId)
         serviceType = "_tfdeck._tcp"
         this.port = port
         setAttribute("id", deviceId)
