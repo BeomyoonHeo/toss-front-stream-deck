@@ -1,0 +1,22 @@
+{
+  "type": "layout",
+  "hash": "c3d9",
+  "rotation": 0,
+  "columns": 3,
+  "rows": 5,
+  "theme": "vfd",
+  "pages": [
+    {
+      "keys": [
+        {
+          "id": "system",
+          "kind": "system",
+          "x": 0,
+          "y": 0,
+          "w": 3,
+          "h": 2
+        }
+      ]
+    }
+  ]
+}

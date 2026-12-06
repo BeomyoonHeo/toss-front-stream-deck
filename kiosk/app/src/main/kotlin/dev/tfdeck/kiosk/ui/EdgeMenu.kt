@@ -2,12 +2,20 @@ package dev.tfdeck.kiosk.ui
 
 import android.graphics.BlurMaskFilter
 import android.graphics.Paint
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -16,6 +24,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -25,6 +34,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -41,6 +52,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
@@ -92,13 +104,27 @@ private val MenuEdge = 12.dp
  * 손잡이는 짧게 누르면 메뉴를 열고 닫고, 위아래로 끌면 옮긴다. 메뉴가 열린 채로 끌면 메뉴를 닫는다.
  * [position] 은 손잡이 가운데의 높이를 화면 높이에 대한 비율로 나타낸 것이다. 놓으면 [onMove] 로 알린다.
  * 메뉴에는 이 덱의 [name] 과 주소를 보여, Mac 에서 주소를 직접 넣을 때 읽어 가게 한다.
+ * [mirroring] 이면 메뉴에서 화면 미러링 줄이, 아니면 홈 줄이 켜져 있다.
+ * [landscape] 는 지금 배치가 가로인지다. 덱에는 방향 센서가 없어서 세로·가로를 메뉴에서 고른다.
  */
 @Composable
-internal fun EdgeMenu(link: Link, name: String, position: Float, onMove: (Float) -> Unit, onSettings: (wifi: Boolean) -> Unit) {
+internal fun EdgeMenu(
+    link: Link,
+    name: String,
+    position: Float,
+    onMove: (Float) -> Unit,
+    mirroring: Boolean,
+    landscape: Boolean,
+    onHome: () -> Unit,
+    onMirror: () -> Unit,
+    onRotate: () -> Unit,
+    onSettings: (wifi: Boolean) -> Unit,
+) {
     val theme = LocalTheme.current
     val patterns = LocalPatterns.current
     var open by remember { mutableStateOf(false) }
-    var pressed by remember { mutableStateOf(false) }
+    val interaction = remember { MutableInteractionSource() }
+    val press = rememberPress(interaction)
 
     /** 끄는 동안의 손잡이 가운데(px). 끌지 않을 때는 null. */
     var dragged by remember { mutableStateOf<Float?>(null) }
@@ -109,12 +135,35 @@ internal fun EdgeMenu(link: Link, name: String, position: Float, onMove: (Float)
         val margin = with(LocalDensity.current) { HandleMargin.toPx() }
         val center = (dragged ?: (position * height)).coerceIn(margin, height - margin)
 
-        if (open) {
+        // 뒤 화면은 서서히 어두워지고, 메뉴는 손잡이 옆에서 가볍게 떠오른다
+        AnimatedVisibility(open, enter = fadeIn(Motion.fade()), exit = fadeOut(Motion.leave())) {
             Box(Modifier.fillMaxSize().background(theme.colors.plate.copy(alpha = .55f)).pointerInput(Unit) { detectTapGestures { open = false } })
+        }
+        val from = TransformOrigin(0f, .5f)
+        AnimatedVisibility(
+            open,
+            Modifier.beside(center),
+            enter = fadeIn(Motion.fade()) + scaleIn(Motion.appear(), initialScale = .9f, transformOrigin = from),
+            exit = fadeOut(Motion.leave()) + scaleOut(Motion.leave(), targetScale = .96f, transformOrigin = from),
+        ) {
             Menu(
                 link,
                 name,
-                Modifier.beside(center).width(min(290.dp, maxWidth - 60.dp)),
+                mirroring,
+                landscape,
+                Modifier.width(min(290.dp, maxWidth - 60.dp)),
+                onHome = {
+                    open = false
+                    onHome()
+                },
+                onMirror = {
+                    open = false
+                    onMirror()
+                },
+                onRotate = {
+                    open = false
+                    onRotate()
+                },
                 onSettings = { wifi ->
                     open = false
                     onSettings(wifi)
@@ -143,7 +192,8 @@ internal fun EdgeMenu(link: Link, name: String, position: Float, onMove: (Float)
                         val down = awaitFirstDown()
                         val start = current
                         var travel = 0f
-                        pressed = true
+                        val tap = PressInteraction.Press(down.position)
+                        interaction.tryEmit(tap)
                         try {
                             while (true) {
                                 val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
@@ -158,7 +208,7 @@ internal fun EdgeMenu(link: Link, name: String, position: Float, onMove: (Float)
                                 change.consume()
                             }
                         } finally {
-                            pressed = false
+                            interaction.tryEmit(PressInteraction.Release(tap))
                             dragged?.let { moved(it / height) }
                             dragged = null
                         }
@@ -169,27 +219,40 @@ internal fun EdgeMenu(link: Link, name: String, position: Float, onMove: (Float)
                 Modifier
                     .align(Alignment.CenterStart)
                     .size(hidden + HandleWidth, HandleHeight)
-                    .keyFace(theme, patterns, theme.colors.key, on = false, pressed = pressed),
+                    .keyFace(theme, patterns, theme.colors.key, on = false) { press.value },
             ) {
                 val glow = theme.colors.glow.takeIf { theme.style.glow == Glow.ALL }
                 Box(Modifier.align(Alignment.CenterEnd).width(HandleWidth).fillMaxHeight(), Alignment.Center) {
-                    Glyph(if (open) MenuGlyph.CLOSE else MenuGlyph.GRIP, theme.colors.ink, glow, 20.dp)
+                    Crossfade(open, animationSpec = Motion.fade(), label = "grip") { Glyph(if (it) MenuGlyph.CLOSE else MenuGlyph.GRIP, theme.colors.ink, glow, 20.dp) }
                 }
             }
         }
     }
 }
 
-/** 손잡이 오른쪽에 두고, 높이는 손잡이 가운데에 맞춘다. 화면 끝에 닿으면 안쪽으로 밀어 넣는다. */
+/**
+ * 손잡이 오른쪽에 두고, 높이는 손잡이 가운데에 맞춘다. 화면 끝에 닿으면 안쪽으로 밀어 넣는다.
+ * 화면보다 길면(가로일 때) 화면 안에 맞추고 메뉴가 스크롤된다.
+ */
 private fun Modifier.beside(center: Float) = layout { measurable, constraints ->
-    val placeable = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
     val edge = MenuEdge.roundToPx()
+    val placeable = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0, maxHeight = max(0, constraints.maxHeight - 2 * edge)))
     val top = (center - placeable.height / 2f).roundToInt().coerceIn(edge, max(edge, constraints.maxHeight - edge - placeable.height))
     layout(constraints.maxWidth, constraints.maxHeight) { placeable.place((HandleWidth + 8.dp).roundToPx(), top) }
 }
 
 @Composable
-private fun Menu(link: Link, name: String, modifier: Modifier, onSettings: (wifi: Boolean) -> Unit) {
+private fun Menu(
+    link: Link,
+    name: String,
+    mirroring: Boolean,
+    landscape: Boolean,
+    modifier: Modifier,
+    onHome: () -> Unit,
+    onMirror: () -> Unit,
+    onRotate: () -> Unit,
+    onSettings: (wifi: Boolean) -> Unit,
+) {
     val theme = LocalTheme.current
     val type = LocalType.current
     val c = theme.colors
@@ -205,6 +268,7 @@ private fun Menu(link: Link, name: String, modifier: Modifier, onSettings: (wifi
             .then(lifted)
             .background(c.plate, shape)
             .border(max(1f, theme.shape.border).dp, c.edge, shape)
+            .verticalScroll(rememberScrollState())
             .padding(10.dp),
         Arrangement.spacedBy(8.dp),
     ) {
@@ -222,6 +286,23 @@ private fun Menu(link: Link, name: String, modifier: Modifier, onSettings: (wifi
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+        val online = link is Link.Online
+        MenuRow(MenuGlyph.HOME, "홈", null, on = !mirroring, out = false, onPress = onHome)
+        MenuRow(
+            MenuGlyph.MIRROR, "화면 미러링", if (online) "컴퓨터 화면을 덱에 띄워요" else "컴퓨터와 연결되면 쓸 수 있어요",
+            on = mirroring, out = false, enabled = online || mirroring, onPress = onMirror,
+        )
+        Box(Modifier.padding(horizontal = 6.dp, vertical = 2.dp).fillMaxWidth().height(1.dp).background(c.edge))
+        BasicText("기기", Modifier.padding(horizontal = 6.dp).alpha(.7f), style = legend)
+        MenuRow(
+            MenuGlyph.ROTATE, if (landscape) "세로로 쓰기" else "가로로 쓰기",
+            when {
+                !online -> "컴퓨터와 연결되면 쓸 수 있어요"
+                landscape -> "덱을 세워서 써요"
+                else -> "덱을 왼쪽으로 눕혀서 써요"
+            },
+            out = false, enabled = online, onPress = onRotate,
+        )
         MenuRow(MenuGlyph.WIFI, "Wi-Fi", "Wi-Fi를 고르거나 바꿔요") { onSettings(true) }
         MenuRow(MenuGlyph.GEAR, "기기 설정", "밝기, 날짜, 개발자 옵션") { onSettings(false) }
         BasicText(
@@ -232,38 +313,60 @@ private fun Menu(link: Link, name: String, modifier: Modifier, onSettings: (wifi
     }
 }
 
-/** 덱 밖(설정 앱)으로 나가는 줄. 오른쪽 끝의 ↗ 가 그 표시다. */
+/**
+ * 메뉴의 줄. [on] 은 지금 보고 있는 화면이라는 표시다.
+ * [out] 이면 덱 밖(설정 앱)으로 나가는 줄이고, 오른쪽 끝의 ↗ 가 그 표시다.
+ */
 @Composable
-private fun MenuRow(glyph: MenuGlyph, title: String, subtitle: String, onPress: () -> Unit) {
+private fun MenuRow(
+    glyph: MenuGlyph,
+    title: String,
+    subtitle: String?,
+    on: Boolean = false,
+    out: Boolean = true,
+    enabled: Boolean = true,
+    onPress: () -> Unit,
+) {
     val type = LocalType.current
-    KeyFrame(Modifier.fillMaxWidth().heightIn(min = 58.dp), onPress) { ink ->
+    KeyFrame(Modifier.fillMaxWidth().heightIn(min = if (subtitle == null) 50.dp else 58.dp).alpha(if (enabled) 1f else .4f), onPress, on = on, enabled = enabled) { ink ->
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
             Glyph(glyph, ink.color, ink.iconGlow, 22.dp)
             Column(Modifier.weight(1f)) {
                 Label(title, ink, 1.08f)
-                BasicText(
-                    subtitle,
-                    Modifier.alpha(.75f),
-                    style = type.small.copy(color = ink.color, shadow = ink.shadow),
-                    // 글꼴이 큰 테마에서도 잘리지 않게 두 줄까지 쓴다
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                subtitle?.let {
+                    BasicText(
+                        it,
+                        Modifier.alpha(.75f),
+                        style = type.small.copy(color = ink.color, shadow = ink.shadow),
+                        // 글꼴이 큰 테마에서도 잘리지 않게 두 줄까지 쓴다
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
-            Glyph(MenuGlyph.OUT, ink.color, ink.iconGlow, 16.dp)
+            if (out) Glyph(MenuGlyph.OUT, ink.color, ink.iconGlow, 16.dp)
         }
     }
 }
 
-/** 메뉴의 선 그림. 24×24 칸에 굵기 2 로 그린다. [dots] 는 칠한 점이다. */
-private enum class MenuGlyph(lines: String?, val dots: List<Offset> = emptyList(), val dotRadius: Float = 1.3f) {
+/** 둥근 사각형의 SVG 경로 */
+private fun box(x: Float, y: Float, w: Float, h: Float, r: Float) =
+    "M${x + r} ${y}h${w - 2 * r}a$r $r 0 0 1 $r ${r}v${h - 2 * r}a$r $r 0 0 1-$r ${r}h-${w - 2 * r}a$r $r 0 0 1-$r-${r}v-${h - 2 * r}a$r $r 0 0 1 $r-${r}z"
+
+/** 메뉴와 미러링 화면의 선 그림. 24×24 칸에 굵기 2 로 그린다. [dots] 는 칠한 점이다. */
+internal enum class MenuGlyph(lines: String?, val dots: List<Offset> = emptyList(), val dotRadius: Float = 1.3f) {
     WIFI("M2.5 9a14 14 0 0 1 19 0M5.8 12.4a9.2 9.2 0 0 1 12.4 0M9.1 15.8a4.5 4.5 0 0 1 5.8 0", listOf(Offset(12f, 19f))),
     GEAR(
         "M18.4 12a6.4 6.4 0 1 1-12.8 0a6.4 6.4 0 1 1 12.8 0zM14.5 12a2.5 2.5 0 1 1-5 0a2.5 2.5 0 1 1 5 0z" +
             "M12 2.6v3M12 18.4v3M2.6 12h3M18.4 12h3M5.4 5.4l2.1 2.1M16.5 16.5l2.1 2.1M5.4 18.6l2.1-2.1M16.5 7.5l2.1-2.1",
     ),
     OUT("M14 4.5h5.5V10M19.5 4.5L11 13M18 14v4.5a1 1 0 0 1-1 1H5.5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1H10"),
+    /** 왼쪽 꺾쇠. 메뉴 닫기와 홈으로 돌아가기에 쓴다. */
     CLOSE("M14.5 5.5L8 12l6.5 6.5"),
+    HOME(box(3.5f, 3.5f, 7f, 7f, 1.6f) + box(13.5f, 3.5f, 7f, 7f, 1.6f) + box(3.5f, 13.5f, 7f, 7f, 1.6f) + box(13.5f, 13.5f, 7f, 7f, 1.6f)),
+    MIRROR(box(2.5f, 4f, 19f, 12.5f, 1.8f) + "M8 20.5h8M12 16.5v4"),
+    ROTATE("M20 12a8 8 0 1 1-2.4-5.7M20 4.2v4.7h-4.7"),
+    SWAP(box(3f, 4.5f, 12f, 9f, 1.5f) + box(9f, 10.5f, 12f, 9f, 1.5f)),
 
     /** 잡는 곳임을 알리는 점 여섯 개 */
     GRIP(null, listOf(9 to 6, 15 to 6, 9 to 12, 15 to 12, 9 to 18, 15 to 18).map { Offset(it.first.toFloat(), it.second.toFloat()) }, 1.6f);
@@ -272,7 +375,7 @@ private enum class MenuGlyph(lines: String?, val dots: List<Offset> = emptyList(
 }
 
 @Composable
-private fun Glyph(glyph: MenuGlyph, color: Color, glow: Color?, size: Dp) {
+internal fun Glyph(glyph: MenuGlyph, color: Color, glow: Color?, size: Dp) {
     Canvas(Modifier.size(size)) {
         scale(this.size.width / 24f, pivot = Offset.Zero) {
             if (glow != null) {

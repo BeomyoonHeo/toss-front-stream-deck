@@ -7,6 +7,8 @@ import dev.tfdeck.kiosk.deck.IdleFile
 import dev.tfdeck.kiosk.deck.Key
 import dev.tfdeck.kiosk.deck.MEDIA
 import dev.tfdeck.kiosk.deck.Page
+import dev.tfdeck.kiosk.deck.SYSTEM
+import dev.tfdeck.kiosk.deck.Stat
 import dev.tfdeck.kiosk.fixture
 import dev.tfdeck.kiosk.json
 import org.junit.Assert.assertArrayEquals
@@ -28,7 +30,7 @@ class CodecTest {
     @Test
     fun `handler 의 hello, pair, auth 를 읽는다`() {
         val hello = decode("handler/hello.json") as HostHello
-        assertEquals(3, hello.protocol)
+        assertEquals(4, hello.protocol)
         assertEquals("8f1c2d3e-4a5b-4c6d-8e7f-90a1b2c3d4e5", hello.hostId)
         assertEquals("작업용 Mac", hello.hostName)
         assertEquals(16, hello.nonce.size)
@@ -126,13 +128,19 @@ class CodecTest {
     }
 
     @Test
-    fun `media, asset, ping, error 를 읽는다`() {
+    fun `media, stats, asset, ping, error 를 읽는다`() {
         val media = (decode("handler/media.json") as Media).session!!
         assertEquals("Spotify", media.app)
         assertEquals("곡 제목", media.title)
         assertEquals(true, media.playing)
         assertEquals(63000L to 215000L, media.positionMs to media.durationMs)
         assertNull((decode("handler/media_none.json") as Media).session)
+
+        val stats = (decode("handler/stats.json") as Stats).items
+        assertEquals(listOf(Stat("CPU", "12%", .12f), Stat("온도", "51°C", .51f), Stat("전력", "6W")), stats)
+        val system = (decode("handler/layout_system.json") as LayoutMsg).layout
+        assertEquals(Key("system", 0, 0, 3, 2, kind = SYSTEM), system.pages.single().keys.single())
+        assertEquals("system", system.system?.id)
 
         val asset = decode("handler/asset.json") as Asset
         assertEquals(64, asset.hash.length)
@@ -165,8 +173,38 @@ class CodecTest {
         val appPublic = json(fixture("app/pair_public.json"))["public_key"].toString().trim('"')
         assertEquals(json(fixture("app/pair_public.json")), json(Codec.encode(PairPublic(bytes(appPublic)))))
         assertEquals(json(fixture("app/press.json")), json(Codec.encode(Press("browser"))))
+        assertEquals(json(fixture("app/rotate.json")), json(Codec.encode(Rotate(true))))
         assertEquals(json(fixture("app/pong.json")), json(Codec.encode(Pong)))
         assertEquals(json(fixture("error.json")), json(Codec.encode(ErrorMsg("auth_failed", "페어링된 컴퓨터가 아니다"))))
+    }
+
+    @Test
+    fun `미러링 메시지를 읽고 보낸다`() {
+        val list = decode("handler/mirror_sources.json") as MirrorSources
+        assertTrue(list.allowed)
+        val (display, window) = list.sources
+        assertEquals(listOf("display:1", "window:4021"), list.sources.map { it.id })
+        assertTrue(display.display)
+        assertEquals("내장 디스플레이" to (1512 to 982), display.name to (display.width to display.height))
+        assertTrue(display.thumb!!.size > 2 && display.thumb!![0] == 0xFF.toByte() && display.thumb!![1] == 0xD8.toByte())
+        assertEquals(Triple("회의록", "메모", json(fixture("handler/asset.json"))["hash"].toString().trim('"')), Triple(window.name, window.app, window.icon))
+        assertEquals(false, (decode("handler/mirror_sources_denied.json") as MirrorSources).allowed)
+
+        val playing = decode("handler/mirror_state.json") as MirrorState
+        assertEquals(listOf<Any?>(1, "playing", 1280, 832), listOf(playing.stream, playing.state, playing.width, playing.height))
+        val ended = decode("handler/mirror_state_ended.json") as MirrorState
+        assertEquals(listOf<Any?>("ended", null), listOf(ended.state, ended.width))
+        val frame = decode("handler/mirror_frame.json") as MirrorFrame
+        assertEquals(listOf<Any?>(1, 0L, true), listOf(frame.stream, frame.seq, frame.key))
+        assertArrayEquals(byteArrayOf(0, 0, 0, 1, 0x67), frame.data.copyOf(5))
+
+        assertEquals(json(fixture("app/mirror_sources.json")), json(Codec.encode(MirrorSourcesAsk)))
+        assertEquals(json(fixture("app/mirror_start.json")), json(Codec.encode(MirrorStart(1, "display:1", 1280))))
+        assertEquals(json(fixture("app/mirror_ack.json")), json(Codec.encode(MirrorAck(1, 0))))
+        assertEquals(json(fixture("app/mirror_stop.json")), json(Codec.encode(MirrorStop(1))))
+        // 모르는 종류의 화면은 건너뛴다
+        val future = Codec.decode("""{"type":"mirror_sources","allowed":true,"sources":[{"id":"x","kind":"tab"}]}""".encodeToByteArray()) as MirrorSources
+        assertEquals(0, future.sources.size)
     }
 
     @Test

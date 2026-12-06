@@ -13,8 +13,9 @@ struct StatusButton: View {
         } label: {
             HStack(spacing: 6) {
                 Circle().fill(color).frame(width: 8, height: 8)
-                Text(title)
+                Text(title).contentTransition(.opacity)
             }
+            .animation(.tfFade, value: title)
             .padding(.horizontal, 4)
         }
         .help("연결 정보")
@@ -110,6 +111,7 @@ private struct StatusPopover: View {
 /// 찾은 덱 목록. 페어링하는 동안에는 그 단계를 보여 준다. 연결 팝오버와 설정 창이 같이 쓴다.
 struct PairPicker: View {
     @Environment(Editor.self) private var editor
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         if let step = editor.state?.pairing {
@@ -135,6 +137,7 @@ struct PairPicker: View {
                 Spacer()
                 Button("연결") { Task { await reply(editor.send(.pair(deckId: deck.id))) } }
             }
+            .transition(.tfPop(offset: CGSize(width: 0, height: 6), reduceMotion: reduceMotion))
         }
     }
 
@@ -150,6 +153,7 @@ struct PairPicker: View {
             Text(code.enumerated().map { $0.offset == 3 ? " \($0.element)" : "\($0.element)" }.joined())
                 .font(.system(size: 34, weight: .semibold, design: .rounded))
                 .monospacedDigit()
+                .arrive(scale: 0.92)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 4)
             caption("같을 때만 연결하세요. 다르면 같은 Wi-Fi에 있는 다른 기기가 끼어든 것일 수 있어요.")

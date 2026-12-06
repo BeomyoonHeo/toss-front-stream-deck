@@ -44,12 +44,14 @@ func pairingIsPrivate() throws {
     #expect(try store.pairing() == nil)
 }
 
-@Test("처음 배치는 칸 안에 겹치지 않고 음악 위젯이 하나다")
+@Test("처음 배치는 칸 안에 겹치지 않고 음악 위젯과 시스템 위젯이 하나씩이다")
 func starterIsValid() {
     let keys = Profile.starter.pages[0].keys
     #expect(keys.allSatisfy { $0.inside(columns: 3, rows: 5) })
     #expect(keys.indices.allSatisfy { i in !keys[..<i].contains { $0.overlaps(keys[i]) } })
     #expect(keys.filter { $0.action == .media }.count == 1)
+    #expect(keys.filter { $0.action == .system }.count == 1)
+    #expect(Profile.starter.isValid)
 }
 
 @Test("대기 화면 파일은 하나만 두고, 위치부터 나눠 읽는다")

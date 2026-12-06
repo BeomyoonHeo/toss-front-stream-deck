@@ -43,8 +43,11 @@ public enum Outbound: Sendable {
     case content(Content)
     case update(Update)
     case media(MediaInfo?)
+    /// 시스템 위젯의 칸 전부. 바뀔 때만, 1초에 한 번을 넘지 않게 보낸다.
+    case stats([Stat])
     /// 덱의 `edit` 에 대한 답. 받아들였으면 새 내용이고, 확인을 통과하지 못했으면 nil 이다.
     case edited(Content?)
+    case mirror(MirrorMessage)
 }
 
 /// 덱이 요청하거나 알려 오는 것을 처리한다. 받는 순서대로 바로 불리므로, 오래 걸리는 일은 부른 쪽이 따로 돌린다.
@@ -58,8 +61,12 @@ public struct Handlers: Sendable {
     public var editing: @Sendable (Bool) -> Void
     /// 덱에서 편집한 배치. `base` 는 이미 확인했다. 답은 outbound 의 [Outbound.edited] 로 한다.
     public var edited: @Sendable ([[Placement]]) -> Void
+    /// 덱 메뉴에서 세로·가로를 바꿨다. 바꿨으면 outbound 의 [Outbound.content] 로 새 배치를 보낸다.
+    public var rotate: @Sendable (_ landscape: Bool) -> Void
     /// ping 을 보내고 pong 을 받기까지 걸린 시간
     public var pong: @Sendable (Duration) -> Void
+    /// 미러링 요청. 답은 outbound 의 [Outbound.mirror] 로 한다.
+    public var mirror: @Sendable (MirrorRequest) -> Void
 
     public init(
         asset: @escaping @Sendable (String) -> Data? = { _ in nil },
@@ -67,14 +74,18 @@ public struct Handlers: Sendable {
         pressed: @escaping @Sendable (String) -> Void = { _ in },
         editing: @escaping @Sendable (Bool) -> Void = { _ in },
         edited: @escaping @Sendable ([[Placement]]) -> Void = { _ in },
-        pong: @escaping @Sendable (Duration) -> Void = { _ in }
+        rotate: @escaping @Sendable (Bool) -> Void = { _ in },
+        pong: @escaping @Sendable (Duration) -> Void = { _ in },
+        mirror: @escaping @Sendable (MirrorRequest) -> Void = { _ in }
     ) {
         self.asset = asset
         self.chunk = chunk
         self.pressed = pressed
         self.editing = editing
         self.edited = edited
+        self.rotate = rotate
         self.pong = pong
+        self.mirror = mirror
     }
 }
 
@@ -87,11 +98,14 @@ public struct Content: Sendable {
     /// 상태가 있는 키의 지금 모양
     public var updates: [Update]
     public var media: MediaInfo?
+    /// 시스템 위젯의 칸. 비어 있으면 보내지 않는다.
+    public var stats: [Stat]
 
-    public init(layout: Layout, updates: [Update], media: MediaInfo?) {
+    public init(layout: Layout, updates: [Update], media: MediaInfo?, stats: [Stat] = []) {
         self.layout = layout
         self.updates = updates
         self.media = media
+        self.stats = stats
     }
 }
 
@@ -150,7 +164,7 @@ public struct DeckSession: Sendable {
         }
     }
 
-    /// 페어링해 둔 키로 서로를 확인한다. 이 뒤로 오가는 프레임에는 서명이 붙는다.
+    /// 페어링해 둔 키로 서로를 확인한다. 이 뒤로 오가는 프레임은 암호화한다.
     public func authenticate(_ greeting: Greeting, key: Data) async throws {
         try await send(.auth(mac: PairingMath.mac(key: key, role: "handler", greeting.device.nonce, greeting.nonce)))
         while true {
@@ -164,7 +178,7 @@ public struct DeckSession: Sendable {
                     try await fail("auth_failed", "페어링한 덱이 아니다", .authFailed)
                 }
                 let keys = PairingMath.frameKeys(key: key, handlerNonce: greeting.nonce, appNonce: greeting.device.nonce)
-                connection.startSigning(send: keys.handler, receive: keys.app)
+                connection.startEncrypting(send: keys.handler, receive: keys.app)
                 return
             case let other:
                 try await unexpected(other, waiting: "auth")
@@ -257,6 +271,7 @@ public struct DeckSession: Sendable {
         @Sendable func sendState(_ content: Content) async throws {
             for update in content.updates { try await send(.update(update)) }
             try await sendMedia(content.media)
+            if !content.stats.isEmpty { try await send(.stats(content.stats)) }
         }
 
         if forceLayout || greeting.device.layoutHash != Codec.hash(content.layout) {
@@ -292,6 +307,10 @@ public struct DeckSession: Sendable {
                             break
                         }
                         handlers.edited(pages)
+                    case .rotate(let landscape):
+                        handlers.rotate(landscape)
+                    case .mirror(let request):
+                        handlers.mirror(request)
                     case .pong:
                         if let sent = pinged.withLock({ sent in defer { sent = nil }; return sent }) { handlers.pong(.now - sent) }
                     case let other:
@@ -307,12 +326,15 @@ public struct DeckSession: Sendable {
                         try await sendState(content)
                     case .update(let update): try await send(.update(update))
                     case .media(let media): try await sendMedia(media)
+                    case .stats(let items): try await send(.stats(items))
                     case .edited(nil):
                         try await send(.editResult(accepted: false, reason: "invalid"))
                     case .edited(let content?):
                         try await send(.editResult(accepted: true, reason: nil))
                         try await sendLayout(content.layout)
                         try await sendState(content)
+                    case .mirror(let message):
+                        try await send(.mirror(message))
                     }
                 }
             }

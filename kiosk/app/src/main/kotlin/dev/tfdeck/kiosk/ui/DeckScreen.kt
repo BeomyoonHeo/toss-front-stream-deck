@@ -1,5 +1,10 @@
 package dev.tfdeck.kiosk.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -13,11 +18,17 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -31,6 +42,8 @@ import dev.tfdeck.kiosk.deck.Deck
 import dev.tfdeck.kiosk.deck.DeckState
 import dev.tfdeck.kiosk.deck.Draft
 import dev.tfdeck.kiosk.deck.Link
+import dev.tfdeck.kiosk.deck.Mirror
+import dev.tfdeck.kiosk.deck.MirrorView
 import dev.tfdeck.kiosk.deck.Prompt
 import dev.tfdeck.kiosk.ui.theme.Glow
 import dev.tfdeck.kiosk.ui.theme.Theme
@@ -45,6 +58,7 @@ internal val LocalIcons = staticCompositionLocalOf<IconStore> { error("아이콘
  * 화면 전체. 크기와 배치는 모든 테마에서 같다. [themes] 의 첫 번째가 기본 테마다.
  * [name] 은 이 덱의 이름(tfdeck-…)으로, 메뉴에 주소와 함께 보인다.
  * [handle] 은 왼쪽 손잡이의 높이(화면 높이에 대한 비율)이고, 옮기면 [onHandle] 로 알린다.
+ * [mirror] 가 미러링 화면을 열고 있으면 키 대신 그것을 보여 준다.
  */
 @Composable
 fun DeckScreen(
@@ -52,6 +66,7 @@ fun DeckScreen(
     themes: List<Theme>,
     icons: IconStore,
     deck: Deck,
+    mirror: Mirror,
     name: String,
     handle: Float,
     onHandle: (Float) -> Unit,
@@ -65,38 +80,68 @@ fun DeckScreen(
     val patterns = remember(theme, density) { Patterns(theme, density) }
     CompositionLocalProvider(LocalTheme provides theme, LocalType provides type, LocalPatterns provides patterns, LocalIcons provides icons) {
         val online = state.link is Link.Online
+        val landscape = (layout?.rotation ?: 0) % 180 != 0
         val prompt = state.prompt
         val draft = state.draft
+        val view by mirror.view.collectAsState()
+        // 미러링 화면이 묻는 화면에 가려지지 않게, 묻는 동안에는 홈 화면 틀에 묻는 화면을 띄운다
+        val watching = (view as? MirrorView.Watching)?.takeIf { prompt == null }
+        // 보는 화면 위의 단추 줄. 새 화면을 고르면 다시 보인다.
+        var controls by remember { mutableStateOf(true) }
+        LaunchedEffect(watching?.source?.id) { controls = true }
         Box(
             Modifier
                 .fillMaxSize()
                 .background(theme.colors.plate)
                 .drawWithContent {
                     drawContent()
-                    patterns.texture?.let { drawRect(it) }
+                    // 미러링 영상에는 테마의 질감을 씌우지 않는다
+                    if (watching == null) patterns.texture?.let { drawRect(it) }
                 },
         ) {
-            Column(Modifier.fillMaxSize().padding(12.dp), Arrangement.spacedBy(10.dp)) {
-                if (draft != null) EditLegend(draft, deck)
-                else Legend(state.link, pages = state.pages.size, page = state.page)
+            // 새로 들어서는 화면과 안내는 살짝 떠오르며 나타난다. 떠날 때는 기다리지 않고 바로 바뀐다.
+            if (watching != null) Arrive(from = 0.dp) { MirrorWatch(watching, state.link, mirror, controls) { controls = it } }
+            else Column(Modifier.fillMaxSize().padding(12.dp), Arrangement.spacedBy(10.dp)) {
+                val picking = view as? MirrorView.Picking
+                if (draft != null) Arrive(from = 0.dp) { EditLegend(draft, deck) }
+                else Legend(state.link, pages = if (picking == null) state.pages.size else 0, page = state.page)
                 when {
                     prompt != null -> {
                         Spacer(Modifier.weight(1f))
-                        PairPrompt(prompt, deck::answer)
+                        Arrive(from = 24.dp) { PairPrompt(prompt, deck::answer) }
+                    }
+                    picking != null -> Arrive(Modifier.weight(1f).fillMaxWidth()) {
+                        MirrorPicker(picking, state.link, mirror, state.assetRevision, Modifier.fillMaxSize())
                     }
                     layout == null || (draft == null && state.pages.all { it.keys.isEmpty() }) -> {
                         Spacer(Modifier.weight(1f))
-                        if (online) Notice("아직 키가 없어요", "컴퓨터에서 키를 추가하면 여기에 나타나요.")
-                        else Notice("컴퓨터를 기다리고 있어요", "같은 Wi-Fi에 있는 컴퓨터의 덱 설정 앱에서\n이 덱을 골라 연결해 주세요.")
+                        Arrive {
+                            if (online) Notice("아직 키가 없어요", "컴퓨터에서 키를 추가하면 여기에 나타나요.")
+                            else Notice("컴퓨터를 기다리고 있어요", "같은 Wi-Fi에 있는 컴퓨터의 덱 설정 앱에서\n이 덱을 골라 연결해 주세요.")
+                        }
                     }
                     else -> {
                         Grid(state, layout, deck, Modifier.weight(1f).fillMaxWidth())
-                        if (!online) Notice("컴퓨터와 연결이 끊겼어요", "컴퓨터가 켜져 있고 같은 Wi-Fi에 있으면 다시 이어져요.")
+                        if (!online) Arrive(from = 16.dp) { Notice("컴퓨터와 연결이 끊겼어요", "컴퓨터가 켜져 있고 같은 Wi-Fi에 있으면 다시 이어져요.") }
                     }
                 }
             }
-            // 편집 중이거나 페어링을 묻는 동안에는 손잡이를 숨긴다
-            if (draft == null && prompt == null) EdgeMenu(state.link, name, handle, onHandle, onSettings)
+            // 편집 중이거나 페어링을 묻는 동안에는 손잡이를 숨긴다. 보는 화면에서는 단추 줄이 보일 때만 보인다.
+            AnimatedVisibility(
+                draft == null && prompt == null && (watching == null || controls || watching.ended),
+                enter = fadeIn(Motion.fade()),
+                exit = fadeOut(Motion.leave()),
+            ) {
+                EdgeMenu(
+                    state.link, name, handle, onHandle,
+                    mirroring = view != null,
+                    landscape = landscape,
+                    onHome = mirror::close,
+                    onMirror = { if (view == null) mirror.open() },
+                    onRotate = { deck.rotate(!landscape) },
+                    onSettings = onSettings,
+                )
+            }
         }
     }
 }
@@ -114,8 +159,9 @@ private fun Legend(link: Link, pages: Int, page: Int) {
     val color = theme.colors.legend
     Row(Modifier.fillMaxWidth().height(26.dp).padding(horizontal = 4.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
         Row(Modifier.weight(1f), Arrangement.spacedBy(7.dp), Alignment.CenterVertically) {
-            val dot = Modifier.size(7.dp)
-            Box(if (link is Link.Online) dot.background(color, CircleShape) else dot.border(1.5.dp, color, CircleShape))
+            // 연결되면 고리가 차오르고, 끊기면 비워진다
+            val fill by animateFloatAsState(if (link is Link.Online) 1f else 0f, Motion.fade(), label = "link")
+            Box(Modifier.size(7.dp).border(1.5.dp, color, CircleShape).background(color.copy(alpha = color.alpha * fill), CircleShape))
             BasicText(
                 linkText(link),
                 style = type.small.copy(color = color, shadow = type.glow.takeIf { theme.style.glow == Glow.ALL }),
@@ -125,7 +171,12 @@ private fun Legend(link: Link, pages: Int, page: Int) {
         }
         if (pages > 1) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                repeat(pages) { Box(Modifier.size(6.dp).alpha(if (it == page) 1f else .3f).background(color, CircleShape)) }
+                // 지금 쪽의 점은 길게 늘어난다
+                repeat(pages) {
+                    val width by animateDpAsState(if (it == page) 16.dp else 6.dp, Motion.appear(), label = "dot")
+                    val shown by animateFloatAsState(if (it == page) 1f else .3f, Motion.fade(), label = "dot")
+                    Box(Modifier.height(6.dp).width(width).alpha(shown).background(color, CircleShape))
+                }
             }
         }
     }

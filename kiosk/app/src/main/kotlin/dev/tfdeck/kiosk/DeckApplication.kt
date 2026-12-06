@@ -7,6 +7,7 @@ import android.view.Surface
 import android.view.WindowManager
 import dev.tfdeck.kiosk.deck.Deck
 import dev.tfdeck.kiosk.deck.IdleFiles
+import dev.tfdeck.kiosk.deck.Mirror
 import dev.tfdeck.kiosk.session.Screen
 import dev.tfdeck.kiosk.session.Session
 import dev.tfdeck.kiosk.session.ThemeInfo
@@ -32,6 +33,8 @@ class DeckApplication : Application() {
         private set
     lateinit var idleFiles: IdleFiles
         private set
+    lateinit var mirror: Mirror
+        private set
 
     /** mDNS 에 알리는 이름 (tfdeck-…) */
     lateinit var name: String
@@ -46,7 +49,9 @@ class DeckApplication : Application() {
         deck = Deck(store.layout)
         icons = IconStore(store)
         idleFiles = store
-        val session = Session(deck, store, store, store, screen(), themes.map { ThemeInfo(it.id, it.name) })
+        val screen = screen()
+        mirror = Mirror(maxOf(screen.widthPx, screen.heightPx))
+        val session = Session(deck, store, store, store, screen, themes.map { ThemeInfo(it.id, it.name) }, mirror)
         scope.launch { listen { session.serve(it) } }
         name = serviceName(store.deviceId)
         advertise(this, store.deviceId)

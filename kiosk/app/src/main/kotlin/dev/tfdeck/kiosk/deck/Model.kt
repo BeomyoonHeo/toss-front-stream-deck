@@ -38,6 +38,7 @@ data class Patch(val set: Appearance = Appearance(), val reset: Set<Field> = emp
 }
 
 const val MEDIA = "media"
+const val SYSTEM = "system"
 
 /** 키 하나. 자리 ([x], [y])와 크기 ([w], [h])는 칸 단위다. */
 @Serializable
@@ -47,7 +48,7 @@ data class Key(
     val y: Int,
     val w: Int,
     val h: Int,
-    /** null 은 보통 키, [MEDIA] 는 음악 위젯. 모르는 값이면 그리지 않고 자리만 차지한다. */
+    /** null 은 보통 키, [MEDIA] 는 음악 위젯, [SYSTEM] 은 시스템 위젯. 모르는 값이면 그리지 않고 자리만 차지한다. */
     val kind: String? = null,
     val base: Appearance = Appearance(),
 ) {
@@ -82,6 +83,9 @@ data class Layout(
 
     /** 그리는 음악 위젯. layout 에 하나까지이고 둘째부터는 그리지 않는다. */
     val media: Key? get() = pages.firstNotNullOfOrNull { page -> page.keys.firstOrNull { it.kind == MEDIA } }
+
+    /** 그리는 시스템 위젯. layout 에 하나까지이고 둘째부터는 그리지 않는다. */
+    val system: Key? get() = pages.firstNotNullOfOrNull { page -> page.keys.firstOrNull { it.kind == SYSTEM } }
 }
 
 /** 덱을 만지지 않은 채 [afterS] 초가 지나면 [file] 을 화면 가득 띄운다. [file] 이 null 이면 검은 화면이다. */
@@ -103,6 +107,9 @@ data class MediaSession(
     /** 이 상태를 받은 시각. 재생 중 위치를 스스로 늘려 그릴 때 쓴다. */
     val receivedAt: Long = 0,
 )
+
+/** 컴퓨터 상태 하나. 시스템 위젯의 칸 하나로 그린다. [level] 이 있으면 막대도 그린다. */
+data class Stat(val label: String, val value: String, val level: Float? = null)
 
 /**
  * 화면에서 사람에게 묻는 페어링 확인.
@@ -128,6 +135,8 @@ data class DeckState(
     /** 연결 중에 update 로 덮어쓴 값. 키 id 별. */
     val overlays: Map<String, Appearance> = emptyMap(),
     val media: MediaSession? = null,
+    /** 컴퓨터 상태. 시스템 위젯이 앞에서부터 그린다. */
+    val stats: List<Stat> = emptyList(),
     val link: Link = Link.Offline,
     val page: Int = 0,
     /** 아이콘이나 대기 화면 파일이 새로 도착할 때마다 늘어난다 */

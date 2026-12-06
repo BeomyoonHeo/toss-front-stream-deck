@@ -4,8 +4,8 @@ import Foundation
 public enum TransportError: Error, Equatable, Sendable {
     /// 규격의 한도(1 MiB)를 넘는 프레임
     case tooLarge(Int)
-    /// 서명이 맞지 않는 프레임이 왔다. 누군가 끼워 넣었거나 바꿨다.
-    case badSignature
+    /// 인증 태그가 맞지 않는 프레임이 왔다. 누군가 끼워 넣었거나 바꿨거나 다시 보냈다.
+    case badTag
     /// 상대가 끊었거나 이쪽에서 닫았다
     case closed
     /// 정해진 시간 안에 연결되지 않았다
@@ -24,9 +24,10 @@ public enum Frame {
     }
 }
 
-/// 한 방향의 프레임 서명 (규격의 "프레임 서명"). 순번이 프레임마다 1 씩 늘므로 보내는 순서대로, 받은 순서대로 쓴다.
-public struct FrameSigner: Sendable {
-    public static let signatureLength = 32
+/// 한 방향의 프레임 암호화 (규격의 "프레임 암호화", AES-256-GCM).
+/// 순번이 프레임마다 1 씩 늘므로 보내는 순서대로, 받은 순서대로 쓴다.
+public struct FrameCipher: Sendable {
+    public static let tagLength = 16
     private let key: SymmetricKey
     private var sequence: UInt64 = 0
 
@@ -34,24 +35,28 @@ public struct FrameSigner: Sendable {
         self.key = key
     }
 
-    /// 본문 뒤에 서명을 붙인다.
+    /// 암호문 뒤에 태그를 붙인다.
     public mutating func seal(_ body: Data) -> Data {
-        body + Data(signature(body))
+        // 키와 IV 가 올바른 길이이므로 실패하지 않는다
+        let box = try! AES.GCM.seal(body, using: key, nonce: nextNonce())
+        // ciphertext 는 0 부터 시작하지 않는 조각이다. 새 Data 로 옮겨 0 부터 세게 한다.
+        return Data(box.ciphertext) + box.tag
     }
 
-    /// 서명을 확인하고 떼어 낸 본문. 틀리면 nil 이다.
+    /// 태그를 확인하고 푼 본문. 틀리면 nil 이다.
     public mutating func open(_ frame: Data) -> Data? {
-        guard frame.count >= Self.signatureLength else { return nil }
-        let body = frame.prefix(frame.count - Self.signatureLength)
-        return signature(body) == frame.suffix(Self.signatureLength) ? Data(body) : nil
+        let nonce = nextNonce()
+        guard frame.count >= Self.tagLength,
+              let box = try? AES.GCM.SealedBox(nonce: nonce, ciphertext: Data(frame.prefix(frame.count - Self.tagLength)), tag: Data(frame.suffix(Self.tagLength)))
+        else { return nil }
+        return try? AES.GCM.open(box, using: key)
     }
 
-    private mutating func signature(_ body: Data) -> HashedAuthenticationCode<SHA256> {
-        var mac = HMAC<SHA256>(key: key)
-        mac.update(data: withUnsafeBytes(of: sequence.bigEndian) { Data($0) })
-        mac.update(data: body)
+    /// IV 는 0 네 바이트 다음에 순번 8바이트(빅엔디언)다.
+    private mutating func nextNonce() -> AES.GCM.Nonce {
+        let iv = Data(count: 4) + withUnsafeBytes(of: sequence.bigEndian) { Data($0) }
         sequence += 1
-        return mac.finalize()
+        return try! AES.GCM.Nonce(data: iv)
     }
 }
 

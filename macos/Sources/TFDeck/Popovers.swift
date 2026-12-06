@@ -22,7 +22,7 @@ struct KeyPopover: View {
                         Text("\(widget == nil ? "앱" : "위젯") · \(key.w)×\(key.h)").font(.caption).foregroundStyle(.secondary)
                     }
                 }
-                if key.action != .media {
+                if key.action != .media && key.action != .system {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("덱에 보이는 이름").font(.caption).foregroundStyle(.secondary)
                         HStack {
@@ -43,10 +43,10 @@ struct KeyPopover: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("크기 (칸)").font(.caption).foregroundStyle(.secondary)
                     Stepper(value: Binding(get: { key.w }, set: { editor.resize(id, w: $0, h: key.h) }), in: 1...max(1, p.columns - key.x)) {
-                        Text("가로 \(key.w)").monospacedDigit()
+                        Text("가로 \(key.w)").monospacedDigit().rollingNumber(Double(key.w))
                     }
                     Stepper(value: Binding(get: { key.h }, set: { editor.resize(id, w: key.w, h: $0) }), in: 1...max(1, p.rows - key.y)) {
-                        Text("세로 \(key.h)").monospacedDigit()
+                        Text("세로 \(key.h)").monospacedDigit().rollingNumber(Double(key.h))
                     }
                 }
                 VStack(alignment: .leading, spacing: 8) {

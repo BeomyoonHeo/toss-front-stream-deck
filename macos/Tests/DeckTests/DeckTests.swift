@@ -8,7 +8,7 @@ private let profile = Profile(theme: "vfd", pages: [
     Page(keys: [
         Key(id: "safari", action: .app(path: "/Applications/Safari.app"), x: 0, y: 0),
         Key(id: "vol", label: "소리", action: .volume, x: 1, y: 0, w: 2),
-        Key(id: "cpu", action: .cpu, x: 2, y: 1),
+        Key(id: "system", action: .system, x: 2, y: 1),
         Key(id: "mic", action: .mic, x: 0, y: 1),
         Key(id: "music", action: .media, x: 0, y: 3, w: 3, h: 2),
     ]),
@@ -25,22 +25,21 @@ func layoutFromProfile() {
     #expect(layout.idle == idle)
 
     let keys = layout.pages[0]
-    #expect(keys.map(\.id) == ["safari", "vol", "mic", "cpu", "music"])
+    #expect(keys.map(\.id) == ["safari", "vol", "mic", "system", "music"])
     #expect(keys[0] == LayoutKey(id: "safari", x: 0, y: 0, appearance: Appearance(icon: "app-hash", label: "Safari")))
     #expect(keys[1] == LayoutKey(id: "vol", x: 1, y: 0, w: 2, appearance: Appearance(tint: true, label: "소리", value: "--", on: false, level: 0)))
     #expect(keys[2].appearance.on == false)
-    #expect(keys[3].appearance.value == "--")
+    #expect(keys[3] == LayoutKey(id: "system", system: true, x: 2, y: 1))
     #expect(keys[4] == LayoutKey(id: "music", media: true, x: 0, y: 3, w: 3, h: 2))
     #expect(layout.pages[1][0].appearance.label == "볼륨 크게")
 }
 
-@Test("그려야 할 아이콘은 키마다 하나이고, 음악 위젯은 아이콘이 없다")
+@Test("그려야 할 아이콘은 키마다 하나이고, 음악 위젯과 시스템 위젯은 아이콘이 없다")
 func iconSources() {
     #expect(profile.iconSources == [
         .app(path: "/Applications/Safari.app"),
         .symbol("speaker.wave.2.fill"),
         .symbol("mic.fill"),
-        .symbol("cpu"),
         .symbol("speaker.plus.fill"),
     ])
 }
@@ -66,13 +65,26 @@ func applyEdit() throws {
     #expect(edited.idle == idle && edited.theme == "vfd")
 }
 
+@Test("세로·가로를 바꾸면 칸 수를 맞바꾸고 키를 다시 놓으며, 같은 방향이면 그대로다")
+func turn() {
+    let (wide, moved) = profile.turned(landscape: true)
+    #expect(wide.rotation == 90 && wide.columns == 5 && wide.rows == 3 && moved == 0)
+    #expect(wide.isValid)
+    #expect(wide.pages.map { Set($0.keys.map(\.id)) } == profile.pages.map { Set($0.keys.map(\.id)) })
+    #expect(wide.idle == idle && wide.theme == "vfd")
+    #expect(wide.turned(landscape: true).profile == wide)
+
+    let (tall, _) = wide.turned(landscape: false)
+    #expect(tall.rotation == 0 && tall.columns == 3 && tall.rows == 5 && tall.isValid)
+}
+
 @Test("규격의 edit 확인을 통과하지 못하면 적용하지 않는다", arguments: [
     ("쪽이 없다", [[Placement]]()),
     ("모르는 id", [[Placement(id: "없는 키", x: 0, y: 0)]]),
-    ("같은 id 가 두 번", [[Placement(id: "cpu", x: 0, y: 0)], [Placement(id: "cpu", x: 0, y: 0)]]),
-    ("칸 밖", [[Placement(id: "cpu", x: 2, y: 0, w: 2)]]),
-    ("크기가 0", [[Placement(id: "cpu", x: 0, y: 0, w: 0)]]),
-    ("겹친다", [[Placement(id: "cpu", x: 0, y: 0, w: 2), Placement(id: "mic", x: 1, y: 0)]]),
+    ("같은 id 가 두 번", [[Placement(id: "system", x: 0, y: 0)], [Placement(id: "system", x: 0, y: 0)]]),
+    ("칸 밖", [[Placement(id: "system", x: 2, y: 0, w: 2)]]),
+    ("크기가 0", [[Placement(id: "system", x: 0, y: 0, w: 0)]]),
+    ("겹친다", [[Placement(id: "system", x: 0, y: 0, w: 2), Placement(id: "mic", x: 1, y: 0)]]),
 ])
 func rejectEdit(_ reason: String, _ edit: [[Placement]]) {
     #expect(profile.applying(edit) == nil, "\(reason)")
@@ -98,7 +110,7 @@ func idleOff() throws {
     #expect(try JSONDecoder().decode(Profile.self, from: JSONSerialization.data(withJSONObject: old)).idleOn)
 }
 
-@Test("덱에 보낼 수 있는 프로필만 맞다고 한다", arguments: ["방향", "칸 수", "쪽이 없다", "같은 id", "예약된 id", "음악 위젯 둘", "칸 밖", "겹친다"])
+@Test("덱에 보낼 수 있는 프로필만 맞다고 한다", arguments: ["방향", "칸 수", "쪽이 없다", "같은 id", "예약된 id", "음악 위젯 둘", "시스템 위젯 둘", "칸 밖", "겹친다"])
 func invalidProfile(_ reason: String) {
     #expect(profile.isValid)
     var p = profile
@@ -106,16 +118,17 @@ func invalidProfile(_ reason: String) {
     case "방향": p.rotation = 45
     case "칸 수": p.columns = 0
     case "쪽이 없다": p.pages = []
-    case "같은 id": p.pages[1].keys[0].id = "cpu"
+    case "같은 id": p.pages[1].keys[0].id = "system"
     case "예약된 id": p.pages[1].keys[0].id = "media.next"
     case "음악 위젯 둘": p.pages[1].keys[0].action = .media
+    case "시스템 위젯 둘": p.pages[1].keys[0].action = .system
     case "칸 밖": p.pages[0].keys[2].x = 3
-    default: p.pages[0].keys[3].w = 3 // 겹친다: (0,1) 의 마이크가 (2,1) 의 CPU 까지 덮는다
+    default: p.pages[0].keys[3].w = 3 // 겹친다: (0,1) 의 마이크가 (2,1) 의 시스템 위젯까지 덮는다
     }
     #expect(!p.isValid, "\(reason)")
 }
 
-@Test("v1 프로필은 칸 번호대로 자리를 주고, 음악 띠 자리에 음악 위젯을 넣는다")
+@Test("v1 프로필은 칸 번호대로 자리를 주고, 음악 띠 자리에 음악 위젯을 넣는다. CPU 키는 시스템 위젯이 된다")
 func migrateV1() throws {
     let v1 = #"""
     {"columns":3,"rows":5,"rotation":0,"theme":"vfd","pages":[{"keys":[
@@ -127,7 +140,7 @@ func migrateV1() throws {
     #expect(migrated.columns == 3 && migrated.rows == 5 && migrated.theme == "vfd" && migrated.idle == nil)
     #expect(migrated.pages == [Page(keys: [
         Key(id: "a", action: .volume, x: 0, y: 0),
-        Key(id: "b", label: "비", action: .cpu, x: 2, y: 0),
+        Key(id: "b", action: .system, x: 2, y: 0),
         Key(id: "c", action: .app(path: "/Applications/Safari.app"), x: 0, y: 1),
         Key(id: "music", action: .media, x: 0, y: 2, w: 3, h: 2),
     ])])
@@ -135,7 +148,7 @@ func migrateV1() throws {
 
 @Test("v1 가로 프로필은 칸 수를 맞바꾸고 읽는 순서대로 다시 놓는다")
 func migrateV1Landscape() throws {
-    let keys = (0..<9).map { #"{"id":"k\#($0)","action":{"cpu":{}}}"# }.joined(separator: ",")
+    let keys = (0..<9).map { #"{"id":"k\#($0)","action":{"mic":{}}}"# }.joined(separator: ",")
     let v1 = #"{"columns":3,"rows":5,"rotation":90,"pages":[{"keys":[\#(keys)]}]}"#
     let migrated = try JSONDecoder().decode(Profile.self, from: Data(v1.utf8))
     #expect(migrated.columns == 5 && migrated.rows == 3)
@@ -145,6 +158,53 @@ func migrateV1Landscape() throws {
     #expect(first.last == Key(id: "music", action: .media, x: 0, y: 2, w: 5, h: 1))
 }
 
+/// 예전 CPU·메모리 키가 든 v2 프로필 파일. [pages] 는 쪽마다 키 JSON 이다.
+private func v2(_ pages: [[String]]) throws -> Profile {
+    let body = pages.map { #"{"keys":[\#($0.joined(separator: ","))]}"# }.joined(separator: ",")
+    return try JSONDecoder().decode(Profile.self, from: Data(#"{"version":2,"rotation":0,"columns":3,"rows":5,"idleOn":true,"pages":[\#(body)]}"#.utf8))
+}
+
+private func old(_ id: String, _ kind: String, x: Int, y: Int, w: Int = 1, h: Int = 1, label: String? = nil) -> String {
+    let name = label.map { #","label":"\#($0)""# } ?? ""
+    return #"{"id":"\#(id)","action":{"\#(kind)":{}},"x":\#(x),"y":\#(y),"w":\#(w),"h":\#(h)\#(name)}"#
+}
+
+private let volumeKey = #"{"id":"vol","action":{"volume":{}},"x":0,"y":1,"w":1,"h":1}"#
+
+@Test("나란히 붙은 CPU·메모리 키는 두 칸을 차지하는 시스템 위젯 하나가 된다")
+func migrateAdjacentStats() throws {
+    let p = try v2([[old("cpu", "cpu", x: 1, y: 1, label: "씨피유"), old("memory", "memory", x: 2, y: 1), volumeKey]])
+    #expect(p.pages == [Page(keys: [Key(id: "cpu", action: .system, x: 1, y: 1, w: 2), Key(id: "vol", action: .volume, x: 0, y: 1)])])
+    #expect(p.isValid)
+}
+
+@Test("붙어 있지 않은 CPU·메모리 키는 읽는 순서로 첫 것의 자리와 크기에 시스템 위젯을 두고 나머지는 뺀다", arguments: [
+    ("다른 줄", [[old("memory", "memory", x: 2, y: 2), old("cpu", "cpu", x: 0, y: 1, w: 2)]], Key(id: "cpu", action: .system, x: 0, y: 1, w: 2)),
+    ("사이가 떴다", [[old("cpu", "cpu", x: 0, y: 1), old("memory", "memory", x: 2, y: 1)]], Key(id: "cpu", action: .system, x: 0, y: 1)),
+    ("높이가 다르다", [[old("cpu", "cpu", x: 0, y: 0, h: 2), old("memory", "memory", x: 1, y: 0)]], Key(id: "cpu", action: .system, x: 0, y: 0, h: 2)),
+    ("다른 쪽", [[old("memory", "memory", x: 2, y: 3)], [old("cpu", "cpu", x: 0, y: 0)]], Key(id: "memory", action: .system, x: 2, y: 3)),
+])
+func migrateSeparateStats(_ reason: String, _ pages: [[String]], _ widget: Key) throws {
+    let p = try v2(pages)
+    #expect(p.keys == [widget], "\(reason)")
+    #expect(p.pages.count == pages.count && p.isValid, "\(reason)")
+}
+
+@Test("CPU 나 메모리 키 하나만 있으면 그 자리의 시스템 위젯이 되고, 둘 다 없으면 그대로다")
+func migrateSingleStat() throws {
+    let p = try v2([[volumeKey, old("ram", "memory", x: 2, y: 2, label: "램")]])
+    #expect(p.pages == [Page(keys: [Key(id: "vol", action: .volume, x: 0, y: 1), Key(id: "ram", action: .system, x: 2, y: 2)])])
+
+    let plain = try v2([[volumeKey]])
+    #expect(plain.pages == [Page(keys: [Key(id: "vol", action: .volume, x: 0, y: 1)])])
+}
+
+@Test("시스템 위젯은 모양 값 없이 layout 에 들어간다")
+func systemLayout() {
+    let p = Profile(pages: [Page(keys: [Key(id: "system", label: "무시", action: .system, x: 0, y: 0, w: 3, h: 2)])])
+    #expect(p.layout { _ in "hash" }.pages == [[LayoutKey(id: "system", system: true, x: 0, y: 0, w: 3, h: 2)]])
+}
+
 private extension Array {
     var single: Element? { count == 1 ? first : nil }
 }
@@ -152,31 +212,30 @@ private extension Array {
 @Test("처음에는 상태 키 전부를, 그다음에는 바뀐 필드만 보낸다")
 func statusChanges() {
     var board = StatusBoard()
-    let first = board.updates(for: profile, readings: Readings(volume: 0.45, muted: false, micOn: true, cpu: 0.123))
+    let first = board.updates(for: profile, readings: Readings(volume: 0.45, muted: false, micOn: true))
     #expect(first == [
         Update(id: "vol", set: Appearance(value: "45%", on: false, level: 0.45)),
-        Update(id: "cpu", set: Appearance(value: "12%", level: 0.123)),
         Update(id: "mic", set: Appearance(on: true)),
     ])
 
-    #expect(board.updates(for: profile, readings: Readings(volume: 0.45, muted: false, micOn: true, cpu: 0.123)).isEmpty)
+    #expect(board.updates(for: profile, readings: Readings(volume: 0.45, muted: false, micOn: true)).isEmpty)
 
-    let muted = board.updates(for: profile, readings: Readings(volume: 0.45, muted: true, micOn: true, cpu: 0.123))
+    let muted = board.updates(for: profile, readings: Readings(volume: 0.45, muted: true, micOn: true))
     #expect(muted == [Update(id: "vol", set: Appearance(on: true))])
 }
 
 @Test("읽을 수 없게 된 값은 기본 모양으로 되돌린다")
 func unreadable() {
     var board = StatusBoard()
-    _ = board.updates(for: profile, readings: Readings(volume: 0.5, cpu: 0.2))
-    let lost = board.updates(for: profile, readings: Readings(volume: 0.5, cpu: nil))
-    #expect(lost == [Update(id: "cpu", set: Appearance(), reset: [.value, .level])])
+    _ = board.updates(for: profile, readings: Readings(volume: 0.5))
+    let lost = board.updates(for: profile, readings: Readings(volume: nil))
+    #expect(lost == [Update(id: "vol", set: Appearance(), reset: [.value, .level])])
 }
 
 @Test("다시 연결하면 처음부터 다시 보낸다")
 func resetAfterReconnect() {
     var board = StatusBoard()
-    let readings = Readings(volume: 0.5, micOn: false, cpu: 0.2)
+    let readings = Readings(volume: 0.5, micOn: false)
     let first = board.updates(for: profile, readings: readings)
     board.reset()
     #expect(board.updates(for: profile, readings: readings) == first)

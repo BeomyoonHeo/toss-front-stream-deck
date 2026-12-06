@@ -28,7 +28,7 @@ struct EditorCanvas: View {
         .padding(.vertical, 16)
         .padding(.horizontal, 20)
         .coordinateSpace(.named("canvas"))
-        .overlay(alignment: .bottom) { ToastView() }
+        .overlay(alignment: .bottom) { ToastView().animation(.tfAppear, value: editor.toast) }
     }
 
     private var caption: some View {
@@ -46,6 +46,8 @@ struct EditorCanvas: View {
         return Text(text ?? " ")
             .font(.callout)
             .foregroundStyle(.secondary)
+            .contentTransition(.opacity)
+            .animation(.tfFade, value: text)
             .frame(height: 18)
     }
 }
@@ -82,6 +84,7 @@ private struct DeckZone: View {
     /// canvas 좌표에서 화면의 왼쪽 위
     @State private var origin: CGPoint = .zero
     @FocusState private var focused: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let base = DeckSize.base(landscape: editor.landscape)
@@ -97,7 +100,9 @@ private struct DeckZone: View {
                 CGRect(x: (r.minX + grid.x) * scale, y: (r.minY + grid.y) * scale, width: r.width * scale, height: r.height * scale)
             }
             ZStack(alignment: .topLeading) {
+                // 테마에 마우스를 올리거나 테마를 바꾸면 덱 그림을 바꿔 보인다
                 screenContent(base: base, g: g)
+                    .animation(.tfFade, value: theme.id)
                     .frame(width: base.width, height: base.height)
                     .clipShape(RoundedRectangle(cornerRadius: 3))
                     .scaleEffect(scale, anchor: .topLeading)
@@ -110,6 +115,8 @@ private struct DeckZone: View {
             .frame(width: screen.width, height: screen.height)
             .padding(14)
             .background(RoundedRectangle(cornerRadius: 26).fill(Color(white: 0.1)).shadow(color: .black.opacity(0.35), radius: 16, y: 8))
+            // 세로·가로를 바꾸면 화면이 새 모양으로 바뀌고 키는 새 자리로 간다
+            .animation(reduceMotion ? nil : .tfSlide, value: editor.landscape)
             .onGeometryChange(for: CGPoint.self) { $0.frame(in: .named("canvas")).origin } action: {
                 origin = CGPoint(x: $0.x + 14, y: $0.y + 14)
             }
@@ -134,20 +141,25 @@ private struct DeckZone: View {
 
     // MARK: 그림
 
-    @ViewBuilder
     private func screenContent(base: CGSize, g: DeckGeometry) -> some View {
-        if editor.tab == .idle, editor.idleOn {
-            IdlePreview(path: editor.profile.idle?.file == nil ? nil : editor.state?.idlePath, kind: editor.profile.idle?.file?.kind)
-        } else {
-            let link = editor.state?.link
-            let online = if case .connected = link { true } else { false }
-            DeckScreenView(
-                theme: theme, columns: editor.profile.columns, rows: editor.profile.rows, keys: shownKeys(),
-                media: editor.state?.media.map { MediaShown(info: $0, artwork: editor.state?.artwork, at: editor.receivedAt) },
-                legend: LegendInfo(text: online ? "\(Host.current().localizedName ?? "Mac")에 Wi-Fi로 연결됨" : "연결 끊김",
-                                   online: online, pages: editor.profile.pages.count, page: editor.page)
-            )
+        let idle = editor.tab == .idle && editor.idleOn
+        // 대기 화면과 덱 화면을 바꿔 보일 때 둘이 겹쳐 흐려지도록 ZStack 에 둔다
+        return ZStack {
+            if idle {
+                IdlePreview(path: editor.profile.idle?.file == nil ? nil : editor.state?.idlePath, kind: editor.profile.idle?.file?.kind)
+            } else {
+                let link = editor.state?.link
+                let online = if case .connected = link { true } else { false }
+                DeckScreenView(
+                    theme: theme, columns: editor.profile.columns, rows: editor.profile.rows, keys: shownKeys(),
+                    media: editor.state?.media.map { MediaShown(info: $0, artwork: editor.state?.artwork, at: editor.receivedAt) },
+                    stats: editor.state?.readings.stats,
+                    legend: LegendInfo(text: online ? "\(Host.current().localizedName ?? "Mac")에 Wi-Fi로 연결됨" : "연결 끊김",
+                                       online: online, pages: editor.profile.pages.count, page: editor.page)
+                )
+            }
         }
+        .animation(.tfFade, value: idle)
     }
 
     /// 지금 쪽의 키. 끄는 동안에는 놓으면 어떻게 될지 [Arrange] 로 미리 놓는다.
@@ -166,9 +178,11 @@ private struct DeckZone: View {
         }
         let order = Dictionary(p.keys.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { a, _ in a })
         let readings = editor.state?.readings ?? Readings()
+        // 끌기 시작하면 누름은 끝난 것으로 본다
+        let pressed: String? = if drag == nil, case .key(let key, _) = press { key.id } else { nil }
         return pages[page].map { key in
             ShownKey(key: key, look: key.action.look(label: key.label, readings: readings), icon: KeyIcon(key.action.icon),
-                     index: order[key.id] ?? p.keys.count, faded: key.id == faded)
+                     index: order[key.id] ?? p.keys.count, faded: key.id == faded, pressed: key.id == pressed, fresh: key.id == editor.flash)
         }
     }
 
@@ -176,6 +190,7 @@ private struct DeckZone: View {
     @ViewBuilder
     private func chrome(g: DeckGeometry, toScreen: @escaping (CGRect) -> CGRect, scale: CGFloat) -> some View {
         let keys = editor.profile.pages.indices.contains(editor.page) ? editor.profile.pages[editor.page].keys : []
+        let glide: Animation? = reduceMotion ? nil : .tfSlide
         ZStack(alignment: .topLeading) {
             if let d = drag {
                 if let t = d.target, d.overPage == nil {
@@ -185,7 +200,8 @@ private struct DeckZone: View {
                         .background(RoundedRectangle(cornerRadius: 10).fill(accent.opacity(d.resize ? 0 : 0.12)))
                         .frame(width: r.width, height: r.height)
                         .offset(x: r.minX, y: r.minY)
-                    if d.resize { handle.position(x: r.maxX - 4, y: r.maxY - 6) }
+                        .animation(glide, value: r)
+                    if d.resize { handle.position(x: r.maxX - 4, y: r.maxY - 6).animation(glide, value: r) }
                 }
                 if !d.resize {
                     let r = g.rect(d.key)
@@ -193,13 +209,16 @@ private struct DeckZone: View {
                                shown: ShownKey(key: d.key, look: d.key.action.look(label: d.key.label, readings: editor.state?.readings ?? Readings()),
                                                icon: KeyIcon(d.key.action.icon), index: 0),
                                media: editor.state?.media.map { MediaShown(info: $0, artwork: editor.state?.artwork, at: editor.receivedAt) },
-                               geometry: g)
+                               stats: editor.state?.readings.stats, geometry: g)
                         .frame(width: r.width, height: r.height - 2)
+                        // 제자리 크기에서 들어 올리듯 커진다
+                        .arrive(scale: 1 / 1.04)
                         .scaleEffect(scale * 1.04, anchor: .topLeading)
                         .opacity(0.95)
                         .shadow(color: .black.opacity(0.4), radius: 10, y: 6)
                         .offset(x: d.finger.x - origin.x - d.grab.x * scale, y: d.finger.y - origin.y - d.grab.y * scale)
                         .allowsHitTesting(false)
+                        .transition(.tfLeave)
                 }
             } else if let drop = editor.dropTarget {
                 let r = toScreen(g.rect(drop)).insetBy(dx: -4, dy: -4)
@@ -207,20 +226,28 @@ private struct DeckZone: View {
                     .strokeBorder(accent, style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
                     .frame(width: r.width, height: r.height)
                     .offset(x: r.minX, y: r.minY)
+                    .animation(glide, value: r)
             } else {
                 ForEach(keys.filter { $0.id == editor.selected || $0.id == editor.flash }, id: \.id) { key in
                     let r = toScreen(g.rect(key)).insetBy(dx: -4, dy: -4)
+                    // 테두리는 살짝 크게 나타나 키에 맞춰 줄어든다
                     RoundedRectangle(cornerRadius: 10)
                         .strokeBorder(accent, lineWidth: key.id == editor.selected ? 2.5 : 2)
+                        .arrive(scale: 1.06)
                         .frame(width: r.width, height: r.height)
                         .offset(x: r.minX, y: r.minY)
-                        .transition(.opacity)
-                    if key.id == editor.selected { handle.position(x: r.maxX - 4, y: r.maxY - 6) }
+                        .animation(glide, value: r)
+                        .transition(.tfLeave)
+                    if key.id == editor.selected {
+                        handle.arrive(scale: 0.5).position(x: r.maxX - 4, y: r.maxY - 6).animation(glide, value: r).transition(.tfLeave)
+                    }
                 }
             }
         }
         .allowsHitTesting(false)
-        .animation(.easeOut(duration: 0.15), value: editor.flash)
+        .animation(.tfFade, value: editor.flash)
+        .animation(.tfFade, value: editor.selected)
+        .animation(.tfFade, value: drag == nil)
     }
 
     private var handle: some View {
@@ -363,9 +390,9 @@ private struct GridDrop: DropDelegate {
         }
         let cell = geometry.cell(at: p)
         let item = fromLibrary(info) ? editor.libraryDrag : nil
-        let big = item?.action == .media
+        let size = WidgetInfo.size(item?.action ?? .app(path: ""))
         editor.dropTarget = Key(id: "drop", action: item?.action ?? .app(path: ""), x: cell.x, y: cell.y,
-                                w: min(big ? 2 : 1, geometry.columns), h: min(big ? 2 : 1, geometry.rows))
+                                w: min(size.w, geometry.columns), h: min(size.h, geometry.rows))
         return DropProposal(operation: .copy)
     }
 
@@ -405,6 +432,7 @@ private struct PageBar: View {
     @Environment(Editor.self) private var editor
     let drag: GridDrag?
     @Binding var frames: [Int: CGRect]
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         HStack(spacing: 6) {
@@ -441,6 +469,7 @@ private struct PageBar: View {
                     editor.quickAdd(item, from: i)
                     return true
                 }
+                .transition(.tfPop(scale: 0.8, reduceMotion: reduceMotion))
             }
             Button {
                 editor.addPage()
@@ -450,6 +479,9 @@ private struct PageBar: View {
             .buttonStyle(.borderless)
             .padding(.leading, 4)
         }
+        .animation(.tfFade, value: editor.page)
+        .animation(.tfFade, value: drag?.overPage)
+        .animation(reduceMotion ? .tfFade : .tfAppear, value: editor.profile.pages.count)
         .onChange(of: editor.profile.pages.count) { _, count in frames = frames.filter { $0.key < count } }
     }
 }
@@ -457,6 +489,7 @@ private struct PageBar: View {
 /// 잠깐 띄우는 알림. 되돌릴 수 있으면 되돌리기 단추를 붙인다.
 private struct ToastView: View {
     @Environment(Editor.self) private var editor
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         if let toast = editor.toast {
@@ -471,45 +504,89 @@ private struct ToastView: View {
             .background(.regularMaterial, in: Capsule())
             .shadow(color: .black.opacity(0.2), radius: 8, y: 3)
             .padding(.bottom, 56)
-            .transition(.move(edge: .bottom).combined(with: .opacity))
+            // 아래에서 조금만 떠오른다
+            .transition(.tfPop(offset: CGSize(width: 0, height: 12), reduceMotion: reduceMotion))
             .id(toast.id)
         }
     }
 }
 
 /// 대기 화면 미리 보기: 화면을 꽉 채우고 넘치는 가장자리는 자른다.
+/// 덱의 대기 화면과 같은 규칙으로 그린다: 화면과 비율이 비슷하면 꽉 채우고, 많이 다르면 전체를 보여 주고
+/// 남는 자리는 같은 그림(동영상은 첫 장면)을 흐리고 어둡게 깐다 (규격의 '대기 화면').
 private struct IdlePreview: View {
     let path: String?
     let kind: IdleKind?
+    @State private var poster: NSImage?
 
     var body: some View {
-        ZStack {
-            Color.black
-            if let path {
-                switch kind {
-                case .image:
-                    if let image = NSImage(contentsOfFile: path) {
-                        Image(nsImage: image).resizable().scaledToFill()
+        GeometryReader { g in
+            let screen = g.size.width / max(g.size.height, 1)
+            ZStack {
+                Color.black
+                if let path {
+                    switch kind {
+                    case .image:
+                        if let image = NSImage(contentsOfFile: path) {
+                            let fill = fills(image.size, screen)
+                            if !fill { IdleBackdrop(image: image) }
+                            Image(nsImage: image).resizable().aspectRatio(contentMode: fill ? .fill : .fit)
+                                .frame(width: g.size.width, height: g.size.height)
+                        }
+                    case .video:
+                        let fill = poster.map { fills($0.size, screen) } ?? true
+                        if !fill, let poster { IdleBackdrop(image: poster) }
+                        LoopingVideo(url: URL(fileURLWithPath: path), fill: fill)
+                    case nil:
+                        EmptyView()
                     }
-                case .video:
-                    LoopingVideo(url: URL(fileURLWithPath: path))
-                case nil:
-                    EmptyView()
                 }
             }
+            .frame(width: g.size.width, height: g.size.height)
         }
         .clipped()
+        .task(id: path) { poster = kind == .video ? await firstFrame(path) : nil }
+    }
+
+    /// 자르고도 80% 넘게 보이면 꽉 채운다. 덱 앱의 `fills` 와 같다.
+    private func fills(_ size: CGSize, _ screen: CGFloat) -> Bool {
+        guard size.width > 0, size.height > 0, screen > 0 else { return true }
+        let media = size.width / size.height
+        return min(media / screen, screen / media) >= 0.8
+    }
+
+    private func firstFrame(_ path: String?) async -> NSImage? {
+        guard let path else { return nil }
+        let generator = AVAssetImageGenerator(asset: AVURLAsset(url: URL(fileURLWithPath: path)))
+        generator.appliesPreferredTrackTransform = true
+        guard let frame = try? await generator.image(at: .zero).image else { return nil }
+        return NSImage(cgImage: frame, size: CGSize(width: frame.width, height: frame.height))
     }
 }
 
-/// 소리 없이 되풀이하는 동영상
+/// 대기 화면의 남는 자리를 채우는 흐리고 어두운 그림
+private struct IdleBackdrop: View {
+    let image: NSImage
+
+    var body: some View {
+        Image(nsImage: image).resizable().scaledToFill()
+            .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
+            .clipped()
+            .blur(radius: 18, opaque: true)
+            .overlay(Color.black.opacity(0.45))
+    }
+}
+
+/// 소리 없이 되풀이하는 동영상. [fill] 이 아니면 전체가 들어오게 그리고 바깥은 비워 둔다.
 private struct LoopingVideo: NSViewRepresentable {
     let url: URL
+    var fill = true
 
     func makeNSView(context: Context) -> PlayerView { PlayerView(url: url) }
 
     func updateNSView(_ view: PlayerView, context: Context) {
         if view.url != url { view.play(url) }
+        (view.layer as? AVPlayerLayer)?.videoGravity = fill ? .resizeAspectFill : .resizeAspect
     }
 
     final class PlayerView: NSView {

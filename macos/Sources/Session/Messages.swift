@@ -1,7 +1,7 @@
 import Deck
 import Foundation
 
-public let protocolVersion = 3
+public let protocolVersion = 4
 
 public struct Screen: Equatable, Sendable {
     public let widthPx: Int
@@ -26,6 +26,57 @@ public struct DeviceHello: Equatable, Sendable {
     public let layoutHash: String?
 }
 
+/// 덱에 띄울 수 있는 화면 전체나 창 하나 (규격의 "화면 미러링")
+public struct MirrorSource: Equatable, Sendable {
+    public enum Kind: String, Sendable {
+        case display, window
+    }
+
+    public let id: String
+    public let kind: Kind
+    public let name: String
+    /// 창을 띄운 앱의 이름 (창만)
+    public let app: String?
+    /// 앱 아이콘의 asset 해시 (창만)
+    public let icon: String?
+    /// 크기(포인트). 덱은 비율만 쓴다.
+    public let width: Int
+    public let height: Int
+    /// 미리보기 JPEG
+    public let thumb: Data?
+
+    public init(id: String, kind: Kind, name: String, app: String?, icon: String?, width: Int, height: Int, thumb: Data?) {
+        self.id = id
+        self.kind = kind
+        self.name = name
+        self.app = app
+        self.icon = icon
+        self.width = width
+        self.height = height
+        self.thumb = thumb
+    }
+}
+
+/// 미러링에서 덱이 요청하는 것
+public enum MirrorRequest: Equatable, Sendable {
+    case sources
+    case start(stream: Int, source: String, maxPx: Int)
+    /// 덱이 디코더에 넣은 프레임
+    case ack(stream: Int, seq: Int)
+    case stop(stream: Int)
+}
+
+/// 미러링에서 덱에 보내는 것
+public enum MirrorMessage: Equatable, Sendable {
+    /// [allowed] 가 false 면 화면 기록 권한이 없다
+    case sources(allowed: Bool, [MirrorSource])
+    case playing(stream: Int, width: Int, height: Int)
+    case denied(stream: Int)
+    case ended(stream: Int)
+    /// H.264 Annex B 접근 단위 하나
+    case frame(stream: Int, seq: Int, key: Bool, data: Data)
+}
+
 /// handler 가 보내는 메시지
 enum Outgoing: Sendable {
     case hello(hostId: String, hostName: String, nonce: Data)
@@ -37,8 +88,10 @@ enum Outgoing: Sendable {
     case asset(hash: String, data: Data)
     case update(Update)
     case media(MediaInfo?)
+    case stats([Stat])
     case chunk(hash: String, offset: Int, data: Data)
     case editResult(accepted: Bool, reason: String?)
+    case mirror(MirrorMessage)
     case ping
     case error(code: String, message: String)
 }
@@ -54,6 +107,8 @@ enum Incoming: Equatable, Sendable {
     case press(id: String)
     case editing(active: Bool)
     case edit(base: String, pages: [[Placement]])
+    case rotate(landscape: Bool)
+    case mirror(MirrorRequest)
     case pong
     case error(code: String, message: String)
 }
