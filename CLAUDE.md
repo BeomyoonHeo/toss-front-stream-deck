@@ -20,6 +20,7 @@
 | `kiosk/` 의 설치 절차·화면 고정 동작 | `docs/install.md` 7 덱 앱 설치 |
 | `kiosk/` 의 덱 메뉴·위젯·편집·대기 화면 등 덱에서 쓰는 법 | `docs/deck.md` |
 | `macos/`·`windows/` 의 설치·페어링·설정 앱 기능 | `docs/pc.md` |
+| 한 줄 설치(`install.sh`·`install.ps1`) | `docs/pc.md` 1 설치의 한 줄 설치, `docs/install.md` 7-3. README 설치 명령 |
 | 폴더 구성, 빌드·시험 방법, `VERSION` 파일·버전 규칙, 배포 | `docs/development.md` |
 | 화면 모양이 바뀐 기능 | `docs/images/` 의 해당 그림 |
 

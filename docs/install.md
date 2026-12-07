@@ -320,7 +320,7 @@ python tf.py gen2 restore
 
 ### 7-1. APK 만들기
 
-배포된 덱 앱을 쓰면 이 단계는 건너뜁니다. 7-3 의 `python tf.py kiosk` 가 받아 설치합니다.
+배포된 덱 앱을 쓰면 이 단계는 건너뜁니다. 7-3 의 `python tf.py kiosk` 나 [한 줄 설치](pc.md#one-line)가 받아 설치합니다.
 
 덱 앱은 배포용(release)과 개발용(debug) 두 가지로 만들 수 있습니다. 덱에 고정한 뒤 푸는 방법이 다릅니다([고정 풀기](#unpin)).
 
@@ -341,6 +341,8 @@ python tf.py gen2 restore
 ```powershell
 python tf.py kiosk
 ```
+
+Python 없이 설치하려면 [PC 와 연결](pc.md#one-line) 의 한 줄 설치를 씁니다. 배포된 덱 앱과 PC 프로그램을 함께 설치하고, 아래와 같이 기기 소유자로 지정합니다.
 
 - 덱 앱을 설치하고 **기기 소유자(Device Owner)** 로 지정한 뒤 실행합니다. 지정 전에 `yes` 를 묻습니다.
 - APK 를 주지 않으면 직접 만든 `app-release.apk`, `app-debug.apk` 순으로 찾습니다. 둘 다 없으면 [Releases](https://github.com/BeomyoonHeo/toss-front-stream-deck/releases) 에 배포된 가장 최근 덱 앱(`deck-v` 로 시작)을 `builder\cache\kiosk` 에 받아 설치합니다. 인터넷이 필요하고, 한 번 받은 것은 다시 받지 않습니다. 다른 APK 는 `python tf.py kiosk <APK 경로>` 로 줍니다.

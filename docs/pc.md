@@ -23,6 +23,37 @@
 
 덱 앱과 PC 프로그램은 버전 앞자리가 같아야 연결됩니다(예: 덱 앱 4.2.0 과 PC 프로그램 4.0.1). 앞자리는 통신 규격 번호이고 지금은 4 입니다. 덱 앱 버전은 덱 메뉴에, PC 프로그램 버전은 설정 → 진단에 나옵니다. 앞자리가 다르면 낮은 쪽을 새로 설치합니다.
 
+<a id="one-line"></a>
+
+### 한 줄 설치
+
+PC 프로그램과 덱 앱을 한 번에 설치합니다. Python 이나 이 저장소는 필요 없습니다. 덱에는 LineageOS 가 먼저 설치돼 있어야 합니다([설치 안내](install.md)).
+
+1. 덱의 설정 화면을 끝내고 Wi-Fi 에 연결합니다. 덱에 계정(Google 등)이 없어야 합니다.
+2. 덱에서 **설정 → 휴대전화 정보 → 빌드 번호** 를 7번 눌러 개발자 옵션을 켜고, **USB 디버깅** 을 켭니다.
+3. 덱을 PC 에 USB 로 연결하고 아래 한 줄을 실행합니다.
+
+Mac 은 터미널에서:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/BeomyoonHeo/toss-front-stream-deck/main/install.sh | bash
+```
+
+Windows 는 PowerShell 에서(관리자 권한이 아닌 창):
+
+```powershell
+irm https://raw.githubusercontent.com/BeomyoonHeo/toss-front-stream-deck/main/install.ps1 | iex
+```
+
+- [Releases](https://github.com/BeomyoonHeo/toss-front-stream-deck/releases) 에서 가장 최근의 PC 프로그램과 덱 앱을 받아 설치합니다. 받은 파일은 Releases 에 적힌 SHA-256 과 맞춰 봅니다.
+- adb 가 없으면 Google 의 Android platform-tools 를 받아 둡니다(Mac `~/Library/Caches/TFDeck`, Windows `%LOCALAPPDATA%\TFDeck\tools`).
+- Windows 는 설치 창이 뜨면 **설치** 를 누릅니다.
+- 덱 앱을 기기 소유자로 지정하기 전에 연결된 기기의 모델 이름을 보여 주고 `yes` 를 묻습니다. 그 뒤로 덱은 덱 앱에 고정됩니다([고정 풀기](install.md#unpin)).
+- 덱이 보이지 않으면 기다립니다. `s` 를 입력하면 덱 앱은 건너뛰고 PC 프로그램만 설치합니다.
+- 새 버전으로 바꿀 때도 같은 줄을 실행합니다. 키 배치와 페어링은 그대로입니다. Mac 은 이미 설치된 자리(`/Applications` 또는 `~/Applications`)의 앱을 바꿉니다.
+
+설치 파일로 하나씩 설치하려면 아래를 따릅니다.
+
 <a id="pc-mac"></a>
 
 ### Mac

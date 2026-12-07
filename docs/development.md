@@ -12,6 +12,7 @@
 | `windows/` | Windows 프로그램 (C# .NET 9, WPF): 설정 앱 `TFDeck`, 백그라운드 프로그램 `TFDeckAgent`, 설치 파일 `src/Setup`, 개발용 설치 스크립트 `scripts/install.ps1`. 층 나눔은 `macos/` 와 같습니다 |
 | `dist/` | 만든 설치 파일(`TFDeck.dmg`, `TFDeckSetup.exe`)과 배포본(`dist/release/`). git 에 넣지 않습니다 |
 | `scripts/` | 배포본을 만들어 GitHub Releases 에 올리는 `release.sh` |
+| `install.sh`, `install.ps1` | Releases 에서 PC 프로그램과 덱 앱을 받아 설치하는 한 줄 설치 스크립트(Mac, Windows) |
 | `protocol/` | 덱 앱과 PC 프로그램 사이 통신 규격과 예제 메시지 |
 | `icon/` | 앱 아이콘 원본 `make.py`. Mac 에서 `python3 icon/make.py` 로 덱 앱(`mipmap-*`)·Mac(`AppIcon.icns`)·Windows(`windows/TFDeck.ico`) 아이콘을 다시 만듭니다(Chrome·Pillow 필요) |
 
@@ -39,7 +40,7 @@ SIGN_IDENTITY=<40자리 값> scripts/release.sh deck mac windows --publish   # �
 - Mac 에서 실행합니다. 덱 앱은 서명 키 폴더와 Android SDK, Mac 프로그램은 [PC 프로그램 빌드](#build-pc) 의 준비물, Windows 프로그램은 .NET 9 SDK 가 있어야 합니다. 올리려면 GitHub CLI 에 로그인합니다(`brew install gh`, `gh auth login`).
 - 올릴 대상만 적습니다. 대상마다 `VERSION` 을 먼저 올리고 커밋합니다. 같은 버전의 태그가 있으면 멈춥니다.
 - 커밋하지 않은 변경은 들어가지 않습니다. 지금 커밋을 임시 폴더에 꺼내 빌드합니다. 올릴 때는 그 커밋이 GitHub 의 `main` 에 있어야 합니다.
-- 대상마다 Release 가 하나씩 생깁니다(제목 `덱 앱 4.0.0`, `Mac 4.0.0`, `Windows 4.0.0`). `python tf.py kiosk` 는 `deck-v` 태그의 가장 최근 Release 에서 APK 를 받습니다.
+- 대상마다 Release 가 하나씩 생깁니다(제목 `덱 앱 4.0.0`, `Mac 4.0.0`, `Windows 4.0.0`). `python tf.py kiosk` 는 `deck-v` 태그의 가장 최근 Release 에서 APK 를 받습니다. 한 줄 설치(`install.sh`·`install.ps1`)도 같은 태그 앞머리와 파일 이름(`TFDeck.apk`·`TFDeck.dmg`·`TFDeckSetup.exe`)으로 찾으므로, 바꾸면 두 스크립트도 고칩니다.
 - 덱 앱 글꼴은 모두 SIL Open Font License 1.1 입니다. 저작권 줄과 라이선스 전문을 `kiosk/app/src/main/assets/FONT-LICENSES.txt` 에 두고, 덱 앱·Mac·Windows 프로그램에 함께 넣습니다. 글꼴을 더하면 이 파일에도 적습니다. 빠뜨리면 덱 앱 시험이 실패합니다.
 
 <a id="deck-signing"></a>
@@ -95,6 +96,7 @@ cd C:\tfdeck\builder
 - `builder` 시험은 가짜 기기로 백업·설치·되돌리기 흐름을 확인합니다. 실제 기기는 필요 없고, `python tf.py setup` 을 먼저 실행해 둡니다. vendor 검사 시험은 Docker 가 있어야 돕니다.
 - 덱 앱은 Android Studio 에서 `kiosk` 의 테스트를 실행합니다.
 - Mac 프로그램은 `cd macos; swift test` 로 시험합니다.
+- 한 줄 설치는 `TFDECK_RELEASES` 에 releases API 대신 읽을 주소(가짜 목록, Mac 은 `file://` 도 됨)를 주면 그 목록으로 설치합니다.
 - Windows 프로그램은 `cd windows; dotnet test tests\Tests.csproj` 로 시험합니다. .NET 9 SDK 가 있는 Mac 에서도 돕니다. Windows 전용인 `WinSystem`·설정 앱·백그라운드 프로그램은 Mac 에서 빌드만 됩니다.
 - Mac 백그라운드 프로그램만 터미널에서 띄울 수 있습니다: `swift run TFDeckAgent --pair`(터미널에서 페어링), `--idle 파일 --idle-after 초`, `--idle off`. 앱으로 설치한 것이 떠 있으면 설정(⌘,) → 일반에서 먼저 끕니다. 이렇게 띄우면 곡 정보 도구가 없어 음악 위젯에 곡 정보가 나오지 않습니다.
 - Mac 설정 앱을 `TFDECK_SNAPSHOT=/tmp/창.png ~/Applications/TFDeck.app/Contents/MacOS/TFDeck` 로 띄우면 4초 뒤 떠 있는 창을 그림으로 남깁니다(화면 녹화 권한 없이 확인할 때). `TFDECK_SNAPSHOT_OPEN=popover`·`picker`·`idle` 을 더하면 키 정보 창, 빈칸 고르기 창, 대기 화면 탭을 연 채로 남깁니다. `settings-general`·`settings-connection`·`settings-diagnostics` 는 설정 창의 그 탭을, `onboarding-0`부터 `onboarding-4` 는 처음 설정 안내의 그 단계를, `help-글이름`(예: `help-p-notfound`) 은 도움말의 그 글을 엽니다. `TFDECK_SNAPSHOT_AFTER=초` 로 기다리는 시간을 바꿉니다.

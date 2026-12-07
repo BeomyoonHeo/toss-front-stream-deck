@@ -52,10 +52,21 @@ python tf.py check               # 기기를 MaskROM(1·1.5세대)이나 EDL(2�
 python tf.py gen1 backup         # 2세대는 gen1 대신 gen2
 python tf.py gen1 build
 python tf.py gen1 install
-python tf.py kiosk               # LineageOS 설정을 끝내고 덱 앱을 설치합니다
 ```
 
-PC 프로그램은 [Releases](https://github.com/BeomyoonHeo/toss-front-stream-deck/releases) 에서 Mac 은 `TFDeck.dmg`, Windows 는 `TFDeckSetup.exe` 를 받아 설치합니다. 덱 앱도 `python tf.py kiosk` 가 Releases 에서 받아 오므로 직접 빌드하지 않아도 됩니다.
+OS 를 설치한 덱에 USB 디버깅을 켜고 PC 에 연결한 뒤, 아래 한 줄로 PC 프로그램과 덱 앱을 함께 설치합니다. Python 은 필요 없습니다. 자세한 것은 [한 줄 설치](docs/pc.md#one-line)에 있습니다.
+
+Mac 터미널:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/BeomyoonHeo/toss-front-stream-deck/main/install.sh | bash
+```
+
+Windows PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/BeomyoonHeo/toss-front-stream-deck/main/install.ps1 | iex
+```
 
 ## 문서
 
