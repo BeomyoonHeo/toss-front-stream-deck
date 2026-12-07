@@ -135,7 +135,7 @@ def connect(yes):
     backend = common.usb_backend()
     found = rockusb.find(backend)
     if not found:
-        raise SystemExit('1·1.5세대 기기(Rockchip 2207:330c)가 없습니다. README 의 "MaskROM 으로 연결" 을 보세요.')
+        raise SystemExit('1·1.5세대 기기(Rockchip 2207:330c)가 없습니다. docs/install.md 의 "MaskROM 으로 연결" 을 보세요.')
     if len(found) > 1:
         raise SystemExit('Rockchip 기기가 여러 대 연결돼 있습니다. 한 대만 연결하세요.')
     dev = found[0]

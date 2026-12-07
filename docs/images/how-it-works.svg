@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 380" font-family="'Apple SD Gothic Neo','Malgun Gothic','Noto Sans KR',sans-serif">
+  <title>덱과 PC 는 같은 Wi-Fi 로 이어진다</title>
+  <defs>
+    <pattern id="dots" width="28" height="28" patternUnits="userSpaceOnUse">
+      <circle cx="14" cy="14" r="3.5" fill="#000" fill-opacity=".06"/>
+    </pattern>
+    <marker id="head" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#111"/>
+    </marker>
+  </defs>
+  <rect width="1200" height="380" rx="28" fill="#FFFBF0"/>
+  <rect width="1200" height="380" rx="28" fill="url(#dots)"/>
+
+  <!-- 덱 -->
+  <g transform="translate(90 46)">
+    <rect x="10" y="10" width="190" height="290" rx="30" fill="#111"/>
+    <rect width="190" height="290" rx="30" fill="#fff" stroke="#111" stroke-width="6"/>
+    <rect x="62" y="12" width="66" height="7" rx="3.5" fill="#d8d2c6"/>
+    <rect x="20" y="30" width="150" height="230" rx="12" fill="#1d1430"/>
+    <g stroke="#111" stroke-width="4">
+      <rect x="32" y="44" width="58" height="58" rx="12" fill="#FF90E8"/>
+      <rect x="100" y="44" width="58" height="58" rx="12" fill="#FFC900"/>
+      <rect x="32" y="112" width="58" height="58" rx="12" fill="#8CF0C4"/>
+      <rect x="100" y="112" width="58" height="58" rx="12" fill="#90A8ED"/>
+      <rect x="32" y="180" width="126" height="66" rx="12" fill="#fff"/>
+    </g>
+    <path d="M52 200 v26 M48 222 a6 6 0 1 0 8 0" stroke="#111" stroke-width="4" fill="none" stroke-linecap="round"/>
+    <rect x="70" y="204" width="70" height="8" rx="4" fill="#111"/>
+    <rect x="70" y="220" width="46" height="8" rx="4" fill="#c9c3b6"/>
+  </g>
+  <text x="195" y="368" text-anchor="middle" font-size="24" font-weight="700" fill="#111">덱 (토스 프론트)</text>
+
+  <!-- 가운데: Wi-Fi 와 오가는 것 -->
+  <g transform="translate(600 92)" fill="none" stroke="#111" stroke-width="8" stroke-linecap="round">
+    <path d="M-46 0 a65 65 0 0 1 92 0"/>
+    <path d="M-28 22 a40 40 0 0 1 56 0"/>
+    <circle cx="0" cy="44" r="7" fill="#111" stroke="none"/>
+  </g>
+  <text x="600" y="170" text-anchor="middle" font-size="26" font-weight="800" fill="#111">같은 Wi-Fi</text>
+
+  <g font-size="21" fill="#111">
+    <line x1="350" y1="222" x2="842" y2="222" stroke="#111" stroke-width="5" marker-end="url(#head)"/>
+    <rect x="437" y="196" width="326" height="40" rx="20" fill="#FFC900" stroke="#111" stroke-width="4"/>
+    <text x="600" y="223" text-anchor="middle" font-weight="700">키를 누르면 앱 열기·소리 조절</text>
+
+    <line x1="842" y1="284" x2="350" y2="284" stroke="#111" stroke-width="5" marker-end="url(#head)"/>
+    <rect x="432" y="258" width="336" height="40" rx="20" fill="#8CF0C4" stroke="#111" stroke-width="4"/>
+    <text x="600" y="285" text-anchor="middle" font-weight="700">키 배치·소리 크기·CPU·곡 정보</text>
+  </g>
+  <text x="600" y="340" text-anchor="middle" font-size="19" fill="#555">처음 한 번 6자리 숫자로 페어링하고, 주고받는 메시지는 암호화합니다</text>
+
+  <!-- PC -->
+  <g transform="translate(880 92)">
+    <rect x="30" y="10" width="220" height="150" rx="16" fill="#111"/>
+    <rect x="20" y="0" width="220" height="150" rx="16" fill="#fff" stroke="#111" stroke-width="6"/>
+    <rect x="36" y="16" width="188" height="118" rx="8" fill="#2b2b2b"/>
+    <g stroke="#111" stroke-width="3">
+      <rect x="50" y="30" width="44" height="90" rx="6" fill="#3a3a3a"/>
+      <rect x="104" y="30" width="60" height="90" rx="8" fill="#1d1430"/>
+      <rect x="174" y="30" width="38" height="90" rx="6" fill="#3a3a3a"/>
+    </g>
+    <rect x="112" y="40" width="20" height="20" rx="5" fill="#FF90E8"/>
+    <rect x="136" y="40" width="20" height="20" rx="5" fill="#FFC900"/>
+    <rect x="112" y="64" width="20" height="20" rx="5" fill="#8CF0C4"/>
+    <rect x="136" y="64" width="20" height="20" rx="5" fill="#90A8ED"/>
+    <rect x="0" y="160" width="270" height="22" rx="11" fill="#fff" stroke="#111" stroke-width="6"/>
+  </g>
+  <text x="1015" y="320" text-anchor="middle" font-size="24" font-weight="700" fill="#111">Mac · Windows 프로그램</text>
+  <text x="1015" y="350" text-anchor="middle" font-size="19" fill="#555">설정 앱과 백그라운드 프로그램</text>
+</svg>

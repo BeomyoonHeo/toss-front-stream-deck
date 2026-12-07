@@ -91,7 +91,7 @@ def setup(gen1_only=False):
         setup_remaining_tools()
     print('\n준비 완료. 기기를 연결한 뒤 python tf.py check 로 확인하세요.')
     if common.WINDOWS:
-        print('Windows: 기기를 처음 연결하면 Zadig 로 WinUSB 드라이버를 한 번 설치해야 합니다 (README 참고).')
+        print('Windows: 기기를 처음 연결하면 Zadig 로 WinUSB 드라이버를 한 번 설치해야 합니다 (docs/install.md 참고).')
 
 
 def setup_remaining_tools():
@@ -173,7 +173,7 @@ def check():
                   f"부팅 {'완료' if props['sys.boot_completed'] == '1' else '중'}")
             print('  → python tf.py kiosk 로 덱 앱을 설치할 수 있습니다.')
     if not found:
-        print('연결된 기기가 없습니다. README 의 "기기 연결" 을 보세요.')
+        print('연결된 기기가 없습니다. docs/install.md 의 "기기 연결" 을 보세요.')
         if common.WINDOWS:
             print(common.ZADIG_HINT)
 
@@ -188,7 +188,7 @@ def kiosk(args, yes):
         apk = HERE / args[0]
     if apk is not None and not apk.exists():
         raise SystemExit(f'APK 가 없습니다: {apk}\n'
-                         'Android Studio 로 kiosk 폴더를 열고 APK 를 만드세요 (README 의 "APK 만들기").')
+                         'Android Studio 로 kiosk 폴더를 열고 APK 를 만드세요 (docs/install.md 의 "APK 만들기").')
     ready = [d for d in adb_devices(adb) if d[1] == 'device']
     if not ready:
         states = ', '.join(state for _, state, _ in adb_devices(adb)) or '없음'
@@ -221,7 +221,7 @@ def kiosk(args, yes):
     print(f'== 설치 ({apk.name})', flush=True)
     result = shell('install', '-t', '-r', str(apk))
     if 'Success' not in result:
-        hint = ('\n덱에 깔린 덱 앱과 서명 키가 다릅니다. 같은 키로 서명한 APK 를 쓰세요 (README 의 "APK 만들기").'
+        hint = ('\n덱에 깔린 덱 앱과 서명 키가 다릅니다. 같은 키로 서명한 APK 를 쓰세요 (docs/install.md 의 "APK 만들기").'
                 if 'INSTALL_FAILED_UPDATE_INCOMPATIBLE' in result else '')
         raise SystemExit(f'설치 실패:\n{result}{hint}')
     if not already:
@@ -232,7 +232,7 @@ def kiosk(args, yes):
                              '설정 > 계정 에 계정이 있으면 모두 지운 뒤 다시 실행하세요.')
     # 다시 설치하면 그 순간 잠금이 풀린다. 앱을 띄우면 앱이 스스로 홈 지정과 화면 고정을 다시 한다.
     shell('shell', 'am', 'start', '-n', 'dev.tfdeck.kiosk/.MainActivity')
-    print('완료. 기기 화면에 덱 앱이 떠 있어야 합니다. PC 쪽 연결은 README 의 "PC 와 연결" 을 보세요.')
+    print('완료. 기기 화면에 덱 앱이 떠 있어야 합니다. PC 쪽 연결은 docs/pc.md 를 보세요.')
 
 
 def released_apk():
@@ -253,7 +253,7 @@ def released_apk():
             break
     else:
         raise SystemExit('배포된 덱 앱이 없습니다.\n'
-                         'Android Studio 로 kiosk 폴더를 열고 APK 를 만드세요 (README 의 "APK 만들기").')
+                         'Android Studio 로 kiosk 폴더를 열고 APK 를 만드세요 (docs/install.md 의 "APK 만들기").')
     version = release['tag_name'][len('deck-v'):]
     digest = asset.get('digest') or ''
     print(f'== 배포된 덱 앱 {version}', flush=True)

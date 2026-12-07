@@ -87,9 +87,9 @@ done
 notes() {
     local v=${1#*-v}
     case "$1" in
-        deck-v*) printf '덱 앱 %s\n\n덱을 USB 로 연결하고 `builder` 폴더에서 `python tf.py kiosk` 를 실행하면 이 APK 를 받아 설치합니다. 자세한 순서는 README 의 7절에 있습니다.\n\n덱 앱과 PC 프로그램은 버전 앞자리가 같아야 연결됩니다.' "$v" ;;
-        mac-v*) printf 'Mac 프로그램 %s (macOS 14 이상)\n\n`TFDeck.dmg` 를 열고 TFDeck 을 응용 프로그램 폴더로 끌어 놓습니다. 처음 열 때 막히면 **시스템 설정 → 개인정보 보호 및 보안** 의 **그래도 열기** 를 누릅니다. 자세한 순서는 README 의 8절에 있습니다.\n\n덱 앱과 PC 프로그램은 버전 앞자리가 같아야 연결됩니다.' "$v" ;;
-        windows-v*) printf 'Windows 프로그램 %s (Windows 10 2004 이상, Windows 11)\n\n`TFDeckSetup.exe` 를 실행합니다. "Windows의 PC 보호" 창이 뜨면 **추가 정보 → 실행** 을 누릅니다. 자세한 순서는 README 의 8절에 있습니다.\n\n덱 앱과 PC 프로그램은 버전 앞자리가 같아야 연결됩니다.' "$v" ;;
+        deck-v*) printf '덱 앱 %s\n\n덱을 USB 로 연결하고 `builder` 폴더에서 `python tf.py kiosk` 를 실행하면 이 APK 를 받아 설치합니다. 자세한 순서는 https://github.com/BeomyoonHeo/toss-front-stream-deck/blob/main/docs/install.md#kiosk 에 있습니다.\n\n덱 앱과 PC 프로그램은 버전 앞자리가 같아야 연결됩니다.' "$v" ;;
+        mac-v*) printf 'Mac 프로그램 %s (macOS 14 이상)\n\n`TFDeck.dmg` 를 열고 TFDeck 을 응용 프로그램 폴더로 끌어 놓습니다. 처음 열 때 막히면 **시스템 설정 → 개인정보 보호 및 보안** 의 **그래도 열기** 를 누릅니다. 자세한 순서는 https://github.com/BeomyoonHeo/toss-front-stream-deck/blob/main/docs/pc.md#install 에 있습니다.\n\n덱 앱과 PC 프로그램은 버전 앞자리가 같아야 연결됩니다.' "$v" ;;
+        windows-v*) printf 'Windows 프로그램 %s (Windows 10 2004 이상, Windows 11)\n\n`TFDeckSetup.exe` 를 실행합니다. "Windows의 PC 보호" 창이 뜨면 **추가 정보 → 실행** 을 누릅니다. 자세한 순서는 https://github.com/BeomyoonHeo/toss-front-stream-deck/blob/main/docs/pc.md#install 에 있습니다.\n\n덱 앱과 PC 프로그램은 버전 앞자리가 같아야 연결됩니다.' "$v" ;;
     esac
 }
 title() { case "$1" in deck-v*) echo "덱 앱 ${1#*-v}" ;; mac-v*) echo "Mac ${1#*-v}" ;; windows-v*) echo "Windows ${1#*-v}" ;; esac; }

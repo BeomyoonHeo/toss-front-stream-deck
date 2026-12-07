@@ -17,7 +17,7 @@ DOCKER_IMAGE = 'toss-front-builder'
 DOCKERFILE = 'FROM alpine:3.22\nRUN apk add --no-cache android-tools e2fsprogs e2fsprogs-extra xz openssl 7zip\n'
 
 ZADIG_HINT = ('Windows 라면 Zadig 로 이 기기에 WinUSB 드라이버를 설치했는지 확인하세요 '
-              '(README 의 "USB 드라이버 설치").')
+              '(docs/install.md 의 "USB 드라이버 설치").')
 
 
 def venv_python():
@@ -99,7 +99,7 @@ def wait_steady(vid, pid, label, seconds=30, limit=180):
 
     found = ids()
     if not found:
-        raise SystemExit(f'{label} 기기가 없습니다. README 의 연결 방법을 보세요.')
+        raise SystemExit(f'{label} 기기가 없습니다. docs/install.md 의 "기기 연결" 을 보세요.')
     if len(found) > 1:
         raise SystemExit(f'{label} 기기가 여러 대 연결돼 있습니다. 한 대만 연결하세요.')
     print(f'== 기기가 {seconds}초 동안 USB 에 그대로 있는지 확인 (버튼은 놓아 두세요)', flush=True)

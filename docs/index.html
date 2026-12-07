@@ -1,0 +1,532 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>토스 프론트 스트림덱</title>
+<meta name="description" content="매장용 토스 결제 단말(토스 프론트)에 LineageOS와 덱 앱을 올려 Mac·Windows의 스트림덱으로 써요.">
+<meta property="og:title" content="토스 프론트 스트림덱">
+<meta property="og:description" content="매장용 토스 결제 단말을 Mac·Windows의 스트림덱으로 써요.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://beomyoonheo.github.io/toss-front-stream-deck/images/hero.png">
+<link rel="icon" href="images/icon.png">
+<style>
+@font-face {
+  font-family: "Black Han Sans";
+  src: url("fonts/black-han-sans.woff2") format("woff2");
+  font-display: swap;
+}
+:root {
+  --plate: #FFFBF0;
+  --ink: #111111;
+  --pink: #FF90E8;
+  --yellow: #FFC900;
+  --mint: #8CF0C4;
+  --blue: #90A8ED;
+  --muted: #4a4741;
+  --line: 3px;
+  --shadow: 6px 6px 0 var(--ink);
+  --radius: 22px;
+  --display: "Black Han Sans", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif;
+  --body: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body {
+  margin: 0;
+  color: var(--ink);
+  font-family: var(--body);
+  font-size: 17px;
+  line-height: 1.65;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  background-color: var(--plate);
+  background-image: radial-gradient(rgba(17, 17, 17, .075) 1.7px, transparent 2px);
+  background-size: 26px 26px;
+}
+img { display: block; max-width: 100%; height: auto; }
+.nowrap { white-space: nowrap; }
+a { color: inherit; }
+code {
+  font-family: var(--mono);
+  font-size: .88em;
+  background: #fff;
+  border: 2px solid var(--ink);
+  border-radius: 7px;
+  padding: 1px 6px;
+  white-space: nowrap;
+}
+:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+.wrap { max-width: 1160px; margin: 0 auto; padding: 0 24px; }
+
+/* 머리 */
+.top { padding: 18px 0; }
+.top .wrap { display: flex; align-items: center; gap: 18px; }
+.brand { display: flex; align-items: center; gap: 10px; text-decoration: none; font-family: var(--display); font-size: 21px; }
+.brand img { width: 40px; height: 40px; }
+.top nav { margin-left: auto; display: flex; align-items: center; gap: 22px; font-weight: 700; font-size: 15px; }
+.top nav a { text-decoration: none; }
+.top nav a:hover { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 4px; }
+
+/* 단추: 키처럼 눌린다 */
+.btn {
+  display: inline-flex; align-items: center; gap: 8px;
+  padding: 12px 20px;
+  font-weight: 800; font-size: 16px; text-decoration: none;
+  background: #fff;
+  border: var(--line) solid var(--ink);
+  border-radius: 14px;
+  box-shadow: 4px 4px 0 var(--ink);
+  transition: transform .08s ease, box-shadow .08s ease;
+}
+.btn:hover { transform: translate(2px, 2px); box-shadow: 2px 2px 0 var(--ink); }
+.btn:active { transform: translate(4px, 4px); box-shadow: 0 0 0 var(--ink); }
+.btn.yellow { background: var(--yellow); }
+.btn.ink { background: var(--ink); color: #fff; }
+.btn.small { padding: 8px 14px; font-size: 14px; border-radius: 12px; box-shadow: 3px 3px 0 var(--ink); }
+.btn svg { width: 18px; height: 18px; }
+
+/* 첫 화면 */
+.hero { padding: 36px 0 80px; }
+.hero .wrap { display: grid; grid-template-columns: .92fr 1.08fr; gap: 48px; align-items: center; }
+.tag {
+  display: inline-block;
+  padding: 4px 12px;
+  font-size: 14px; font-weight: 800;
+  background: var(--mint);
+  border: var(--line) solid var(--ink);
+  border-radius: 999px;
+  transform: rotate(-2deg);
+}
+h1, h2, h3 { font-family: var(--display); font-weight: 400; margin: 0; letter-spacing: -.01em; }
+h1 { font-size: clamp(40px, 5.6vw, 68px); line-height: 1.12; margin: 18px 0 20px; }
+.mark {
+  display: inline-block;
+  padding: 0 .18em;
+  background: var(--pink);
+  border: var(--line) solid var(--ink);
+  border-radius: .22em;
+  box-shadow: 4px 4px 0 var(--ink);
+  transform: rotate(-1.5deg);
+}
+.lead { font-size: 19px; color: var(--muted); margin: 0 0 28px; max-width: 34em; }
+.actions { display: flex; flex-wrap: wrap; gap: 14px; }
+.meta { margin: 22px 0 0; font-size: 14px; color: var(--muted); }
+
+.stage { position: relative; aspect-ratio: 16 / 12.4; }
+.window {
+  position: absolute; right: 0; top: 2%; width: 82%;
+  border: var(--line) solid var(--ink);
+  border-radius: 14px;
+  overflow: hidden;
+  box-shadow: 8px 8px 0 var(--ink);
+  background: #1e1e1e;
+}
+.device {
+  position: absolute; left: 0; bottom: 0; width: 31%;
+  padding: 7% 5.5% 9%;
+  background: #fff;
+  border: var(--line) solid var(--ink);
+  border-radius: 28px;
+  box-shadow: 8px 8px 0 var(--ink);
+}
+.device::before {
+  content: ""; position: absolute; top: 3%; left: 38%; width: 24%; height: 1.4%;
+  background: #d9d4c8; border-radius: 99px;
+}
+.device img { border-radius: 8px; }
+.key { position: absolute; border: var(--line) solid var(--ink); border-radius: 18%; box-shadow: 4px 4px 0 var(--ink); }
+.key.k1 { width: 13%; aspect-ratio: 1; background: var(--yellow); left: 27%; top: 0; transform: rotate(-12deg); }
+.key.k2 { width: 9%; aspect-ratio: 1; background: var(--blue); right: -3%; bottom: 4%; transform: rotate(10deg); }
+
+/* 절 */
+section { padding: 72px 0; }
+.head { max-width: 40em; margin-bottom: 36px; }
+.label {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 44px; height: 44px; padding: 0 10px; margin-bottom: 14px;
+  font-family: var(--display); font-size: 20px;
+  border: var(--line) solid var(--ink);
+  border-radius: 12px;
+  box-shadow: 3px 3px 0 var(--ink);
+}
+h2 { font-size: clamp(30px, 3.8vw, 44px); line-height: 1.2; }
+.head p { color: var(--muted); margin: 12px 0 0; font-size: 18px; }
+
+.card {
+  background: #fff;
+  border: var(--line) solid var(--ink);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 26px;
+}
+.card h3 { font-size: 25px; line-height: 1.3; margin-bottom: 8px; }
+.card p { margin: 0; color: var(--muted); }
+.card .kicker { display: inline-block; align-self: flex-start; font-size: 13px; font-weight: 800; padding: 2px 10px; border: 2px solid var(--ink); border-radius: 999px; margin-bottom: 12px; }
+.shot { margin-top: 20px; border: var(--line) solid var(--ink); border-radius: 12px; overflow: hidden; background: #1e1e1e; }
+
+/* 기능 격자 */
+.features { display: grid; grid-template-columns: repeat(6, 1fr); gap: 26px; }
+.f-editor { grid-column: 1 / 5; grid-row: 1; }
+.f-deck { grid-column: 5 / 7; grid-row: 1; display: flex; flex-direction: column; }
+.f-menu { grid-column: 1 / 5; grid-row: 2 / 4; }
+.f-idle { grid-column: 5 / 7; grid-row: 2; }
+.f-off { grid-column: 5 / 7; grid-row: 3; }
+.f-themes { grid-column: 1 / 7; grid-row: 4; display: grid; grid-template-columns: 1fr 1fr; gap: 0 32px; align-items: center; }
+.f-deck .device-mini {
+  width: 100%; max-width: 250px; margin: auto auto 0; padding: 14px 12px 22px;
+  background: var(--plate); border: var(--line) solid var(--ink); border-radius: 22px;
+}
+.f-deck .device-mini img { border-radius: 6px; margin-top: 16px; }
+.f-deck p { margin-bottom: 22px; }
+.f-themes .shot { margin-top: 0; background: #262626; max-height: 340px; }
+.f-themes .shot img { width: 100%; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; padding: 0; list-style: none; }
+.chips li { font-size: 14px; font-weight: 700; padding: 3px 11px; border: 2px solid var(--ink); border-radius: 999px; background: #fff; }
+.chips li:nth-child(4n+1) { background: var(--pink); }
+.chips li:nth-child(4n+2) { background: var(--yellow); }
+.chips li:nth-child(4n+3) { background: var(--mint); }
+.chips li:nth-child(4n) { background: var(--blue); }
+.bg-yellow { background: var(--yellow); }
+.bg-mint { background: var(--mint); }
+.bg-pink { background: var(--pink); }
+.bg-blue { background: var(--blue); }
+.f-idle p, .f-off p { color: var(--ink); }
+
+/* 동작 구조 */
+.flow { display: grid; grid-template-columns: 1fr 1.25fr 1fr; align-items: center; gap: 0; }
+.node { text-align: center; }
+.node .card { padding: 24px 18px; }
+.node svg { width: 64px; height: 64px; margin: 0 auto 10px; display: block; }
+.node h3 { font-size: 23px; }
+.node p { font-size: 15px; }
+.wire { position: relative; padding: 0 6px; }
+.wire .line { border-top: 4px dashed var(--ink); margin: 0 -6px; }
+.wire .wifi {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  width: 64px; height: 64px; display: grid; place-items: center;
+  background: var(--yellow); border: var(--line) solid var(--ink); border-radius: 50%;
+}
+.wire .wifi svg { width: 34px; height: 34px; }
+.wire .msg { font-size: 14px; font-weight: 800; text-align: center; margin: 0; }
+.wire .msg.up { margin-bottom: 44px; }
+.wire .msg.down { margin-top: 44px; }
+.steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 26px; margin-top: 44px; padding: 0; list-style: none; counter-reset: s; }
+.steps li { counter-increment: s; }
+.steps li .card { height: 100%; }
+.steps li .card::before {
+  content: counter(s);
+  display: inline-grid; place-items: center;
+  width: 40px; height: 40px; margin-bottom: 12px;
+  font-family: var(--display); font-size: 20px;
+  background: var(--blue); border: var(--line) solid var(--ink); border-radius: 11px;
+}
+.steps h3 { font-size: 22px; }
+
+/* 기종 */
+.models { display: grid; grid-template-columns: repeat(3, 1fr); gap: 26px; }
+.model h3 { font-size: 26px; }
+.model .gen { font-weight: 800; margin: 2px 0 14px; color: var(--ink); }
+.model dl { margin: 0 0 18px; display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; font-size: 15px; }
+.model dt { color: var(--muted); }
+.model dd { margin: 0; font-weight: 700; }
+.state { display: block; padding: 10px 14px; border: 2px solid var(--ink); border-radius: 12px; font-size: 15px; font-weight: 700; line-height: 1.5; }
+.after { margin-top: 22px; color: var(--muted); font-size: 15px; }
+
+/* 설치 */
+.install { display: grid; grid-template-columns: repeat(3, 1fr); gap: 26px; counter-reset: i; padding: 0; list-style: none; }
+.install li { counter-increment: i; }
+.install .card { height: 100%; display: flex; flex-direction: column; }
+.install .num {
+  width: 64px; height: 64px; display: grid; place-items: center; margin-bottom: 16px;
+  font-family: var(--display); font-size: 30px;
+  border: var(--line) solid var(--ink); border-radius: 16px; box-shadow: 4px 4px 0 var(--ink);
+}
+.install p { margin-bottom: 18px; }
+.install .btn { margin-top: auto; align-self: flex-start; }
+.warn {
+  display: flex; gap: 18px; align-items: flex-start;
+  margin-top: 40px; padding: 24px 26px;
+  background: var(--yellow);
+  border: var(--line) solid var(--ink);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+.warn svg { flex: none; width: 44px; height: 44px; }
+.warn strong { display: block; font-family: var(--display); font-weight: 400; font-size: 23px; line-height: 1.35; margin-bottom: 4px; }
+.warn p { margin: 0; }
+
+/* 바닥 */
+footer { padding: 56px 0 64px; border-top: var(--line) solid var(--ink); background: #fff; }
+footer .wrap { display: grid; grid-template-columns: 1.2fr 1fr; gap: 32px; }
+footer .note { color: var(--muted); font-size: 15px; margin: 14px 0 0; }
+footer ul { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 10px 24px; font-weight: 700; }
+footer ul a { text-decoration: none; }
+footer ul a:hover { text-decoration: underline; text-underline-offset: 4px; }
+
+@media (max-width: 1000px) {
+  .hero .wrap { grid-template-columns: 1fr; gap: 40px; }
+  .key.k2 { right: 0; }
+  .features { grid-template-columns: 1fr 1fr; }
+  .f-editor { grid-column: 1 / 3; grid-row: 1; }
+  .f-deck { grid-column: 1; grid-row: 2 / 4; }
+  .f-idle { grid-column: 2; grid-row: 2; }
+  .f-off { grid-column: 2; grid-row: 3; }
+  .f-menu { grid-column: 1 / 3; grid-row: 4; }
+  .f-themes { grid-column: 1 / 3; grid-row: 5; }
+  .models, .steps, .install { grid-template-columns: 1fr; }
+  .flow { grid-template-columns: 1fr; gap: 0; max-width: 460px; margin: 0 auto; }
+  .wire { height: 170px; display: flex; flex-direction: column; justify-content: center; align-items: center; }
+  .wire .line { position: absolute; left: 50%; top: 0; bottom: 0; border-top: 0; border-left: 4px dashed var(--ink); margin: 0; }
+  .wire .msg { position: relative; z-index: 1; background: var(--plate); padding: 2px 8px; }
+  .wire .msg.up { margin: 0 0 76px; }
+  .wire .msg.down { margin: 0; }
+}
+@media (max-width: 640px) {
+  body { font-size: 16px; }
+  .wrap { padding: 0 18px; }
+  .top nav a:not(.btn) { display: none; }
+  .hero { padding: 20px 0 56px; }
+  .lead { font-size: 17px; }
+  section { padding: 52px 0; }
+  .features { grid-template-columns: 1fr; gap: 22px; }
+  .features > .card { grid-column: auto; grid-row: auto; }
+  .f-themes { grid-template-columns: 1fr; }
+  .f-themes .shot { margin-top: 20px; }
+  .card { padding: 22px; }
+  .warn { flex-direction: column; gap: 10px; }
+  footer .wrap { grid-template-columns: 1fr; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .btn { transition: none; }
+}
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="#"><img src="images/icon.png" alt="" width="40" height="40">TF Deck</a>
+    <nav aria-label="페이지 안 이동">
+      <a href="#features">할 수 있는 것</a>
+      <a href="#how">연결 방식</a>
+      <a href="#models">지원 기종</a>
+      <a href="#install">설치</a>
+      <a class="btn small" href="https://github.com/BeomyoonHeo/toss-front-stream-deck">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+<div class="hero">
+  <div class="wrap">
+    <div>
+      <span class="tag">비공식 개인 프로젝트</span>
+      <h1>토스 프론트를 PC의 <span class="mark">스트림덱</span>으로 써요</h1>
+      <p class="lead">매장 계산대에 놓던 토스 결제 단말에 LineageOS와 덱 앱을 올려요. 덱의 키를 누르면 같은 Wi-Fi에 있는 Mac이나 Windows에서 앱이 열리고 소리가 바뀌어요.</p>
+      <div class="actions">
+        <a class="btn yellow" href="https://github.com/BeomyoonHeo/toss-front-stream-deck/releases">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>
+          내려받기
+        </a>
+        <a class="btn" href="https://github.com/BeomyoonHeo/toss-front-stream-deck/blob/main/docs/install.md">설치 안내</a>
+        <a class="btn ink" href="https://github.com/BeomyoonHeo/toss-front-stream-deck">GitHub</a>
+      </div>
+      <p class="meta">PC 프로그램은 macOS 14 이상, Windows 10(2004 이상)·11에서 돌아요.</p>
+    </div>
+    <div class="stage" aria-label="Mac 설정 앱과 토스 프론트 덱 화면">
+      <span class="key k1" aria-hidden="true"></span>
+      <div class="window"><img src="images/mac-editor.png" width="1470" height="1098" alt="Mac 설정 앱. 왼쪽 앱 목록, 가운데 덱 그림, 오른쪽 테마 목록이 있어요."></div>
+      <div class="device"><img src="images/deck-portrait.png" width="800" height="1280" alt="신스웨이브 테마의 덱 화면. 위쪽에 CPU·메모리 같은 시스템 위젯, 아래에 앱 키가 있어요."></div>
+      <span class="key k2" aria-hidden="true"></span>
+    </div>
+  </div>
+</div>
+
+<section id="features">
+  <div class="wrap">
+    <div class="head">
+      <span class="label bg-pink" aria-hidden="true">1</span>
+      <h2>할 수 있는 것</h2>
+      <p>키 배치와 테마는 PC 설정 앱에서 정하고, 덱은 누르는 데 집중해요.</p>
+    </div>
+    <div class="features">
+      <article class="card f-editor">
+        <span class="kicker bg-yellow">PC에서 편집</span>
+        <h3>고치면 바로 덱에 보여요</h3>
+        <p>왼쪽 목록의 앱이나 위젯을 덱 그림에 끌어 놓아요. 저장 단추가 없고, 바꾼 것은 그때그때 덱으로 가요. 덱이 꺼져 있으면 기다렸다가 연결되면 보내요.</p>
+        <div class="shot"><img src="images/mac-editor.png" width="1470" height="1098" loading="lazy" alt="Mac 설정 앱의 편집 화면"></div>
+      </article>
+
+      <article class="card f-deck">
+        <span class="kicker bg-pink">키와 위젯</span>
+        <h3>누르면 PC가 움직여요</h3>
+        <p>앱 키는 그 앱을 열어요. 볼륨·마이크·재생 키와 음악 위젯, 시스템 위젯을 원하는 크기로 놓아요. 시스템 위젯은 CPU·메모리·GPU·디스크처럼 그 PC에서 읽을 수 있는 값만 보여 줘요.</p>
+        <div class="device-mini"><img src="images/deck-portrait.png" width="800" height="1280" loading="lazy" alt="덱 화면. 시스템 위젯과 앱 키 아홉 개"></div>
+      </article>
+
+      <article class="card f-menu">
+        <span class="kicker bg-mint">덱 메뉴</span>
+        <h3>왼쪽 손잡이를 누르면 메뉴가 열려요</h3>
+        <p>화면 미러링, 소리 크기, 화면 방향, Wi-Fi 설정을 덱에서 바로 다뤄요. 화면 미러링은 PC 화면 전체나 창 하나를 골라 덱에 띄워요. 키를 길게 누르면 덱에서도 키를 옮기고 크기를 바꿀 수 있어요.</p>
+        <div class="shot"><img src="images/deck-menu.png" width="1280" height="800" loading="lazy" alt="가로로 놓은 덱의 손잡이 메뉴. 홈, 화면 미러링, 소리 크기, 화면 방향 항목이 보여요."></div>
+      </article>
+
+
+      <article class="card f-idle bg-yellow">
+        <h3>대기 화면</h3>
+        <p>사진, GIF, 동영상을 대기 화면으로 써요. 마지막으로 누른 뒤 정한 시간(10초~60분)이 지나면 떠요. 비율이 많이 다른 사진은 자르지 않고 남는 자리를 흐린 그림으로 채워요.</p>
+      </article>
+
+      <article class="card f-off bg-mint">
+        <h3>PC와 같이 꺼져요</h3>
+        <p>PC 화면이 꺼지거나 PC가 잠자기에 들어가면 덱 화면도 꺼져요. 덱은 깨어 있어서 PC가 돌아오면 바로 다시 연결돼요.</p>
+      </article>
+
+      <article class="card f-themes">
+        <div>
+        <span class="kicker bg-blue">테마</span>
+        <h3>테마는 17가지예요</h3>
+        <p>설정 앱에서 테마 위에 마우스를 올리면 미리 보고, 누르면 덱에 적용돼요.</p>
+        <ul class="chips" aria-label="테마 이름">
+          <li>형광 표시창</li><li>조종석</li><li>전자잉크</li><li>팝</li><li>레트로 PC</li><li>도트 LCD</li>
+          <li>키패드</li><li>앰버 단말기</li><li>하이파이</li><li>우주선 콘솔</li><li>신시사이저</li><li>청사진</li>
+          <li>리소 인쇄</li><li>단청</li><li>노선도</li><li>신스웨이브</li><li>아쿠아</li>
+        </ul>
+        </div>
+        <div class="shot"><img src="images/themes.png" width="514" height="1202" loading="lazy" alt="설정 앱의 테마 목록. 테마마다 작은 미리 보기가 있어요."></div>
+      </article>
+    </div>
+  </div>
+</section>
+
+<section id="how">
+  <div class="wrap">
+    <div class="head">
+      <span class="label bg-yellow" aria-hidden="true">2</span>
+      <h2>같은 Wi-Fi로 이어져요</h2>
+      <p>선은 처음 설치할 때만 써요. 그 뒤로 덱과 PC는 같은 공유기 안에서 서로를 찾아요.</p>
+    </div>
+
+    <div class="flow">
+      <div class="node">
+        <div class="card bg-pink">
+          <svg viewBox="0 0 64 64" aria-hidden="true"><rect x="16" y="4" width="32" height="56" rx="7" fill="#fff" stroke="#111" stroke-width="4"/><rect x="21" y="12" width="9" height="9" rx="2" fill="#FFC900" stroke="#111" stroke-width="2.5"/><rect x="34" y="12" width="9" height="9" rx="2" fill="#8CF0C4" stroke="#111" stroke-width="2.5"/><rect x="21" y="25" width="9" height="9" rx="2" fill="#90A8ED" stroke="#111" stroke-width="2.5"/><rect x="34" y="25" width="9" height="9" rx="2" fill="#FF90E8" stroke="#111" stroke-width="2.5"/></svg>
+          <h3>덱</h3>
+          <p>LineageOS를 올린 토스 프론트에서 덱 앱이 돌아요.</p>
+        </div>
+      </div>
+      <div class="wire">
+        <p class="msg up">키를 누르면 PC로</p>
+        <div class="line" aria-hidden="true"></div>
+        <span class="wifi" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#111" stroke-width="2.6" stroke-linecap="round"><path d="M2.5 9a14 14 0 0 1 19 0M6 12.6a9 9 0 0 1 12 0M9.4 16.1a4 4 0 0 1 5.2 0"/><circle cx="12" cy="19.4" r="1.2" fill="#111"/></svg></span>
+        <p class="msg down">소리 크기·곡 정보·CPU 값은 덱으로</p>
+      </div>
+      <div class="node">
+        <div class="card bg-blue">
+          <svg viewBox="0 0 64 64" aria-hidden="true"><rect x="8" y="10" width="48" height="32" rx="5" fill="#fff" stroke="#111" stroke-width="4"/><path d="M3 50h58" stroke="#111" stroke-width="5" stroke-linecap="round"/><path d="M26 22l9 6-9 6z" fill="#111"/></svg>
+          <h3>PC 프로그램</h3>
+          <p>Mac·Windows에서 로그인하면 뒤에서 떠 있어요. 설정 창을 닫아도 키가 동작해요.</p>
+        </div>
+      </div>
+    </div>
+
+    <ol class="steps">
+      <li><div class="card"><h3>같은 Wi-Fi에 두어요</h3><p>덱과 PC를 같은 공유기에 연결해요. 공유기가 기기 찾기를 막으면 덱 메뉴에 나온 주소를 PC에 직접 넣어요.</p></div></li>
+      <li><div class="card"><h3>숫자 여섯 자리를 맞춰요</h3><p>PC 설정 앱에서 덱을 고르면 덱과 PC에 같은 숫자 여섯 자리가 떠요. PC에서 같아요, 덱에서 연결을 누르면 끝이에요.</p></div></li>
+      <li><div class="card"><h3>주고받는 내용은 암호화해요</h3><p>연결한 뒤에는 덱과 PC가 모든 메시지를 암호화해요. 같은 Wi-Fi의 다른 기기는 키 이름, 곡 정보, 미러링 화면을 볼 수 없어요.</p></div></li>
+    </ol>
+  </div>
+</section>
+
+<section id="models">
+  <div class="wrap">
+    <div class="head">
+      <span class="label bg-mint" aria-hidden="true">3</span>
+      <h2>지원 기종</h2>
+      <p>실제 기기에서 확인한 범위가 기종마다 달라요. 확인하지 않은 것은 확인하지 않았다고 적어 두었어요.</p>
+    </div>
+    <div class="models">
+      <article class="card model">
+        <h3>PLF02WH</h3>
+        <p class="gen">프론트 1.5세대</p>
+        <dl><dt>순정 펌웨어</dt><dd>빌드 799</dd><dt>설치하는 OS</dt><dd>LineageOS 18.1</dd></dl>
+        <span class="state bg-mint">설치부터 덱 앱, Mac·Windows 연결까지 실제 기기에서 확인했어요.</span>
+      </article>
+      <article class="card model">
+        <h3>PLF00WH</h3>
+        <p class="gen">프론트 1세대</p>
+        <dl><dt>순정 펌웨어</dt><dd>빌드 799</dd><dt>설치하는 OS</dt><dd>LineageOS 18.1</dd></dl>
+        <span class="state bg-yellow">백업까지 확인했어요. 설치와 덱 앱은 아직 확인하지 않았어요.</span>
+      </article>
+      <article class="card model">
+        <h3>PLF20WH</h3>
+        <p class="gen">프론트 2세대</p>
+        <dl><dt>순정 펌웨어</dt><dd>ABL 2025-05-09</dd><dt>설치하는 OS</dt><dd>LineageOS 23.2, Google Play 포함</dd></dl>
+        <span class="state bg-blue">기기 한 대에서 OS 설치와 첫 부팅까지 확인했어요. 덱 앱은 아직 확인하지 않았어요.</span>
+      </article>
+    </div>
+    <p class="after">토스 터미널(PLT01WH) 같은 다른 기기는 지원하지 않아요. 기능별로 확인한 범위는 <a href="https://github.com/BeomyoonHeo/toss-front-stream-deck/blob/main/docs/tested.md">확인한 범위</a> 문서에 있어요.</p>
+  </div>
+</section>
+
+<section id="install">
+  <div class="wrap">
+    <div class="head">
+      <span class="label bg-blue" aria-hidden="true">4</span>
+      <h2>세 단계로 설치해요</h2>
+      <p>Windows PC나 Mac 한 대와 데이터용 <span class="nowrap">micro-USB</span> 케이블이 있으면 돼요.</p>
+    </div>
+    <ol class="install">
+      <li><div class="card">
+        <span class="num bg-pink">1</span>
+        <h3>기기에 OS 설치</h3>
+        <p>설치 도구로 기기를 백업하고, 그 백업으로 설치 이미지를 만들어 써요. 1·1.5세대는 MaskROM, 2세대는 EDL 모드로 연결해요.</p>
+        <a class="btn small" href="https://github.com/BeomyoonHeo/toss-front-stream-deck/blob/main/docs/install.md">설치 안내</a>
+      </div></li>
+      <li><div class="card">
+        <span class="num bg-yellow">2</span>
+        <h3>덱 앱 설치</h3>
+        <p><code>python tf.py kiosk</code> 를 실행하면 배포된 덱 앱을 받아 설치하고, 기기를 덱 앱에 고정해요.</p>
+        <a class="btn small" href="https://github.com/BeomyoonHeo/toss-front-stream-deck/blob/main/docs/install.md">덱 앱 설치</a>
+      </div></li>
+      <li><div class="card">
+        <span class="num bg-mint">3</span>
+        <h3>PC 프로그램 설치</h3>
+        <p>Mac은 <code>TFDeck.dmg</code>, Windows는 <code>TFDeckSetup.exe</code> 를 받아 설치하고 덱과 페어링해요.</p>
+        <a class="btn small" href="https://github.com/BeomyoonHeo/toss-front-stream-deck/blob/main/docs/pc.md">PC와 연결</a>
+      </div></li>
+    </ol>
+
+    <div class="warn" role="note">
+      <svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 4 45 42H3Z" fill="#fff" stroke="#111" stroke-width="4" stroke-linejoin="round"/><path d="M24 18v11" stroke="#111" stroke-width="5" stroke-linecap="round"/><circle cx="24" cy="35.5" r="2.8" fill="#111"/></svg>
+      <div>
+        <strong>설치하면 결제 기능과 기기의 앱·데이터가 지워져요.</strong>
+        <p>시작하기 전에 설치 도구로 본인 기기의 전체 백업을 받으세요. 설치 이미지는 그 기기의 백업으로 만들고, 그 기기에만 써요.</p>
+      </div>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div>
+      <a class="brand" href="#"><img src="images/icon.png" alt="" width="40" height="40">토스 프론트 스트림덱</a>
+      <p class="note">개인이 만든 비공식 프로젝트예요. 토스와 관계없어요. 제목 글꼴은 Black Han Sans(<a href="fonts/OFL.txt">SIL Open Font License 1.1</a>)예요.</p>
+    </div>
+    <ul>
+      <li><a href="https://github.com/BeomyoonHeo/toss-front-stream-deck/releases">내려받기</a></li>
+      <li><a href="https://github.com/BeomyoonHeo/toss-front-stream-deck/blob/main/docs/install.md">설치 안내</a></li>
+      <li><a href="https://github.com/BeomyoonHeo/toss-front-stream-deck/blob/main/docs/pc.md">PC와 연결</a></li>
+      <li><a href="https://github.com/BeomyoonHeo/toss-front-stream-deck/blob/main/docs/troubleshooting.md">문제 해결</a></li>
+      <li><a href="https://github.com/BeomyoonHeo/toss-front-stream-deck/blob/main/docs/tested.md">확인한 범위</a></li>
+      <li><a href="https://github.com/BeomyoonHeo/toss-front-stream-deck">GitHub</a></li>
+    </ul>
+  </div>
+</footer>
+
+</body>
+</html>
