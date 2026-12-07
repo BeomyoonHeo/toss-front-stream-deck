@@ -78,7 +78,7 @@ public sealed class KeyPopover : Stack
         }
         title.Text = original;
         kind.Text = $"{(widget is null ? "앱" : "위젯")} · {key.W}×{key.H}";
-        naming.Visibility = key.Action.Kind == ActionKind.Media ? Visibility.Collapsed : Visibility.Visible;
+        naming.Visibility = key.Action.Kind is ActionKind.Media or ActionKind.System ? Visibility.Collapsed : Visibility.Visible;
         name.Placeholder = original;
         // 처음 열 때만 채운다. 치는 동안에는 덮지 않는다.
         if (!filled)

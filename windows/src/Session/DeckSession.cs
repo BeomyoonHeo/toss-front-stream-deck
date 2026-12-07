@@ -80,8 +80,13 @@ public abstract record Outbound
     /// <summary>음악 재생 상태. null 이면 재생 중인 것이 없다. 새 앨범 그림이면 그림을 먼저 보낸다.</summary>
     public sealed record MediaOut(MediaInfo? Media) : Outbound;
 
+    /// <summary>시스템 위젯의 칸 전부. 바뀔 때만, 1초에 한 번을 넘지 않게 보낸다.</summary>
+    public sealed record StatsOut(IReadOnlyList<Stat> Items) : Outbound;
+
     /// <summary>덱의 <c>edit</c> 에 대한 답. 받아들였으면 새 내용이고, 확인을 통과하지 못했으면 null 이다.</summary>
     public sealed record Edited(Content? Content) : Outbound;
+
+    public sealed record MirrorOut(MirrorMessage Message) : Outbound;
 }
 
 /// <summary>
@@ -104,13 +109,20 @@ public sealed class Handlers
     /// <summary>덱에서 편집한 배치. <c>base</c> 는 이미 확인했다. 답은 outbound 의 <see cref="Outbound.Edited"/> 로 한다.</summary>
     public Action<IReadOnlyList<IReadOnlyList<Placement>>> Edited { get; set; } = _ => { };
 
+    /// <summary>덱 메뉴에서 세로·가로를 바꿨다. 바꿨으면 outbound 의 <see cref="Outbound.ContentOut"/> 로 새 배치를 보낸다.</summary>
+    public Action<bool> Rotate { get; set; } = _ => { };
+
     /// <summary>ping 을 보내고 pong 을 받기까지 걸린 시간</summary>
     public Action<TimeSpan> Pong { get; set; } = _ => { };
+
+    /// <summary>미러링 요청. 답은 outbound 의 <see cref="Outbound.MirrorOut"/> 로 한다.</summary>
+    public Action<MirrorRequest> Mirror { get; set; } = _ => { };
 }
 
 /// <summary>연결 직후 덱에 보내는 전부. 덱은 끊길 때 상태를 버리므로 매번 다시 보낸다.</summary>
 /// <param name="Updates">상태가 있는 키의 지금 모양</param>
-public sealed record Content(Layout Layout, IReadOnlyList<Update> Updates, MediaInfo? Media);
+/// <param name="Stats">시스템 위젯의 칸. 비어 있으면 보내지 않는다.</param>
+public sealed record Content(Layout Layout, IReadOnlyList<Update> Updates, MediaInfo? Media, IReadOnlyList<Stat>? Stats = null);
 
 /// <param name="Silence">이 시간 동안 아무것도 받지 못하면 끊긴 것으로 본다</param>
 public sealed record Timing(TimeSpan Ping, TimeSpan Silence)
@@ -273,6 +285,7 @@ public sealed class DeckSession
         {
             foreach (var update in state.Updates) await SendAsync(new Outgoing.UpdateMessage(update), token).ConfigureAwait(false);
             await SendMedia(state.Media, token).ConfigureAwait(false);
+            if (state.Stats is { Count: > 0 } stats) await SendAsync(new Outgoing.StatsMessage(stats), token).ConfigureAwait(false);
         }
 
         async Task ReceiveLoop(CancellationToken token)
@@ -319,6 +332,12 @@ public sealed class DeckSession
                         handlers.Edited(pages);
                         break;
                     }
+                    case Incoming.Rotate { Landscape: var landscape }:
+                        handlers.Rotate(landscape);
+                        break;
+                    case Incoming.Mirror { Request: var request }:
+                        handlers.Mirror(request);
+                        break;
                     case Incoming.Pong:
                     {
                         long? sent;
@@ -352,6 +371,9 @@ public sealed class DeckSession
                     case Outbound.MediaOut { Media: var media }:
                         await SendMedia(media, token).ConfigureAwait(false);
                         break;
+                    case Outbound.StatsOut { Items: var items }:
+                        await SendAsync(new Outgoing.StatsMessage(items), token).ConfigureAwait(false);
+                        break;
                     case Outbound.Edited { Content: null }:
                         await SendAsync(new Outgoing.EditResult(false, "invalid"), token).ConfigureAwait(false);
                         break;
@@ -359,6 +381,9 @@ public sealed class DeckSession
                         await SendAsync(new Outgoing.EditResult(true, null), token).ConfigureAwait(false);
                         await SendLayout(edited.Layout, token).ConfigureAwait(false);
                         await SendState(edited, token).ConfigureAwait(false);
+                        break;
+                    case Outbound.MirrorOut { Message: var mirror }:
+                        await SendAsync(new Outgoing.Mirror(mirror), token).ConfigureAwait(false);
                         break;
                 }
             }

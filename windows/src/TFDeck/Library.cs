@@ -178,7 +178,7 @@ public sealed class LibraryView : DockPanel
         var keys = editor.Keys;
         var onDeck = new HashSet<string>(keys.Where(k => k.Action.Kind == ActionKind.App).Select(k => k.Action.Path ?? ""), StringComparer.OrdinalIgnoreCase);
         // 이름을 치는 동안처럼 목록에 드러나지 않는 변경에는 다시 만들지 않는다
-        var next = $"{tab}|{query}|{library.Apps.GetHashCode()}|{editor.HasMedia}|{string.Join("\n", onDeck.Order())}";
+        var next = $"{tab}|{query}|{library.Apps.GetHashCode()}|{editor.Has(ActionKind.Media)}|{editor.Has(ActionKind.System)}|{string.Join("\n", onDeck.Order())}";
         if (next == shown) return;
         shown = next;
         list.Children.Clear();
@@ -204,8 +204,8 @@ public sealed class LibraryView : DockPanel
         list.Children.Add(Section("PC 상태와 조작"));
         foreach (var widget in WidgetInfo.All.Where(w => query.Length == 0 || w.Action.DefaultLabel().Contains(query, StringComparison.CurrentCultureIgnoreCase)))
         {
-            var media = widget.Action.Kind == ActionKind.Media;
-            var name = Ui.HStack(4, Ui.Text(widget.Action.DefaultLabel()), media ? Ui.Text("2×2", 11).Secondary() : null);
+            var size = WidgetInfo.Size(widget.Action);
+            var name = Ui.HStack(4, Ui.Text(widget.Action.DefaultLabel()), size != (1, 1) ? Ui.Text($"{size.W}×{size.H}", 11).Secondary() : null);
             var detail = Ui.Caption(widget.Short).With(t =>
             {
                 t.LineHeight = 16;
@@ -213,7 +213,7 @@ public sealed class LibraryView : DockPanel
                 t.TextTrimming = TextTrimming.CharacterEllipsis;
             });
             list.Children.Add(Row(AppLibrary.WidgetIcon(widget.Symbol, 22), Ui.VStack(1, name, detail), new LibraryItem.Widget(widget.Action),
-                onDeck: media && editor.HasMedia));
+                onDeck: widget.Single && editor.Has(widget.Action.Kind)));
         }
         list.Children.Add(Ui.Caption("놓은 뒤에 키를 누르고 오른쪽 아래 손잡이를 끌면 크기가 바뀌어요. 겹치는 키는 옆으로 비켜요.")
             .With(t => t.Margin = new Thickness(12, 12, 12, 0)));

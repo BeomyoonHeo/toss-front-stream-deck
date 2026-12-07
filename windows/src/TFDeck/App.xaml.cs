@@ -9,6 +9,7 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using TFDeck.Control;
 
 namespace TFDeck.App;
 
@@ -36,6 +37,7 @@ public partial class App : Application
 
     private static Mutex? instance;
     private static EventWaitHandle? showRequest;
+    private static EventWaitHandle? quitRequest;
     private static SettingsWindow? settings;
     private static HelpWindow? help;
     private static OnboardingWindow? onboarding;
@@ -54,6 +56,7 @@ public partial class App : Application
         MainWindow = new MainWindow();
         MainWindow.Show();
         Background.EnableOnFirstLaunch();
+        Background.StartIfStopped();
         Editor.Connect();
         Library.Load();
         ScheduleSnapshot();
@@ -78,6 +81,9 @@ public partial class App : Application
             return false;
         }
         ThreadPool.RegisterWaitForSingleObject(showRequest, (_, _) => Dispatcher.BeginInvoke(BringToFront), null, Timeout.Infinite, executeOnlyOnce: false);
+        // 알림 영역 아이콘에서 TF Deck 을 끝내면 이 앱도 닫는다
+        quitRequest = new EventWaitHandle(false, EventResetMode.AutoReset, ControlPipe.AppQuitEventName);
+        ThreadPool.RegisterWaitForSingleObject(quitRequest, (_, _) => Dispatcher.BeginInvoke(() => Shutdown()), null, Timeout.Infinite, executeOnlyOnce: true);
         return true;
     }
 

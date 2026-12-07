@@ -12,16 +12,12 @@ namespace TFDeck.Tests;
 
 /// <summary>
 /// 저장소의 <c>protocol/fixtures</c>. 세 구현이 같은 파일로 시험한다.
-/// Windows 프로그램은 규격 v4 를 먼저 따르므로, v4 에서 바뀐 파일은 <c>windows/tests/fixtures</c> 의 것을 먼저 쓴다.
-/// 저장소의 protocol 이 v4 가 되면 그 폴더를 지운다.
 /// </summary>
 internal static class Fixture
 {
     public static readonly string Root = FindRoot();
-    private static readonly string V4 = Path.GetFullPath(Path.Combine(Root, "..", "..", "windows", "tests", "fixtures"));
 
-    public static byte[] Data(string name) =>
-        File.ReadAllBytes(File.Exists(Path.Combine(V4, name)) ? Path.Combine(V4, name) : Path.Combine(Root, name));
+    public static byte[] Data(string name) => File.ReadAllBytes(Path.Combine(Root, name));
     public static JsonObject Object(string name) => JsonNode.Parse(Data(name))!.AsObject();
     public static string String(string name, string field) => (string)Object(name)[field]!;
     public static byte[] Bytes(string name, string field) => Convert.FromBase64String(String(name, field));

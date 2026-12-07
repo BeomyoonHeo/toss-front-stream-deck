@@ -460,7 +460,7 @@ private struct PartsDiagram: View {
         HStack(alignment: .top, spacing: 0) {
             node("rectangle.portrait", "덱 앱", "토스 프론트", "키를 그리고 누름을 Mac에 보내요. 기기는 이 앱에 고정돼요.")
             edge("Wi-Fi")
-            node("moon.fill", "백그라운드 프로그램", "Mac · 늘 켜짐", "덱과의 연결을 맡아요. 로그인하면 저절로 시작하고, 멈추면 다시 떠요.")
+            node("moon.fill", "백그라운드 프로그램", "Mac · 늘 켜짐", "덱과의 연결을 맡아요. 로그인하면 저절로 시작하고, 오류로 멈추면 다시 떠요.")
             edge("Mac 안")
             node("macwindow", "설정 앱", "Mac · 꾸밀 때만", "키를 넣고 꾸미는 창이에요. 닫아도 덱은 계속 동작해요.")
         }

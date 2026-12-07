@@ -41,7 +41,8 @@ public sealed class Store
         return made.Id;
     }
 
-    public Profile? Profile() => Read<Profile>("profile.json");
+    /// <summary>예전의 CPU·메모리 키는 시스템 위젯 하나로 바꿔 읽는다. 저장은 다음에 바꿀 때 한다.</summary>
+    public Profile? Profile() => Read<Profile>("profile.json")?.MergingSystem();
 
     public void Save(Profile profile) => Write(profile, "profile.json");
 
@@ -157,8 +158,7 @@ public static class StarterProfile
         new Key("volume", KeyAction.Volume, 1, 0),
         new Key("volume-up", KeyAction.VolumeUp, 2, 0),
         new Key("mic", KeyAction.Mic, 0, 1),
-        new Key("cpu", KeyAction.Cpu, 1, 1),
-        new Key("memory", KeyAction.Memory, 2, 1),
+        new Key("system", KeyAction.System, 1, 1, W: 2),
         new Key("edge", KeyAction.App(@"shell:AppsFolder\MSEdge"), 0, 2, Label: "Edge"),
         new Key("explorer", KeyAction.App(@"shell:AppsFolder\Microsoft.Windows.Explorer"), 1, 2, Label: "파일 탐색기"),
         new Key("settings", KeyAction.App(@"shell:AppsFolder\windows.immersivecontrolpanel_cw5n1h2txyewy!microsoft.windows.immersivecontrolpanel"), 2, 2, Label: "설정"),

@@ -35,6 +35,7 @@ public static class Codec
             Outgoing.Asset m => new() { ["type"] = "asset", ["hash"] = m.Hash, ["data"] = Convert.ToBase64String(m.Data) },
             Outgoing.UpdateMessage m => UpdateObject(m.Update),
             Outgoing.MediaMessage m => new() { ["type"] = "media", ["session"] = m.Media is null ? null : MediaObject(m.Media) },
+            Outgoing.StatsMessage m => new() { ["type"] = "stats", ["items"] = m.Items.Select(StatObject).ToList() },
             Outgoing.Chunk m => new()
             {
                 ["type"] = "chunk", ["hash"] = m.Hash, ["offset"] = m.Offset, ["data"] = Convert.ToBase64String(m.Data),
@@ -42,6 +43,7 @@ public static class Codec
             Outgoing.EditResult m => m.Reason is null
                 ? new() { ["type"] = "edit_result", ["accepted"] = m.Accepted }
                 : new() { ["type"] = "edit_result", ["accepted"] = m.Accepted, ["reason"] = m.Reason },
+            Outgoing.Mirror m => MirrorObject(m.Message),
             Outgoing.Ping => new() { ["type"] = "ping" },
             Outgoing.Error m => new() { ["type"] = "error", ["code"] = m.Code, ["message"] = m.Message },
             _ => throw new ArgumentOutOfRangeException(nameof(message)),
@@ -110,6 +112,16 @@ public static class Codec
                         }).ToValueList();
                     }).ToValueList();
                     return new Incoming.Edit(o.String("base"), pages);
+                case "rotate":
+                    return new Incoming.Rotate(o.Bool("landscape"));
+                case "mirror_sources":
+                    return new Incoming.Mirror(new MirrorRequest.Sources());
+                case "mirror_start":
+                    return new Incoming.Mirror(new MirrorRequest.Start(o.Int("stream"), o.String("source"), o.Int("max_px")));
+                case "mirror_ack":
+                    return new Incoming.Mirror(new MirrorRequest.Ack(o.Int("stream"), o.Int("seq")));
+                case "mirror_stop":
+                    return new Incoming.Mirror(new MirrorRequest.Stop(o.Int("stream")));
                 case "pong":
                     return new Incoming.Pong();
                 case "error":
@@ -133,6 +145,7 @@ public static class Codec
                 {
                     var k = With(Fields(key.Appearance), ("id", key.Id), ("x", key.X), ("y", key.Y), ("w", key.W), ("h", key.H));
                     if (key.Media) k["kind"] = "media";
+                    if (key.System) k["kind"] = "system";
                     return k;
                 }).ToList(),
             }).ToList(),
@@ -182,6 +195,48 @@ public static class Codec
         if (m.DurationMs is { } duration) o["duration_ms"] = duration;
         return o;
     }
+
+    private static Dictionary<string, object?> StatObject(Stat s)
+    {
+        var o = new Dictionary<string, object?> { ["id"] = s.Id, ["label"] = s.Label, ["value"] = s.Value };
+        if (s.Level is { } level) o["level"] = level;
+        return o;
+    }
+
+    private static Dictionary<string, object?> MirrorObject(MirrorMessage message) => message switch
+    {
+        MirrorMessage.Sources m => new()
+        {
+            ["type"] = "mirror_sources",
+            ["allowed"] = m.Allowed,
+            ["sources"] = m.List.Select(source =>
+            {
+                var o = new Dictionary<string, object?>
+                {
+                    ["id"] = source.Id,
+                    ["kind"] = source.Kind == MirrorSourceKind.Display ? "display" : "window",
+                    ["name"] = source.Name,
+                    ["width"] = source.Width,
+                    ["height"] = source.Height,
+                };
+                if (source.App is { } app) o["app"] = app;
+                if (source.Icon is { } icon) o["icon"] = icon;
+                if (source.Thumb is { } thumb) o["thumb"] = Convert.ToBase64String(thumb);
+                return o;
+            }).ToList(),
+        },
+        MirrorMessage.Playing m => new()
+        {
+            ["type"] = "mirror_state", ["stream"] = m.Stream, ["state"] = "playing", ["width"] = m.Width, ["height"] = m.Height,
+        },
+        MirrorMessage.Denied m => new() { ["type"] = "mirror_state", ["stream"] = m.Stream, ["state"] = "denied" },
+        MirrorMessage.Ended m => new() { ["type"] = "mirror_state", ["stream"] = m.Stream, ["state"] = "ended" },
+        MirrorMessage.Frame m => new()
+        {
+            ["type"] = "mirror_frame", ["stream"] = m.Stream, ["seq"] = m.Seq, ["key"] = m.Key, ["data"] = Convert.ToBase64String(m.Data),
+        },
+        _ => throw new ArgumentOutOfRangeException(nameof(message)),
+    };
 
     private static string Kind(IdleKind kind) => kind == IdleKind.Video ? "video" : "image";
 

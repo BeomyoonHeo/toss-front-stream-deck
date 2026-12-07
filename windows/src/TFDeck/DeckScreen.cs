@@ -65,7 +65,9 @@ public sealed record LegendInfo(string Text, bool Online, int Pages, int Page);
 /// <summary>덱 화면 하나를 그리는 데 필요한 것</summary>
 /// <param name="Legend">null 이면 맨 윗줄을 그리지 않는다 (테마 견본)</param>
 /// <param name="Size">화면 크기 (dp)</param>
-public sealed record DeckScene(DeckTheme Theme, int Columns, int Rows, IReadOnlyList<ShownKey> Keys, MediaShown? Media, LegendInfo? Legend, Size Size);
+/// <param name="Stats">시스템 위젯의 칸. null 이면 아직 받지 못했다.</param>
+public sealed record DeckScene(DeckTheme Theme, int Columns, int Rows, IReadOnlyList<ShownKey> Keys, MediaShown? Media, LegendInfo? Legend, Size Size,
+    IReadOnlyList<Stat>? Stats = null);
 
 /// <summary>
 /// 덱 화면 전체: 판, 맨 윗줄, 빈칸과 키. 크기는 dp 그대로이고, 줄여 보이려면 바깥에서 LayoutTransform 이나 Viewbox 를 쓴다.
@@ -119,7 +121,7 @@ public sealed class DeckScreenView : Border
         {
             var r = g.RectOf(k.Key);
             now[k.Key.Id] = r;
-            var view = new Border { Child = KeyContent(theme, type, k, scene.Media, g, r), Opacity = k.Faded ? 0.28 : 1 };
+            var view = new Border { Child = KeyContent(theme, type, k, scene.Media, scene.Stats, g, r), Opacity = k.Faded ? 0.28 : 1 };
             Place(canvas, view, origin, r);
             if (Animate && last.TryGetValue(k.Key.Id, out var before) && before.TopLeft != r.TopLeft)
             {
@@ -146,11 +148,18 @@ public sealed class DeckScreenView : Border
         canvas.Children.Add(view);
     }
 
-    /// <summary>키 하나의 그림. 음악 위젯이면 위젯을 그린다.</summary>
-    public static UIElement KeyContent(DeckTheme theme, DeckType type, ShownKey shown, MediaShown? media, DeckGeometry geometry, Rect r) =>
-        shown.Key.Action.Kind == ActionKind.Media
-            ? MediaWidget(theme, type, media, shown.Key.W, shown.Key.H, geometry.CellSize, new Size(r.Width, Math.Max(0, r.Height - 2)))
-            : DeckDraw.KeyView(theme, type, shown.Look, shown.Icon, shown.Index, geometry.Compact, shown.Key.W, shown.Key.H);
+    /// <summary>키 하나의 그림. 음악 위젯과 시스템 위젯이면 위젯을 그린다.</summary>
+    public static UIElement KeyContent(
+        DeckTheme theme, DeckType type, ShownKey shown, MediaShown? media, IReadOnlyList<Stat>? stats, DeckGeometry geometry, Rect r)
+    {
+        var frame = new Size(r.Width, Math.Max(0, r.Height - 2));
+        return shown.Key.Action.Kind switch
+        {
+            ActionKind.Media => MediaWidget(theme, type, media, shown.Key.W, shown.Key.H, geometry.CellSize, frame),
+            ActionKind.System => SystemWidget(theme, type, stats, shown.Key.W, shown.Key.H, shown.Index, frame),
+            _ => DeckDraw.KeyView(theme, type, shown.Look, shown.Icon, shown.Index, geometry.Compact, shown.Key.W, shown.Key.H),
+        };
+    }
 
     /// <summary>맨 윗줄: 연결 상태와 쪽 점</summary>
     private static FrameworkElement Legend(DeckTheme theme, DeckType type, LegendInfo info)
@@ -210,6 +219,46 @@ public sealed class DeckScreenView : Border
         var pages = new Border { Background = bars[2 % bars.Length].Brush(), CornerRadius = new CornerRadius(0, round, round, 0), Child = dots };
         return Ui.Row(6, Ui.Fill(status), Ui.Fixed(new Border { Background = bars[1 % bars.Length].Brush() }, 44), Ui.Fixed(pages, 70))
             .With(row => row.Height = DeckSize.Legend);
+    }
+
+    // MARK: - 시스템 위젯
+
+    /// <summary>
+    /// 크기로 칸 수가 정해진다 (규격의 '시스템 위젯'). 너비 1 이면 키 한 칸 높이에 둘씩 위아래로,
+    /// 너비 2 이상이면 키 한 칸 높이에 한 줄로 ⌊너비×5÷3⌋ 개다. 값은 앞에서부터 들어가는 만큼만 그린다.
+    /// </summary>
+    private static UIElement SystemWidget(DeckTheme theme, DeckType type, IReadOnlyList<Stat>? stats, int w, int h, int index, Size frame)
+    {
+        if (stats is not { Count: > 0 })
+        {
+            return DeckDraw.KeyFrame(theme, ink =>
+            {
+                var text = new TextBlock
+                {
+                    Text = "컴퓨터 상태를 기다리고 있어요",
+                    Foreground = ink.Brush,
+                    TextAlignment = TextAlignment.Center,
+                    TextWrapping = TextWrapping.Wrap,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(10),
+                };
+                type.Small.Apply(text);
+                return text.Glow(ink.Glow, theme.GlowRadius);
+            }, index: index);
+        }
+        var (columns, rows) = Stat.Grid(w, h);
+        var size = new Size(
+            Math.Max(0, (frame.Width - DeckSize.Gap * (columns - 1)) / columns),
+            Math.Max(0, (frame.Height - DeckSize.Gap * (rows - 1)) / rows));
+        var canvas = new Canvas();
+        foreach (var (stat, i) in stats.Take(columns * rows).Select((stat, i) => (stat, i)))
+        {
+            var tile = new Border { Width = size.Width, Height = size.Height, Child = DeckDraw.StatTile(theme, type, stat, index, low: size.Height < 80) };
+            Canvas.SetLeft(tile, i % columns * (size.Width + DeckSize.Gap));
+            Canvas.SetTop(tile, i / columns * (size.Height + DeckSize.Gap));
+            canvas.Children.Add(tile);
+        }
+        return canvas;
     }
 
     // MARK: - 음악 위젯

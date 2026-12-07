@@ -416,6 +416,39 @@ public static class DeckDraw
         return new Grid { Width = size * 1.1, Height = size * 1.1, Children = { new Ellipse { Fill = Ui.Brush(on ? litInk : accent) }, mark } };
     }
 
+    /// <summary>
+    /// 시스템 위젯의 칸 하나 (StatTile). 계기 키처럼 이름, 숫자, 막대(level 이 있을 때)를 그린다.
+    /// 낮은 칸은 이름과 숫자를 한 줄에 놓는다. 좁은 칸에서는 숫자를 줄여 넣는다.
+    /// </summary>
+    public static UIElement StatTile(DeckTheme theme, DeckType type, Stat stat, int index, bool low) => KeyFrame(theme, ink =>
+    {
+        var label = LabelText(stat.Label, type.Label(1), ink, theme);
+        var number = new Viewbox
+        {
+            Stretch = Stretch.Uniform,
+            StretchDirection = StretchDirection.DownOnly,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            Child = NumberText(stat.Value, theme, type, ink, compact: low, ghost: true, low ? 0.85 : 1),
+        };
+        var level = stat.Level is { } l ? LevelBar(theme, l, ink.Color, on: false, tall: false) : null;
+        UIElement body;
+        if (low)
+        {
+            // 숫자를 먼저 놓고 이름은 남는 자리에 줄여 쓴다
+            number.HorizontalAlignment = HorizontalAlignment.Right;
+            number.Margin = new Thickness(6, 0, 0, 0);
+            DockPanel.SetDock(number, Dock.Right);
+            var row = new DockPanel { VerticalAlignment = VerticalAlignment.Top, Children = { number, label } };
+            body = Ui.Column(0, (row, new GridLength(1, GridUnitType.Star)), (level, GridLength.Auto));
+        }
+        else
+        {
+            number.VerticalAlignment = stat.Level is null ? VerticalAlignment.Bottom : VerticalAlignment.Center;
+            body = Ui.Column(0, (label, GridLength.Auto), (number, new GridLength(1, GridUnitType.Star)), (level, GridLength.Auto));
+        }
+        return new Border { Child = body, Margin = new Thickness(10, low ? 7 : 10, 10, low ? 8 : 11) };
+    }, index: index);
+
     public static TextBlock LabelText(string text, TextLook look, Ink ink, DeckTheme theme)
     {
         var label = new TextBlock

@@ -32,6 +32,21 @@ public class CodecTests
         Same(new Outgoing.Chunk(Fixture.String("handler/chunk_rest.json", "hash"), 64, Fixture.Bytes("handler/chunk_rest.json", "data")), "handler/chunk_rest.json");
         Same(new Outgoing.EditResult(true, null), "handler/edit_result.json");
         Same(new Outgoing.EditResult(false, "stale"), "handler/edit_result_stale.json");
+        Same(new Outgoing.LayoutMessage(new Layout(0, 3, 5, "vfd", [[new LayoutKey("system", 0, 0, 3, 2, system: true)]]), "c3d9"), "handler/layout_system.json");
+        Same(new Outgoing.StatsMessage([
+            new Stat("cpu", "CPU", "12%", 0.12),
+            new Stat("temperature", "온도", "51°C", 0.51),
+            new Stat("power", "전력", "6W"),
+        ]), "handler/stats.json");
+        var thumb = Convert.FromBase64String((string)Fixture.Object("handler/mirror_sources.json")["sources"]![0]!["thumb"]!);
+        Same(new Outgoing.Mirror(new MirrorMessage.Sources(true, [
+            new MirrorSource("display:1", MirrorSourceKind.Display, "내장 디스플레이", null, null, 1512, 982, thumb),
+            new MirrorSource("window:4021", MirrorSourceKind.Window, "회의록", "메모", Fixture.String("handler/asset.json", "hash"), 1100, 820, null),
+        ])), "handler/mirror_sources.json");
+        Same(new Outgoing.Mirror(new MirrorMessage.Sources(false, [])), "handler/mirror_sources_denied.json");
+        Same(new Outgoing.Mirror(new MirrorMessage.Playing(1, 1280, 832)), "handler/mirror_state.json");
+        Same(new Outgoing.Mirror(new MirrorMessage.Ended(1)), "handler/mirror_state_ended.json");
+        Same(new Outgoing.Mirror(new MirrorMessage.Frame(1, 0, true, Fixture.Bytes("handler/mirror_frame.json", "data"))), "handler/mirror_frame.json");
         Same(new Outgoing.Ping(), "handler/ping.json");
         Same(new Outgoing.Error("auth_failed", "페어링된 컴퓨터가 아니다"), "error.json");
     }
@@ -63,6 +78,11 @@ public class CodecTests
             [new Placement("volume", 1, 0, 2), new Placement("cpu", 0, 1), new Placement("browser", 1, 1), new Placement("music", 0, 3, 3, 2)],
             [new Placement("memory", 0, 0)],
         ]), Read("app/edit.json"));
+        Assert.Equal<Incoming?>(new Incoming.Rotate(true), Read("app/rotate.json"));
+        Assert.Equal<Incoming?>(new Incoming.Mirror(new MirrorRequest.Sources()), Read("app/mirror_sources.json"));
+        Assert.Equal<Incoming?>(new Incoming.Mirror(new MirrorRequest.Start(1, "display:1", 1280)), Read("app/mirror_start.json"));
+        Assert.Equal<Incoming?>(new Incoming.Mirror(new MirrorRequest.Ack(1, 0)), Read("app/mirror_ack.json"));
+        Assert.Equal<Incoming?>(new Incoming.Mirror(new MirrorRequest.Stop(1)), Read("app/mirror_stop.json"));
         Assert.Equal<Incoming?>(new Incoming.Pong(), Read("app/pong.json"));
         Assert.Equal<Incoming?>(new Incoming.Error("auth_failed", "페어링된 컴퓨터가 아니다"), Read("error.json"));
     }

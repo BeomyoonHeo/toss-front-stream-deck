@@ -348,6 +348,7 @@ public static partial class IdleMedia
         private readonly IMFSinkWriter writer;
         private readonly uint stream;
         private readonly int width;
+        private readonly int height;
         private readonly byte[] nv12;
 
         /// <summary>[frames] 가 장면을 넣는다. [fps] 는 비트레이트를 정하는 데만 쓴다. 장면의 시각과 길이는 각자 정한다.</summary>
@@ -386,6 +387,7 @@ public static partial class IdleMedia
         private Mp4(string path, int width, int height, double fps)
         {
             this.width = width;
+            this.height = height;
             nv12 = new byte[width * height * 3 / 2];
             MFCreateAttributes(out var attributes, 1);
             // 실시간이 아니므로 기다리지 않고 넣는다
@@ -393,12 +395,12 @@ public static partial class IdleMedia
             MFCreateSinkWriterFromURL(path, IntPtr.Zero, attributes, out writer);
             Marshal.ReleaseComObject(attributes);
 
-            var output = Type(MFVideoFormat_H264, width, height, fps);
+            var output = VideoType(MFVideoFormat_H264, width, height, fps);
             // 화소 수에 맞춘 비트레이트. 1280×720·30fps 에서 약 3.3 Mbps
             ((IMFAttributes)output).SetUINT32(MF_MT_AVG_BITRATE, (uint)(width * height * fps * 0.12));
             ((IMFAttributes)output).SetUINT32(MF_MT_MPEG2_PROFILE, H264ProfileMain);
             writer.AddStream(output, out stream);
-            var input = Type(MFVideoFormat_NV12, width, height, fps);
+            var input = VideoType(MFVideoFormat_NV12, width, height, fps);
             ((IMFAttributes)input).SetUINT32(MF_MT_DEFAULT_STRIDE, (uint)width);
             writer.SetInputMediaType(stream, input, null);
             Marshal.ReleaseComObject(output);
@@ -409,51 +411,8 @@ public static partial class IdleMedia
         /// <summary>[time](100ns 단위)에 보일 장면. 길이는 Write 에서 정한다.</summary>
         public IMFSample Frame(byte[] pixels, long time)
         {
-            Nv12(pixels);
-            MFCreateMemoryBuffer((uint)nv12.Length, out var buffer);
-            try
-            {
-                buffer.Lock(out var data, out _, out _);
-                Marshal.Copy(nv12, 0, data, nv12.Length);
-                buffer.Unlock();
-                buffer.SetCurrentLength((uint)nv12.Length);
-                MFCreateSample(out var sample);
-                sample.AddBuffer(buffer);
-                sample.SetSampleTime(time);
-                return sample;
-            }
-            finally
-            {
-                Marshal.ReleaseComObject(buffer);
-            }
-        }
-
-        /// <summary>
-        /// BGRX 를 BT.709 제한 범위 NV12 로 바꾼다. 색차는 2×2 화소의 평균이다.
-        /// MF 가 RGB 를 바꾸게 두면 크기에 따라 BT.601·709 를 골라 색 표시와 어긋난다.
-        /// </summary>
-        private void Nv12(byte[] bgrx)
-        {
-            var pixels = nv12.Length * 2 / 3;
-            for (var i = 0; i < pixels; i++)
-                nv12[i] = (byte)(((187 * bgrx[i * 4 + 2] + 629 * bgrx[i * 4 + 1] + 63 * bgrx[i * 4] + 512) >> 10) + 16);
-            var uv = pixels;
-            for (var top = 0; top < pixels; top += width * 2)
-            {
-                for (var x = top; x < top + width; x += 2)
-                {
-                    int b = 0, g = 0, r = 0;
-                    foreach (var at in (ReadOnlySpan<int>)[x, x + 1, x + width, x + width + 1])
-                    {
-                        b += bgrx[at * 4];
-                        g += bgrx[at * 4 + 1];
-                        r += bgrx[at * 4 + 2];
-                    }
-                    // 네 화소의 합이므로 4096 으로 나눈다
-                    nv12[uv++] = (byte)(((-103 * r - 347 * g + 450 * b + 2048) >> 12) + 128);
-                    nv12[uv++] = (byte)(((450 * r - 409 * g - 41 * b + 2048) >> 12) + 128);
-                }
-            }
+            Nv12(pixels, width, height, nv12);
+            return Sample(nv12, time);
         }
 
         public void Write(IMFSample sample, long duration)
@@ -525,24 +484,6 @@ public static partial class IdleMedia
                     else BinaryPrimitives.WriteUInt64BigEndian(entry, BinaryPrimitives.ReadUInt64BigEndian(entry) + (ulong)delta);
                 }
             }
-        }
-
-        private static IMFMediaType Type(Guid subtype, int width, int height, double fps)
-        {
-            MFCreateMediaType(out var type);
-            var attributes = (IMFAttributes)type;
-            attributes.SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video);
-            attributes.SetGUID(MF_MT_SUBTYPE, subtype);
-            attributes.SetUINT64(MF_MT_FRAME_SIZE, Pack((uint)width, (uint)height));
-            attributes.SetUINT64(MF_MT_FRAME_RATE, Pack((uint)Math.Round(fps * 1000), 1000));
-            attributes.SetUINT64(MF_MT_PIXEL_ASPECT_RATIO, Pack(1, 1));
-            attributes.SetUINT32(MF_MT_INTERLACE_MODE, Progressive);
-            // 색 규격을 적지 않으면 재생기마다 짐작이 달라 색이 바뀐다
-            attributes.SetUINT32(MF_MT_YUV_MATRIX, MatrixBt709);
-            attributes.SetUINT32(MF_MT_VIDEO_PRIMARIES, PrimariesBt709);
-            attributes.SetUINT32(MF_MT_TRANSFER_FUNCTION, Transfer709);
-            attributes.SetUINT32(MF_MT_VIDEO_NOMINAL_RANGE, RangeLimited);
-            return type;
         }
     }
 }

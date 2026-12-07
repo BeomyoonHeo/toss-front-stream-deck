@@ -92,7 +92,8 @@ internal sealed class ThemeCard : Stack
         new(new Key("a", KeyAction.Volume, 0, 0), new Appearance(Tint: true, Label: "볼륨", Value: "45%", Level: 0.45), new KeyIcon.Symbol("speaker.wave.2.fill"), 0),
         new(new Key("b", KeyAction.Mic, 1, 0), new Appearance(Tint: true, Label: "마이크", On: true), new KeyIcon.Symbol("mic.fill"), 1),
         new(new Key("c", KeyAction.App(Edge), 0, 1), new Appearance(Label: "Edge"), new KeyIcon.App(Edge), 2),
-        new(new Key("d", KeyAction.Memory, 1, 1), new Appearance(Tint: true, Label: "메모리", Value: "78%", Level: 0.78), new KeyIcon.Symbol("memorychip"), 3),
+        // 계기 모양을 보이려는 견본이라 동작은 상관없다
+        new(new Key("d", KeyAction.Volume, 1, 1), new Appearance(Tint: true, Label: "메모리", Value: "78%", Level: 0.78), new KeyIcon.Symbol("memorychip"), 3),
     ];
 
     private readonly Border frame;

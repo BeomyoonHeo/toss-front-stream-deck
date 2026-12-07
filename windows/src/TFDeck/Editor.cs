@@ -34,8 +34,8 @@ public sealed record WidgetInfo(KeyAction Action, string Does, string Short)
         new(KeyAction.VolumeDown, "누를 때마다 볼륨이 한 칸씩 작아져요.", "누를 때마다 한 칸씩"),
         new(KeyAction.VolumeUp, "누를 때마다 볼륨이 한 칸씩 커져요.", "누를 때마다 한 칸씩"),
         new(KeyAction.Mic, "누르면 마이크를 끄고 켜요. 켜져 있으면 불이 들어와요.", "누르면 마이크를 끄고 켜요"),
-        new(KeyAction.Cpu, "2초마다 CPU 사용량을 보여 줘요. 눌러도 아무 일도 없어요.", "2초마다 사용량을 보여 줘요"),
-        new(KeyAction.Memory, "2초마다 메모리 사용량을 보여 줘요. 눌러도 아무 일도 없어요.", "2초마다 사용량을 보여 줘요"),
+        new(KeyAction.System, "CPU·메모리·GPU·네트워크·디스크·배터리 가운데 이 PC에서 읽을 수 있는 것을 1초마다 작은 칸으로 보여 줘요. 클수록 많이 보여요. 눌러도 아무 일도 없어요. 하나만 놓을 수 있어요.",
+            "CPU·메모리·GPU 같은 PC 상태를 칸으로 보여 줘요"),
         new(KeyAction.Media, "곡 정보와 재생 버튼이에요. 크기에 따라 모양이 바뀌어요. 하나만 놓을 수 있어요.", "곡 정보와 재생 버튼. 크기에 따라 모양이 바뀌어요"),
     ];
 
@@ -43,8 +43,19 @@ public sealed record WidgetInfo(KeyAction Action, string Does, string Short)
 
     public string Id => Action.DefaultLabel();
 
-    /// <summary>목록과 키 정보에 쓰는 기호. 음악 위젯은 덱에서 아이콘이 없어 따로 정한다.</summary>
-    public string Symbol => Action.Icon()?.Symbol ?? "music.note";
+    /// <summary>목록과 키 정보에 쓰는 기호. 음악 위젯과 시스템 위젯은 덱에서 아이콘이 없어 따로 정한다.</summary>
+    public string Symbol => Action.Icon()?.Symbol ?? (Action.Kind == ActionKind.System ? "gauge.with.dots.needle.33percent" : "music.note");
+
+    /// <summary>프로필에 하나만 놓는 위젯</summary>
+    public bool Single => Action.Kind is ActionKind.Media or ActionKind.System;
+
+    /// <summary>새로 놓을 때의 크기 (칸). 음악 위젯은 2×2, 시스템 위젯은 3×1 이고 나머지는 1×1 이다.</summary>
+    public static (int W, int H) Size(KeyAction action) => action.Kind switch
+    {
+        ActionKind.Media => (2, 2),
+        ActionKind.System => (3, 1),
+        _ => (1, 1),
+    };
 }
 
 /// <summary>잠깐 띄우는 알림</summary>
@@ -151,7 +162,7 @@ public sealed class Editor : Observable
 
     public DeckTheme? Theme => DeckThemes.Named(HoverTheme ?? Profile.Theme);
     public List<Key> Keys => Profile.AllKeys().ToList();
-    public bool HasMedia => Profile.AllKeys().Any(k => k.Action.Kind == ActionKind.Media);
+    public bool Has(ActionKind kind) => Profile.AllKeys().Any(k => k.Action.Kind == kind);
     public bool Connected => State?.Link is Link.Connected;
 
     // MARK: - 에이전트
@@ -332,26 +343,27 @@ public sealed class Editor : Observable
         do id = "k" + Guid.NewGuid().ToString("N")[..8]; while (keys.Any(k => k.Id == id));
         var action = item.Action;
         var label = item is LibraryItem.App app ? app.Name : null;
-        var big = action.Kind == ActionKind.Media;
-        return new Key(id, action, x, y, Math.Min(big ? 2 : 1, Profile.Columns), Math.Min(big ? 2 : 1, Profile.Rows), label);
+        var size = WidgetInfo.Size(action);
+        return new Key(id, action, x, y, Math.Min(size.W, Profile.Columns), Math.Min(size.H, Profile.Rows), label);
     }
 
-    /// <summary>음악 위젯은 하나만 놓는다. 이미 있으면 그것을 보여 주고 true.</summary>
-    private bool MediaBlocked(LibraryItem item)
+    /// <summary>음악 위젯과 시스템 위젯은 하나만 놓는다. 이미 있으면 그것을 보여 주고 true.</summary>
+    private bool SingleBlocked(LibraryItem item)
     {
-        if (item.Action.Kind != ActionKind.Media) return false;
-        var at = Profile.Pages.ToList().FindIndex(p => p.Keys.Any(k => k.Action.Kind == ActionKind.Media));
+        var kind = item.Action.Kind;
+        if (WidgetInfo.Of(item.Action)?.Single != true) return false;
+        var at = Profile.Pages.ToList().FindIndex(p => p.Keys.Any(k => k.Action.Kind == kind));
         if (at < 0) return false;
         Page = at;
-        Selected = Profile.Pages[at].Keys.First(k => k.Action.Kind == ActionKind.Media).Id;
-        Show("음악 위젯은 하나만 놓을 수 있어요. 지금 있는 것을 표시했어요", undoable: false);
+        Selected = Profile.Pages[at].Keys.First(k => k.Action.Kind == kind).Id;
+        Show($"{item.Action.DefaultLabel()} 위젯은 하나만 놓을 수 있어요. 지금 있는 것을 표시했어요", undoable: false);
         return true;
     }
 
     /// <summary>빈칸이나 끌어 놓은 자리에 넣는다. 겹친 키는 옆으로 비킨다.</summary>
     public void Place(LibraryItem item, Cell cell)
     {
-        if (MediaBlocked(item)) return;
+        if (SingleBlocked(item)) return;
         var key = NewKey(item, cell.X, cell.Y);
         var target = Page;
         var moved = 0;
@@ -368,7 +380,7 @@ public sealed class Editor : Observable
     /// <summary>지금 쪽부터 첫 빈칸에 넣는다. 자리가 없으면 다음 쪽이나 새 쪽에 넣는다.</summary>
     public void QuickAdd(LibraryItem item, int? start = null)
     {
-        if (MediaBlocked(item)) return;
+        if (SingleBlocked(item)) return;
         var key = NewKey(item);
         var from = start ?? Page;
         var before = Profile.Pages.Count;
@@ -517,9 +529,9 @@ public sealed class Editor : Observable
         var moved = 0;
         Commit(p =>
         {
-            var pages = Pages(p);
-            moved = Arrange.Refit(pages, p.Rows, p.Columns, keep: false);
-            return WithPages(p with { Rotation = on ? 90 : 0, Columns = p.Rows, Rows = p.Columns }, pages);
+            var turned = p.Turned(on);
+            moved = turned.Moved;
+            return turned.Profile;
         });
         if (moved > 0) Show(OverflowNote(moved));
     }

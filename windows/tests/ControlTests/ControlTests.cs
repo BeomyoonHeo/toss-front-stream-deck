@@ -12,7 +12,7 @@ namespace TFDeck.Tests;
 /// </summary>
 public class ControlTests
 {
-    private static readonly Profile Sample = new([new Page([new Key("cpu", KeyAction.Cpu, 0, 0)])]);
+    private static readonly Profile Sample = new([new Page([new Key("system", KeyAction.System, 0, 0)])]);
 
     /// <summary>Unix 도메인 소켓 경로 길이 한도(104자)에 걸리지 않게 짧게 만든다</summary>
     private static string UniqueName() => "tfdeck." + Guid.NewGuid().ToString("N")[..12];
@@ -56,8 +56,8 @@ public class ControlTests
         Assert.Equal<ControlReply>(new ControlReply.Ok(), await client.SendAsync(new ControlRequest.Subscribe()).Soon());
         Assert.Equal(new ControlState(Sample, new Link.NotPaired()), await states.Reader.ReadAsync().Soon());
 
-        server.Publish(new ControlState(Sample, new Link.Connected("tfdeck-1"), Readings: new Readings(Cpu: 0.5)));
+        server.Publish(new ControlState(Sample, new Link.Connected("tfdeck-1"), Readings: new Readings(Stats: [new Stat("cpu", "CPU", "50%", 0.5)])));
         var state = await states.Reader.ReadAsync().Soon();
-        Assert.True(state.Link == new Link.Connected("tfdeck-1") && state.Readings.Cpu == 0.5);
+        Assert.True(state.Link == new Link.Connected("tfdeck-1") && state.Readings.Stats == [new Stat("cpu", "CPU", "50%", 0.5)]);
     }
 }

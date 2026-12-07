@@ -1,8 +1,12 @@
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
 namespace TFDeck.WinSystem;
 
-/// <summary>Media Foundation 의 소스 리더(풀기)와 싱크 라이터(압축·MP4 쓰기)에 필요한 만큼 (mfapi.h, mfreadwrite.h)</summary>
+/// <summary>
+/// Media Foundation 의 소스 리더(풀기), 싱크 라이터(압축·MP4 쓰기), H.264 인코더(화면 미러링)에 필요한 만큼
+/// (mfapi.h, mfreadwrite.h, mftransform.h, codecapi.h)
+/// </summary>
 internal static class MediaFoundation
 {
     /// <summary>MF_VERSION</summary>
@@ -20,6 +24,10 @@ internal static class MediaFoundation
     public const uint Progressive = 2;
     /// <summary>eAVEncH264VProfile_Main</summary>
     public const uint H264ProfileMain = 77;
+    /// <summary>eAVEncH264VProfile_High</summary>
+    public const uint H264ProfileHigh = 100;
+    /// <summary>eAVEncCommonRateControlMode_CBR</summary>
+    public const uint RateControlCbr = 0;
     /// <summary>MFVideoTransferMatrix_BT709</summary>
     public const uint MatrixBt709 = 1;
     /// <summary>MFVideoPrimaries_BT709</summary>
@@ -51,6 +59,22 @@ internal static class MediaFoundation
     public static readonly Guid MFVideoFormat_H264 = new("34363248-0000-0010-8000-00aa00389b71");
     public static readonly Guid MFVideoFormat_NV12 = new("3231564e-0000-0010-8000-00aa00389b71");
 
+    // H.264 인코더 MFT (wmcodecdsp.h) 와 그 설정 (codecapi.h)
+    public static readonly Guid CLSID_CMSH264EncoderMFT = new("6ca50344-051a-4ded-9779-a43305165e35");
+    public static readonly Guid CODECAPI_AVLowLatencyMode = new("9c27891a-ed7a-40e1-88e8-b22727a024ee");
+    public static readonly Guid CODECAPI_AVEncCommonRateControlMode = new("1c0608e9-370c-4710-8a58-cb6181c42423");
+    public static readonly Guid CODECAPI_AVEncCommonMeanBitRate = new("f7222374-2144-4815-b550-a37f8e12ee52");
+    public static readonly Guid CODECAPI_AVEncMPVDefaultBPictureCount = new("8d390aac-dc5c-4200-b57f-814d04babab2");
+    public static readonly Guid CODECAPI_AVEncMPVGOPSize = new("95f31b26-95a4-41aa-9303-246a7fc6eef1");
+    public static readonly Guid CODECAPI_AVEncVideoForceKeyFrame = new("398c1b98-8353-475a-9ef2-8f265d260345");
+
+    // IMFTransform::ProcessMessage 의 알림 (MFT_MESSAGE_TYPE)
+    public const uint NotifyBeginStreaming = 0x1000_0000;
+    public const uint NotifyStartOfStream = 0x1000_0003;
+
+    /// <summary>MF_E_TRANSFORM_NEED_MORE_INPUT: 넣은 것을 다 내보냈다</summary>
+    public const int NeedMoreInput = unchecked((int)0xC00D_6D72);
+
     [DllImport("mfplat.dll", ExactSpelling = true, PreserveSig = false)]
     public static extern void MFStartup(uint version, uint flags = 0);
 
@@ -77,6 +101,75 @@ internal static class MediaFoundation
 
     /// <summary>MF 의 64비트 값 하나에 두 값(너비·높이, 분자·분모)을 담는다</summary>
     public static ulong Pack(uint high, uint low) => (ulong)high << 32 | low;
+
+    /// <summary>BT.709 제한 범위로 적은 영상 형식</summary>
+    public static IMFMediaType VideoType(Guid subtype, int width, int height, double fps)
+    {
+        MFCreateMediaType(out var type);
+        var attributes = (IMFAttributes)type;
+        attributes.SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video);
+        attributes.SetGUID(MF_MT_SUBTYPE, subtype);
+        attributes.SetUINT64(MF_MT_FRAME_SIZE, Pack((uint)width, (uint)height));
+        attributes.SetUINT64(MF_MT_FRAME_RATE, Pack((uint)Math.Round(fps * 1000), 1000));
+        attributes.SetUINT64(MF_MT_PIXEL_ASPECT_RATIO, Pack(1, 1));
+        attributes.SetUINT32(MF_MT_INTERLACE_MODE, Progressive);
+        // 색 규격을 적지 않으면 재생기마다 짐작이 달라 색이 바뀐다
+        attributes.SetUINT32(MF_MT_YUV_MATRIX, MatrixBt709);
+        attributes.SetUINT32(MF_MT_VIDEO_PRIMARIES, PrimariesBt709);
+        attributes.SetUINT32(MF_MT_TRANSFER_FUNCTION, Transfer709);
+        attributes.SetUINT32(MF_MT_VIDEO_NOMINAL_RANGE, RangeLimited);
+        return type;
+    }
+
+    /// <summary>[data] 를 담은 샘플. [time] 은 100ns 단위다.</summary>
+    public static IMFSample Sample(byte[] data, long time)
+    {
+        MFCreateMemoryBuffer((uint)data.Length, out var buffer);
+        try
+        {
+            buffer.Lock(out var at, out _, out _);
+            Marshal.Copy(data, 0, at, data.Length);
+            buffer.Unlock();
+            buffer.SetCurrentLength((uint)data.Length);
+            MFCreateSample(out var sample);
+            sample.AddBuffer(buffer);
+            sample.SetSampleTime(time);
+            return sample;
+        }
+        finally
+        {
+            Marshal.ReleaseComObject(buffer);
+        }
+    }
+
+    /// <summary>
+    /// 위에서 아래로 놓인 [width]×[height] BGRX 를 BT.709 제한 범위 NV12 로 바꾼다. 색차는 2×2 화소의 평균이다. 너비와 높이는 짝수다.
+    /// MF 가 RGB 를 바꾸게 두면 크기에 따라 BT.601·709 를 골라 색 표시와 어긋난다.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    public static void Nv12(ReadOnlySpan<byte> bgrx, int width, int height, Span<byte> nv12)
+    {
+        var pixels = width * height;
+        for (var i = 0; i < pixels; i++)
+            nv12[i] = (byte)(((187 * bgrx[i * 4 + 2] + 629 * bgrx[i * 4 + 1] + 63 * bgrx[i * 4] + 512) >> 10) + 16);
+        var uv = pixels;
+        for (var top = 0; top < pixels; top += width * 2)
+        {
+            for (var x = top; x < top + width; x += 2)
+            {
+                int b = 0, g = 0, r = 0;
+                foreach (var at in (ReadOnlySpan<int>)[x, x + 1, x + width, x + width + 1])
+                {
+                    b += bgrx[at * 4];
+                    g += bgrx[at * 4 + 1];
+                    r += bgrx[at * 4 + 2];
+                }
+                // 네 화소의 합이므로 4096 으로 나눈다
+                nv12[uv++] = (byte)(((-103 * r - 347 * g + 450 * b + 2048) >> 12) + 128);
+                nv12[uv++] = (byte)(((450 * r - 409 * g - 41 * b + 2048) >> 12) + 128);
+            }
+        }
+    }
 }
 
 // 쓰지 않는 메서드는 vtable 자리만 둔다.
@@ -173,4 +266,64 @@ internal interface IMF2DBuffer
 {
     void Lock2D(out IntPtr scanline0, out int pitch);
     void Unlock2D();
+}
+
+[ComImport, Guid("bf94c121-5b05-4e6f-8000-ba598961414d"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+internal interface IMFTransform
+{
+    void GetStreamLimits();
+    void GetStreamCount();
+    void GetStreamIDs();
+    void GetInputStreamInfo();
+    void GetOutputStreamInfo(uint stream, out MftOutputStreamInfo info);
+    void GetAttributes();
+    void GetInputStreamAttributes();
+    void GetOutputStreamAttributes();
+    void DeleteInputStream();
+    void AddInputStreams();
+    void GetInputAvailableType();
+    void GetOutputAvailableType();
+    void SetInputType(uint stream, IMFMediaType type, uint flags);
+    void SetOutputType(uint stream, IMFMediaType type, uint flags);
+    void GetInputCurrentType();
+    void GetOutputCurrentType();
+    void GetInputStatus();
+    void GetOutputStatus();
+    void SetOutputBounds();
+    void ProcessEvent();
+    void ProcessMessage(uint message, IntPtr parameter);
+    void ProcessInput(uint stream, IMFSample sample, uint flags);
+    [PreserveSig] int ProcessOutput(uint flags, uint count, ref MftOutputDataBuffer buffer, out uint status);
+}
+
+/// <summary>MFT_OUTPUT_STREAM_INFO</summary>
+[StructLayout(LayoutKind.Sequential)]
+internal struct MftOutputStreamInfo
+{
+    public uint Flags;
+    public uint Size;
+    public uint Alignment;
+}
+
+/// <summary>MFT_OUTPUT_DATA_BUFFER. Sample 은 부른 쪽이 만들어 넣는 IMFSample 이다.</summary>
+[StructLayout(LayoutKind.Sequential)]
+internal struct MftOutputDataBuffer
+{
+    public uint StreamId;
+    public IntPtr Sample;
+    public uint Status;
+    public IntPtr Events;
+}
+
+[ComImport, Guid("901db4c7-31ce-41a2-85dc-8fa0bf41b8da"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+internal interface ICodecAPI
+{
+    void IsSupported();
+    void IsModifiable();
+    void GetParameterRange();
+    void GetParameterValues();
+    void GetDefaultValue();
+    void GetValue();
+    /// <remarks>값은 VARIANT 로 넘어간다: uint 는 VT_UI4, bool 은 VT_BOOL</remarks>
+    [PreserveSig] int SetValue([MarshalAs(UnmanagedType.LPStruct)] Guid api, [MarshalAs(UnmanagedType.Struct)] ref object value);
 }
