@@ -116,6 +116,27 @@ private func delivered(_ script: [String], until last: @escaping (NowPlaying.Tra
     return seen
 }
 
+/// 제목 자리에 perl 식 [title] 의 값을 넣어 다 온 곡 정보를 찍는 perl 문장
+private func sayValue(_ title: String) -> String {
+    #"print '{"type":"data","diff":false,"payload":{"title":"', \#(title), '","bundleIdentifier":"app","playing":true,"durationMicros":1000000,"artworkData":"AQID"}}', "\n";"#
+}
+
+@Test("어댑터는 띄운 쪽과 같은 프로세스 그룹에서 돈다 — launchd 가 에이전트를 끝낼 때 함께 끝내도록")
+func adapterSharesProcessGroup() async throws {
+    let seen = try await delivered([sayValue("getpgrp()")]) { $0 != nil }
+    #expect(seen.first?.track?.title == String(getpgrp()))
+}
+
+@Test("어댑터가 끝나면 곡 정보를 지우고 5초 뒤에 다시 띄운다")
+func adapterRelaunches() async throws {
+    // 띄울 때마다 파일에 한 줄씩 더해 몇 번째인지 알린다
+    let count = #"open(my $f, '>>', "$0.count"); print $f "x\n"; close $f; open($f, '<', "$0.count"); my @n = <$f>; close $f;"#
+    let seen = try await delivered([count, sayValue("scalar(@n)"), "exit 0;"]) { $0?.title == "2" }
+    #expect(seen.map(\.track?.title) == ["1", nil, "2"])
+    let waited = seen[1].at - seen[0].at
+    #expect(waited >= .seconds(4.9) && waited < .seconds(6), "\(waited)")
+}
+
 @Test("곡을 바꾸는 사이 잠깐 재생 중인 것이 없다고 와도 넘기지 않고, 3초 동안 계속 없을 때만 넘긴다")
 func nothingPlayingWaits() async throws {
     // 다음 곡으로 넘길 때 기록한 순서: 곡 A → 없음 → 0.6초 → 곡 B → 없음

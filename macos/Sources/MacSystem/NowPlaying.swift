@@ -32,7 +32,8 @@ public final class NowPlaying: @unchecked Sendable {
     private let framework: URL
     // 아래 상태는 queue 에서만 만진다
     private let queue = DispatchQueue(label: "dev.tfdeck.system.nowplaying")
-    private var process: Process?
+    /// 띄운 어댑터의 출력과, 어댑터가 끝나는 것을 지켜보는 것. 다음에 띄울 때까지 잡아 둔다.
+    private var adapter: (output: FileHandle, exit: DispatchSourceProcess)?
     private var buffer = Data()
     private var changed: (@Sendable (Track?) -> Void)?
     /// 마지막으로 전한 곡
@@ -93,13 +94,15 @@ public final class NowPlaying: @unchecked Sendable {
     // MARK: queue 에서만 부른다
 
     private func launch() {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/perl")
-        // 매번 전체 상태를 받는다. 짧은 사이에 여러 번 바뀌면 한 번으로 모은다.
-        process.arguments = [script.path, framework.path, "stream", "--no-diff", "--micros", "--debounce=200"]
         let output = Pipe()
-        process.standardOutput = output
-        process.standardError = FileHandle.nullDevice
+        // 매번 전체 상태를 받는다. 짧은 사이에 여러 번 바뀌면 한 번으로 모은다.
+        let pid = Self.spawn([script.path, framework.path, "stream", "--no-diff", "--micros", "--debounce=200"], output: output.fileHandleForWriting.fileDescriptor)
+        // 쓰는 쪽은 어댑터만 갖고 있어야 어댑터가 끝날 때 읽는 쪽이 끝에 닿는다
+        try? output.fileHandleForWriting.close()
+        guard let pid else {
+            show(nil)
+            return
+        }
         // 에이전트가 끝날 때까지 살아 있으므로 self 를 그대로 잡는다
         output.fileHandleForReading.readabilityHandler = { [self] handle in
             let data = handle.availableData
@@ -107,7 +110,10 @@ public final class NowPlaying: @unchecked Sendable {
             if data.isEmpty { handle.readabilityHandler = nil }
             queue.async { self.received(data) }
         }
-        process.terminationHandler = { [self] _ in
+        let exit = DispatchSource.makeProcessSource(identifier: pid, eventMask: .exit, queue: queue)
+        exit.setEventHandler { [self] in
+            adapter?.exit.cancel()
+            waitpid(pid, nil, 0)
             // 어댑터가 죽으면 곡 정보를 지우고 잠시 뒤에 다시 띄운다
             queue.asyncAfter(deadline: .now() + 5) {
                 self.pending?.timer.cancel()
@@ -117,12 +123,37 @@ public final class NowPlaying: @unchecked Sendable {
                 self.launch()
             }
         }
-        do {
-            try process.run()
-            self.process = process
-        } catch {
-            show(nil)
-        }
+        adapter = (output.fileHandleForReading, exit)
+        exit.resume()
+    }
+
+    /// /usr/bin/perl 을 띄워 표준 출력을 [output] 으로 보내고 pid 를 돌려준다.
+    /// Process 는 자식을 새 프로세스 그룹에 두어, 에이전트가 강제로 끝나면 어댑터가 주인 없이 남는다.
+    /// 에이전트와 같은 그룹에 두면 에이전트가 어떻게 끝나든 launchd 가 그룹을 함께 끝낸다.
+    private static func spawn(_ arguments: [String], output: Int32) -> pid_t? {
+        var actions: posix_spawn_file_actions_t?
+        posix_spawn_file_actions_init(&actions)
+        defer { posix_spawn_file_actions_destroy(&actions) }
+        posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0)
+        posix_spawn_file_actions_adddup2(&actions, output, 1)
+        posix_spawn_file_actions_addopen(&actions, 2, "/dev/null", O_WRONLY, 0)
+
+        var attributes: posix_spawnattr_t?
+        posix_spawnattr_init(&attributes)
+        defer { posix_spawnattr_destroy(&attributes) }
+        // Process 처럼 위의 세 파일만 넘기고, 신호 처리와 막힌 신호는 기본으로 돌린다
+        var all = sigset_t(), none = sigset_t()
+        sigfillset(&all)
+        sigemptyset(&none)
+        posix_spawnattr_setsigdefault(&attributes, &all)
+        posix_spawnattr_setsigmask(&attributes, &none)
+        posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK))
+
+        let argv = (["/usr/bin/perl"] + arguments).map { strdup($0) } + [nil]
+        defer { argv.forEach { free($0) } }
+        var pid: pid_t = 0
+        guard posix_spawn(&pid, "/usr/bin/perl", &actions, &attributes, argv, environ) == 0 else { return nil }
+        return pid
     }
 
     private func received(_ data: Data) {
