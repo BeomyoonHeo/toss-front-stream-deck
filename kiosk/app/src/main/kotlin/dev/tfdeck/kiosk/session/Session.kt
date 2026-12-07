@@ -48,6 +48,8 @@ class Session(
     private val newKeyPair: () -> KeyPair = Pairing::newKeyPair,
     /** 코드 페어링에서 양쪽 승인을 기다리는 시간 */
     private val pairWaitMs: Long = 60_000,
+    /** 덱 화면을 켜거나 끈다. 컴퓨터의 power 와 페어링 확인 화면이 부른다. */
+    private val setScreenOn: (Boolean) -> Unit = {},
 ) {
     private val current = AtomicReference<Connection?>()
     private val active = Mutex()
@@ -156,7 +158,7 @@ class Session(
         val prompt = Prompt(hello.hostName, code, replacing = previous != null && previous.id != hello.hostId)
 
         return coroutineScope {
-            val answer = async { deck.ask(prompt) }
+            val answer = async { ask(prompt) }
             var deckSaid: Boolean? = null
             var confirmed = false
             var refused = false
@@ -193,10 +195,16 @@ class Session(
         if (!c.isLoopback) throw BadMessage("pair 는 USB 접속에서만 쓴다")
         if (key.size != 32) throw BadMessage("key 는 32바이트다")
         val paired = saved.host
-        val accepted = paired == null || paired.id == hostId || deck.ask(Prompt(hostName, code = null, replacing = true))
+        val accepted = paired == null || paired.id == hostId || ask(Prompt(hostName, code = null, replacing = true))
         c.send(PairResult(accepted))
         if (!accepted) return null
         return adopt(hostId, hostName, key)
+    }
+
+    /** 확인 화면은 덱 화면이 꺼져 있어도 보여야 한다 */
+    private suspend fun ask(prompt: Prompt): Boolean {
+        setScreenOn(true)
+        return deck.ask(prompt)
     }
 
     /** 페어링을 저장한다. 다른 컴퓨터에서 바뀌었으면 이전 컴퓨터의 레이아웃과 대기 화면을 새 컴퓨터에 보여 주지 않는다. */
@@ -275,6 +283,7 @@ class Session(
                         need(listOf(m.session?.art))
                     }
                     is Stats -> deck.setStats(m.items)
+                    is Power -> setScreenOn(m.screenOn)
                     is EditResult -> deck.editResult(m.accepted)
                     is MirrorSources -> {
                         mirror.sourcesArrived(m.allowed, m.sources)

@@ -27,6 +27,7 @@ func encodeMatchesFixtures() {
     same(.chunk(hash: Fixture.string("handler/chunk_rest.json", "hash"), offset: 64, data: Fixture.bytes("handler/chunk_rest.json", "data")), "handler/chunk_rest.json")
     same(.editResult(accepted: true, reason: nil), "handler/edit_result.json")
     same(.editResult(accepted: false, reason: "stale"), "handler/edit_result_stale.json")
+    same(.power(screenOn: false), "handler/power.json")
     same(.ping, "handler/ping.json")
     same(.error(code: "auth_failed", message: "페어링된 컴퓨터가 아니다"), "error.json")
 

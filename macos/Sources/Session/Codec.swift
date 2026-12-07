@@ -35,6 +35,8 @@ enum Codec {
             ["type": "edit_result", "accepted": accepted].merging(reason.map { ["reason": $0] } ?? [:]) { $1 }
         case .mirror(let message):
             mirrorObject(message)
+        case .power(let screenOn):
+            ["type": "power", "screen_on": screenOn]
         case .ping:
             ["type": "ping"]
         case .error(let code, let message):

@@ -71,6 +71,7 @@ internal abstract record Outgoing
     public sealed record Chunk(string Hash, int Offset, byte[] Data) : Outgoing;
     public sealed record EditResult(bool Accepted, string? Reason) : Outgoing;
     public sealed record Mirror(MirrorMessage Message) : Outgoing;
+    public sealed record Power(bool ScreenOn) : Outgoing;
     public sealed record Ping : Outgoing;
     public sealed record Error(string Code, string Message) : Outgoing;
 }

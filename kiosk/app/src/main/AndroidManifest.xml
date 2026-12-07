@@ -3,6 +3,8 @@
 
     <!-- 포트를 열고 mDNS 로 알리는 데 필요하다 -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- 컴퓨터가 잠든 동안 화면을 끄고도 연결을 받고, 다시 켜는 데 필요하다 -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <application
         android:name=".DeckApplication"

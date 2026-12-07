@@ -88,6 +88,7 @@ object Codec {
                 o.need("stream") { it.intOrNull }, o.need("seq") { it.longOrNull },
                 o["key"].primitive()?.booleanOrNull ?: false, o.needBytes("data"),
             )
+            "power" -> Power(o.need("screen_on") { it.booleanOrNull })
             "ping" -> Ping
             "error" -> ErrorMsg(o.string("code") ?: "", o.string("message") ?: "")
             else -> null

@@ -47,6 +47,7 @@ import java.security.interfaces.ECPublicKey
 import java.security.spec.ECPrivateKeySpec
 import java.util.Base64
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 
@@ -81,6 +82,8 @@ class SessionTest {
     }
     private val deck = Deck()
     private val mirror = Mirror(1280)
+    /** 세션이 덱 화면을 켜고(true) 끈(false) 차례 */
+    private val screenOn = CopyOnWriteArrayList<Boolean>()
 
     @get:Rule
     val temp = TemporaryFolder()
@@ -93,6 +96,7 @@ class SessionTest {
             newNonce = { appNonce },
             newKeyPair = { appKeys },
             pairWaitMs = 2_000,
+            setScreenOn = { screenOn.add(it) },
         )
     }
     private val idleFile get() = layout.idle!!.file!!
@@ -645,6 +649,23 @@ class SessionTest {
         handler.send("handler/media_none.json")
         val cleared = await { it.media == null }
         assertEquals("--", cleared.appearance(volume).value)
+    }
+
+    @Test
+    fun `power 를 받으면 덱 화면을 끄고 켠다`() {
+        val handler = pairedOverWifi()
+        handler.send("handler/power.json")
+        handler.sendText("""{"type":"power","screen_on":true}""")
+        handler.send("handler/ping.json")
+
+        assertEquals(expected("app/pong.json"), handler.read())
+        assertEquals(listOf(false, true), screenOn)
+    }
+
+    @Test
+    fun `페어링 확인 화면을 띄울 때는 덱 화면을 켠다`() {
+        codePairing()
+        assertEquals(listOf(true), screenOn)
     }
 
     @Test

@@ -29,6 +29,10 @@ internal static class Flows
         deck.Encrypt();
     }
 
+    /// <summary>연결 직후 맨 먼저 오는 화면 상태. 시험의 Content 는 화면이 켜져 있다.</summary>
+    public static async Task ExpectScreenOn(FakeDeck deck) =>
+        JsonAssert.Equal(new JsonObject { ["type"] = "power", ["screen_on"] = true }, await deck.Receive());
+
     /// <summary>페어링이 끝난 뒤 새 키로 auth 를 주고받고 암호화를 켠다. 그 전에 보낸 ping 은 건너뛴다.</summary>
     public static async Task DeckAuthAfterPairing(FakeDeck deck)
     {
@@ -70,6 +74,7 @@ internal static class Flows
         await deck.Expect("handler/auth.json");
         await deck.Send("app/auth.json");
         deck.Encrypt();
+        await ExpectScreenOn(deck);
         if (!deckHasLayout) Assert.Equal("layout", (string?)(await deck.Receive())["type"]);
         await deck.Expect("handler/update.json");
         await deck.Expect("handler/media_none.json");
@@ -334,6 +339,7 @@ public class Running
         });
 
         await Flows.DeckSaysHelloAndAuth(deck);
+        await Flows.ExpectScreenOn(deck);
         // app/hello.json 의 layout_hash("b7e2")는 이 layout 의 해시가 아니라서 layout 이 간다
         var layout = await deck.Receive();
         Assert.Equal(Codec.Hash(ExampleLayout), (string?)layout["hash"]);
@@ -373,6 +379,7 @@ public class Running
         });
 
         await Flows.DeckSaysHelloAndAuth(deck);
+        await Flows.ExpectScreenOn(deck);
         var sent = await deck.Receive();
         sent["hash"] = "c3d9";
         JsonAssert.Equal(Fixture.Object("handler/layout_system.json"), sent);
@@ -381,6 +388,31 @@ public class Running
 
         outbound.Writer.TryWrite(new Outbound.StatsOut(stats));
         await deck.Expect("handler/stats.json");
+        outbound.Writer.Complete();
+        await flow.Soon();
+    }
+
+    [Fact(DisplayName = "화면 상태는 연결 직후 layout 보다 먼저 보내고, 바뀌면 또 보낸다")]
+    public async Task PowerFirst()
+    {
+        var (session, deck) = await Connect();
+        using var closing = deck;
+        var outbound = Channel.CreateUnbounded<Outbound>();
+        var flow = Task.Run(async () =>
+        {
+            var greeting = await Flows.GreetAndAuthenticate(session);
+            await session.RunAsync(greeting, false, new Content(ExampleLayout, [], null, ScreenOn: false), outbound.Reader, new Handlers());
+        });
+
+        await Flows.DeckSaysHelloAndAuth(deck);
+        await deck.Expect("handler/power.json");
+        Assert.Equal("layout", (string?)(await deck.Receive())["type"]);
+        await deck.Expect("handler/media_none.json");
+
+        outbound.Writer.TryWrite(new Outbound.PowerOut(true));
+        await Flows.ExpectScreenOn(deck);
+        outbound.Writer.TryWrite(new Outbound.PowerOut(false));
+        await deck.Expect("handler/power.json");
         outbound.Writer.Complete();
         await flow.Soon();
     }
@@ -418,6 +450,7 @@ public class Running
         await deck.Send("app/auth.json");
         deck.Encrypt();
 
+        await Flows.ExpectScreenOn(deck);
         await deck.Expect("handler/update.json");
         outbound.Writer.Complete();
         await flow.Soon();
@@ -443,6 +476,7 @@ public class Running
         await deck.Send("app/auth.json");
         deck.Encrypt();
 
+        await Flows.ExpectScreenOn(deck);
         Assert.Equal("layout", (string?)(await deck.Receive())["type"]);
         outbound.Writer.Complete();
         await flow.Soon();

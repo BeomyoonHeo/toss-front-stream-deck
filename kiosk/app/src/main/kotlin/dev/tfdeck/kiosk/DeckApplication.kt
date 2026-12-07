@@ -8,6 +8,7 @@ import android.view.WindowManager
 import dev.tfdeck.kiosk.deck.Deck
 import dev.tfdeck.kiosk.deck.IdleFiles
 import dev.tfdeck.kiosk.deck.Mirror
+import dev.tfdeck.kiosk.lockdown.ScreenPower
 import dev.tfdeck.kiosk.session.Screen
 import dev.tfdeck.kiosk.session.Session
 import dev.tfdeck.kiosk.session.ThemeInfo
@@ -51,7 +52,7 @@ class DeckApplication : Application() {
         idleFiles = store
         val screen = screen()
         mirror = Mirror(maxOf(screen.widthPx, screen.heightPx))
-        val session = Session(deck, store, store, store, screen, themes.map { ThemeInfo(it.id, it.name) }, mirror)
+        val session = Session(deck, store, store, store, screen, themes.map { ThemeInfo(it.id, it.name) }, mirror, setScreenOn = ScreenPower(this)::set)
         scope.launch { listen { session.serve(it) } }
         name = serviceName(store.deviceId)
         advertise(this, store.deviceId)

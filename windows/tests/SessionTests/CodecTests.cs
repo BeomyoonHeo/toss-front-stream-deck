@@ -47,6 +47,7 @@ public class CodecTests
         Same(new Outgoing.Mirror(new MirrorMessage.Playing(1, 1280, 832)), "handler/mirror_state.json");
         Same(new Outgoing.Mirror(new MirrorMessage.Ended(1)), "handler/mirror_state_ended.json");
         Same(new Outgoing.Mirror(new MirrorMessage.Frame(1, 0, true, Fixture.Bytes("handler/mirror_frame.json", "data"))), "handler/mirror_frame.json");
+        Same(new Outgoing.Power(false), "handler/power.json");
         Same(new Outgoing.Ping(), "handler/ping.json");
         Same(new Outgoing.Error("auth_failed", "페어링된 컴퓨터가 아니다"), "error.json");
     }

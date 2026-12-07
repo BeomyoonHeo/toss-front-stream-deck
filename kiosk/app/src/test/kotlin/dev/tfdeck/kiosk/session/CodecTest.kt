@@ -163,6 +163,11 @@ class CodecTest {
     }
 
     @Test
+    fun `power 를 읽는다`() {
+        assertEquals(false, (decode("handler/power.json") as Power).screenOn)
+    }
+
+    @Test
     fun `app 이 보내는 메시지는 예제와 같다`() {
         val hello = json(fixture("app/hello.json"))
         val sent = DeviceHello(

@@ -19,6 +19,11 @@ private func deckSaysHelloAndAuth(_ deck: FakeDeck) async throws {
     deck.encrypt()
 }
 
+/// 연결 직후 맨 먼저 오는 화면 상태. 시험의 Content 는 화면이 켜져 있다.
+private func expectScreenOn(_ deck: FakeDeck) async throws {
+    #expect(try await deck.receive() == ["type": "power", "screen_on": true] as NSDictionary)
+}
+
 @Suite("접속과 인증", .timeLimit(.minutes(1)))
 struct Connecting {
     @Test("hello 와 auth 가 예제와 같다")
@@ -270,6 +275,7 @@ struct Running {
         }
 
         try await deckSaysHelloAndAuth(deck)
+        try await expectScreenOn(deck)
         // app/hello.json 의 layout_hash("b7e2")는 이 layout 의 해시가 아니라서 layout 이 간다
         let layout = try await deck.receive().mutableCopy() as! NSMutableDictionary
         #expect(layout["hash"] as? String == Codec.hash(exampleLayout))
@@ -310,6 +316,7 @@ struct Running {
         }
 
         try await deckSaysHelloAndAuth(deck)
+        try await expectScreenOn(deck)
         let layout = try await deck.receive().mutableCopy() as! NSMutableDictionary
         layout["hash"] = "c3d9"
         #expect(layout == Fixture.object("handler/layout_system.json"))
@@ -318,6 +325,33 @@ struct Running {
 
         push.yield(.stats(exampleStats))
         try await deck.expect("handler/stats.json")
+        push.finish()
+        try await flow.value
+    }
+
+    @Test("화면 상태는 연결 직후 layout 보다 먼저 보내고, 바뀌면 또 보낸다")
+    func powerFirst() async throws {
+        let (session, deck) = try await connect()
+        defer { deck.close() }
+        let (outbound, push) = AsyncStream.makeStream(of: Outbound.self)
+        let flow = Task {
+            let greeting = try await greetAndAuthenticate(session)
+            try await session.run(
+                greeting, forceLayout: false,
+                content: Content(layout: exampleLayout, updates: [], media: nil, screenOn: false),
+                outbound: outbound, handlers: Handlers()
+            )
+        }
+
+        try await deckSaysHelloAndAuth(deck)
+        try await deck.expect("handler/power.json")
+        #expect(try await deck.receive()["type"] as? String == "layout")
+        try await deck.expect("handler/media_none.json")
+
+        push.yield(.power(screenOn: true))
+        try await expectScreenOn(deck)
+        push.yield(.power(screenOn: false))
+        try await deck.expect("handler/power.json")
         push.finish()
         try await flow.value
     }
@@ -344,6 +378,7 @@ struct Running {
         try await deck.send("app/auth.json")
         deck.encrypt()
 
+        try await expectScreenOn(deck)
         try await deck.expect("handler/update.json")
         push.finish()
         try await flow.value
@@ -371,6 +406,7 @@ struct Running {
         try await deck.send("app/auth.json")
         deck.encrypt()
 
+        try await expectScreenOn(deck)
         #expect(try await deck.receive()["type"] as? String == "layout")
         push.finish()
         try await flow.value
@@ -465,6 +501,7 @@ private func connected(
     try await deck.expect("handler/auth.json")
     try await deck.send("app/auth.json")
     deck.encrypt()
+    try await expectScreenOn(deck)
     if !deckHasLayout { #expect(try await deck.receive()["type"] as? String == "layout") }
     try await deck.expect("handler/update.json")
     try await deck.expect("handler/media_none.json")
@@ -613,6 +650,7 @@ struct Mirroring {
         try await deck.send("app/auth.json")
         deck.encrypt()
         // 연결 직후의 상태
+        try await expectScreenOn(deck)
         try await deck.expect("handler/media_none.json")
 
         var asked = requests.makeAsyncIterator()

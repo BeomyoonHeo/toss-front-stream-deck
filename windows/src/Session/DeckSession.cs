@@ -87,6 +87,9 @@ public abstract record Outbound
     public sealed record Edited(Content? Content) : Outbound;
 
     public sealed record MirrorOut(MirrorMessage Message) : Outbound;
+
+    /// <summary>PC 화면이 켜졌는지. 화면이 꺼지거나 켜질 때, 잠들거나 꺼지기 직전에 보낸다.</summary>
+    public sealed record PowerOut(bool ScreenOn) : Outbound;
 }
 
 /// <summary>
@@ -122,7 +125,8 @@ public sealed class Handlers
 /// <summary>연결 직후 덱에 보내는 전부. 덱은 끊길 때 상태를 버리므로 매번 다시 보낸다.</summary>
 /// <param name="Updates">상태가 있는 키의 지금 모양</param>
 /// <param name="Stats">시스템 위젯의 칸. 비어 있으면 보내지 않는다.</param>
-public sealed record Content(Layout Layout, IReadOnlyList<Update> Updates, MediaInfo? Media, IReadOnlyList<Stat>? Stats = null);
+/// <param name="ScreenOn">PC 화면이 켜졌는지. 연결 직후에만 보낸다. layout 을 다시 보낼 때는 쓰지 않는다.</param>
+public sealed record Content(Layout Layout, IReadOnlyList<Update> Updates, MediaInfo? Media, IReadOnlyList<Stat>? Stats = null, bool ScreenOn = true);
 
 /// <param name="Silence">이 시간 동안 아무것도 받지 못하면 끊긴 것으로 본다</param>
 public sealed record Timing(TimeSpan Ping, TimeSpan Silence)
@@ -385,10 +389,15 @@ public sealed class DeckSession
                     case Outbound.MirrorOut { Message: var mirror }:
                         await SendAsync(new Outgoing.Mirror(mirror), token).ConfigureAwait(false);
                         break;
+                    case Outbound.PowerOut { ScreenOn: var screenOn }:
+                        await SendAsync(new Outgoing.Power(screenOn), token).ConfigureAwait(false);
+                        break;
                 }
             }
         }
 
+        // 덱은 끊겨도 꺼진 화면을 그대로 두므로 연결마다 먼저 알린다
+        await SendAsync(new Outgoing.Power(content.ScreenOn), cancel).ConfigureAwait(false);
         if (forceLayout || greeting.Device.LayoutHash != Codec.Hash(content.Layout))
         {
             await SendLayout(content.Layout, cancel).ConfigureAwait(false);

@@ -44,6 +44,7 @@ public static class Codec
                 ? new() { ["type"] = "edit_result", ["accepted"] = m.Accepted }
                 : new() { ["type"] = "edit_result", ["accepted"] = m.Accepted, ["reason"] = m.Reason },
             Outgoing.Mirror m => MirrorObject(m.Message),
+            Outgoing.Power m => new() { ["type"] = "power", ["screen_on"] = m.ScreenOn },
             Outgoing.Ping => new() { ["type"] = "ping" },
             Outgoing.Error m => new() { ["type"] = "error", ["code"] = m.Code, ["message"] = m.Message },
             _ => throw new ArgumentOutOfRangeException(nameof(message)),

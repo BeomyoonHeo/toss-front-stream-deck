@@ -49,6 +49,10 @@ final class Agent {
     private var mirror: (stream: Int, capture: ScreenMirror)?
     /// 화면 기록 권한을 이번 실행에서 이미 물었다. macOS 는 처음 한 번만 묻는 창을 띄운다.
     private var askedScreenRecording = false
+    /// Mac 화면이 켜져 있다. 덱에 연결 직후와 바뀔 때 알린다.
+    private var screenOn = true
+    /// Mac 이 잠들거나 꺼지려 한다. 깨어날 때까지는 화면이 아직 켜져 보여도 덱 화면을 켜지 않는다.
+    private var goingDown = false
 
     /// 연결된 동안만 있다
     private var outbound: AsyncStream<Outbound>.Continuation?
@@ -148,8 +152,23 @@ final class Agent {
             Task { @MainActor in
                 // 잠든 사이에 끊긴 연결은 15초를 기다리지 않고 바로 버린다
                 self.note(.note, "Mac 깨어남", "이전 연결을 버리고 바로 다시 찾음")
+                self.goingDown = false
                 self.closeConnection()
                 self.kick()
+            }
+        }
+        // Mac 화면이 꺼지거나 잠들거나 꺼지면 덱 화면도 끈다.
+        // 화면 알림(screensDidSleepNotification)은 이 프로세스에 오지 않아서 화면 상태를 1초마다 본다.
+        screenOn = currentScreen()
+        Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in
+            Task { @MainActor in self.checkScreen() }
+        }
+        for name in [NSWorkspace.willSleepNotification, NSWorkspace.willPowerOffNotification] {
+            NSWorkspace.shared.notificationCenter.addObserver(forName: name, object: nil, queue: .main) { _ in
+                Task { @MainActor in
+                    self.goingDown = true
+                    self.checkScreen()
+                }
             }
         }
     }
@@ -611,7 +630,9 @@ final class Agent {
             layout: profile.layout { [icons] in icons[$0] },
             updates: board.updates(for: profile, readings: readings),
             media: media(),
-            stats: profile.keys.contains { $0.action == .system } ? readings.stats ?? [] : []
+            stats: profile.keys.contains { $0.action == .system } ? readings.stats ?? [] : [],
+            // 여기서 새로 읽지 않는다. 읽은 값이 바뀌었으면 checkScreen 이 덱에 알려야 한다.
+            screenOn: screenOn
         )
     }
 
@@ -773,6 +794,19 @@ final class Agent {
             for update in board.updates(for: profile, readings: readings) { outbound.yield(.update(update)) }
         }
         publish()
+    }
+
+    /// 화면이 꺼진 채 잠깐 깨어 있을 때(Power Nap)는 꺼진 것으로 나온다
+    private func currentScreen() -> Bool {
+        !goingDown && CGDisplayIsAsleep(CGMainDisplayID()) == 0
+    }
+
+    private func checkScreen() {
+        let on = currentScreen()
+        guard on != screenOn else { return }
+        screenOn = on
+        log(on ? "Mac 화면 켜짐: 덱 화면을 켬" : "Mac 화면 꺼짐: 덱 화면을 끔")
+        outbound?.yield(.power(screenOn: on))
     }
 
     private func mediaChanged(_ track: NowPlaying.Track?) {

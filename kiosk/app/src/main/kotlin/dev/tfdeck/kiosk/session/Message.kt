@@ -29,6 +29,7 @@ data object Ping : Message
 class MirrorSources(val allowed: Boolean, val sources: List<MirrorSource>) : Message
 class MirrorState(val stream: Int, val state: String, val width: Int?, val height: Int?) : Message
 class MirrorFrame(val stream: Int, val seq: Long, val key: Boolean, val data: ByteArray) : Message
+class Power(val screenOn: Boolean) : Message
 
 // app → handler
 class DeviceHello(

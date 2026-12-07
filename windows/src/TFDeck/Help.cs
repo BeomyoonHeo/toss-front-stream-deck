@@ -108,6 +108,7 @@ public sealed record HelpArticle(string Id, HelpGroup Group, string Glyph, strin
                 "**연결됨** — 점이 채워져 있고 ‘…에 Wi-Fi로 연결됨’이 보여요.",
                 "**연결 끊김** — 점이 비어 있고 아래에 ‘컴퓨터와 연결이 끊겼어요’가 떠요. 키를 눌러도 PC에 가지 않아요. 저절로 다시 이어져요.",
                 "**어두워짐** — 끊긴 채로 60초 동안 만지지 않으면 화면을 가장 어둡게 해요. 만지면 밝아져요.",
+                "**꺼짐** — PC 화면이 꺼지거나 PC가 절전 모드로 들어가거나 꺼지면 덱 화면도 꺼져요. 만져도 켜지지 않고, PC 화면이 켜지면 같이 켜져요.",
                 "**연결한 적 없음** — ‘컴퓨터를 기다리고 있어요’가 보여요. PC에서 이 덱을 골라 연결하세요."),
             new HelpBlock.Heading("대기 화면"),
             new HelpBlock.Body("PC에서 대기 화면을 켜 두면, 덱을 마지막으로 만진 뒤 정한 시간이 지나 사진이나 동영상이 떠요. 대기 화면에서 처음 누르면 덱 화면으로만 돌아오고 키는 눌리지 않아요."),
@@ -254,7 +255,8 @@ public sealed record HelpArticle(string Id, HelpGroup Group, string Glyph, strin
             new HelpBlock.Lead("PC와 연결이 끊긴 채로 60초 동안 만지지 않으면 화면을 가장 어둡게 해요."),
             new HelpBlock.Bullets(
                 "화면을 만지거나 다시 연결되면 원래 밝기로 돌아와요.",
-                "계속 어둡다면 연결이 끊긴 것이니 [덱이 목록에 안 보여요](help:p-notfound)를 따라 확인해요."),
+                "계속 어둡다면 연결이 끊긴 것이니 [덱이 목록에 안 보여요](help:p-notfound)를 따라 확인해요.",
+                "화면이 아예 꺼져 있다면 PC 화면이 꺼졌거나 PC가 절전 모드인 거예요. PC를 깨우면 같이 켜져요."),
         ], ["deck-screen"]),
         new("t-music", HelpGroup.Trouble, Question, "곡 정보가 안 보여요", [
             new HelpBlock.Lead("음악 위젯은 Windows가 ‘지금 재생 중’으로 아는 곡을 보여 줘요. 볼륨을 바꿀 때나 빠른 설정(Win+A)에 뜨는 미디어 칸의 곡이에요."),

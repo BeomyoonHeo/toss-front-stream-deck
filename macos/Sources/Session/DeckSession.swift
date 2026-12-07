@@ -48,6 +48,8 @@ public enum Outbound: Sendable {
     /// 덱의 `edit` 에 대한 답. 받아들였으면 새 내용이고, 확인을 통과하지 못했으면 nil 이다.
     case edited(Content?)
     case mirror(MirrorMessage)
+    /// 컴퓨터 화면이 켜졌는지. 화면이 꺼지거나 켜질 때, 잠들거나 꺼지기 직전에 보낸다.
+    case power(screenOn: Bool)
 }
 
 /// 덱이 요청하거나 알려 오는 것을 처리한다. 받는 순서대로 바로 불리므로, 오래 걸리는 일은 부른 쪽이 따로 돌린다.
@@ -100,12 +102,15 @@ public struct Content: Sendable {
     public var media: MediaInfo?
     /// 시스템 위젯의 칸. 비어 있으면 보내지 않는다.
     public var stats: [Stat]
+    /// 컴퓨터 화면이 켜졌는지. 연결 직후에만 보낸다. layout 을 다시 보낼 때는 쓰지 않는다.
+    public var screenOn: Bool
 
-    public init(layout: Layout, updates: [Update], media: MediaInfo?, stats: [Stat] = []) {
+    public init(layout: Layout, updates: [Update], media: MediaInfo?, stats: [Stat] = [], screenOn: Bool = true) {
         self.layout = layout
         self.updates = updates
         self.media = media
         self.stats = stats
+        self.screenOn = screenOn
     }
 }
 
@@ -274,6 +279,8 @@ public struct DeckSession: Sendable {
             if !content.stats.isEmpty { try await send(.stats(content.stats)) }
         }
 
+        // 덱은 끊겨도 꺼진 화면을 그대로 두므로 연결마다 먼저 알린다
+        try await send(.power(screenOn: content.screenOn))
         if forceLayout || greeting.device.layoutHash != Codec.hash(content.layout) {
             try await sendLayout(content.layout)
         }
@@ -335,6 +342,8 @@ public struct DeckSession: Sendable {
                         try await sendState(content)
                     case .mirror(let message):
                         try await send(.mirror(message))
+                    case .power(let screenOn):
+                        try await send(.power(screenOn: screenOn))
                     }
                 }
             }

@@ -77,6 +77,8 @@ internal sealed class Agent
     private TaskCompletionSource<bool>? pairAnswer;
     private PairingStep? pairingStep;
     private bool preparingIdle;
+    /// <summary>PC 화면이 켜져 있다. 덱에 연결 직후와 바뀔 때 알린다.</summary>
+    private bool screenOn = true;
 
     // 다시 접속하기까지 기다리는 것을 깨운다
     private TaskCompletionSource? waiter;
@@ -138,6 +140,8 @@ internal sealed class Agent
             CloseConnection();
             Kick();
         }));
+        // PC 화면이 꺼지거나 잠들거나 꺼지면 덱 화면도 끈다
+        Power.WatchScreen(ScreenChanged);
     }
 
     /// <summary>페어링된 덱에 접속하고, 끊기면 다시 접속한다. 끝나지 않는다.</summary>
@@ -677,7 +681,7 @@ internal sealed class Agent
         readings = CurrentReadings();
         var drawn = icons;
         return new Content(profile.ToLayout(source => drawn.GetValueOrDefault(source)), board.Updates(profile, readings), Media(),
-            HasSystemWidget() ? readings.Stats : null);
+            HasSystemWidget() ? readings.Stats : null, screenOn);
     }
 
     private bool HasSystemWidget() => profile.AllKeys().Any(k => k.Action.Kind == ActionKind.System);
@@ -854,6 +858,14 @@ internal sealed class Agent
             foreach (var update in board.Updates(profile, readings)) writer.TryWrite(new Outbound.UpdateOut(update));
         }
         Publish();
+    }
+
+    private void ScreenChanged(bool on)
+    {
+        if (on == screenOn) return;
+        screenOn = on;
+        Log.Write(on ? "PC 화면 켜짐: 덱 화면을 켬" : "PC 화면 꺼짐: 덱 화면을 끔");
+        outbound?.TryWrite(new Outbound.PowerOut(on));
     }
 
     private void MediaChanged(Track? next)

@@ -92,6 +92,7 @@ enum Outgoing: Sendable {
     case chunk(hash: String, offset: Int, data: Data)
     case editResult(accepted: Bool, reason: String?)
     case mirror(MirrorMessage)
+    case power(screenOn: Bool)
     case ping
     case error(code: String, message: String)
 }
