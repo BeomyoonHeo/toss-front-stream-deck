@@ -207,7 +207,7 @@ def kiosk(args, yes):
             '덱 앱을 설치하고 기기 소유자(Device Owner)로 지정합니다.',
             '  - 지정하면 홈·최근 앱 버튼이 막히고 덱 앱만 화면에 뜹니다.',
             '  - Google 계정이 있으면 지정이 거부됩니다. 계정은 지정한 뒤에 추가하세요.',
-            '  - 되돌리기: 덱 메뉴(왼쪽 가장자리 손잡이) 맨 아래의 "덱 고정 풀기"',
+            f'  - 되돌리기: adb shell dpm remove-active-admin {KIOSK_ADMIN}  (debug 빌드만 가능)',
         ], yes)
     print('== 설치', flush=True)
     result = shell('install', '-t', '-r', str(apk))

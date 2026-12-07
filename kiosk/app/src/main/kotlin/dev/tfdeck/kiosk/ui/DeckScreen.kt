@@ -61,7 +61,6 @@ internal val LocalIcons = staticCompositionLocalOf<IconStore> { error("아이콘
  * [name] 은 이 덱의 이름(tfdeck-…)으로, 메뉴에 주소와 함께 보인다.
  * [handle] 은 왼쪽 손잡이의 높이(화면 높이에 대한 비율)이고, 옮기면 [onHandle] 로 알린다.
  * [mirror] 가 미러링 화면을 열고 있으면 키 대신 그것을 보여 준다.
- * [onRelease] 는 기기 소유자를 푼다. 기기 소유자가 아니면 null 이고 메뉴에 풀기 줄이 없다.
  */
 @Composable
 fun DeckScreen(
@@ -74,7 +73,6 @@ fun DeckScreen(
     handle: Float,
     onHandle: (Float) -> Unit,
     onSettings: (wifi: Boolean) -> Unit,
-    onRelease: (() -> Unit)?,
 ) {
     val layout = state.layout
     val theme = themes.firstOrNull { it.id == layout?.theme } ?: themes.first()
@@ -154,7 +152,6 @@ fun DeckScreen(
                     onMirror = { if (view == null) mirror.open() },
                     onRotate = { deck.rotate(!landscape) },
                     onSettings = onSettings,
-                    onRelease = onRelease,
                 )
             }
             // 연결이 끊기거나, 편집·페어링·미러링 화면이 되거나, 배치나 쪽이 바뀌면 닫는다

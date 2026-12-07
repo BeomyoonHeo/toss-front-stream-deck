@@ -30,9 +30,6 @@ class MainActivity : ComponentActivity() {
     private lateinit var lockdown: Lockdown
     private var touches by mutableIntStateOf(0)
 
-    /** 기기 소유자로 지정돼 있다. 덱 메뉴에 풀기 줄을 보일지 정한다. */
-    private var owner by mutableStateOf(false)
-
     /** 대기 화면이 떠 있다 */
     private var idle by mutableStateOf(false)
 
@@ -74,10 +71,7 @@ class MainActivity : ComponentActivity() {
                 idle = true
             }
             Box(Modifier.fillMaxSize()) {
-                DeckScreen(
-                    state, app.themes, app.icons, app.deck, app.mirror, app.name, handle, moveHandle, lockdown::openSettings,
-                    onRelease = if (owner) ::release else null,
-                )
+                DeckScreen(state, app.themes, app.icons, app.deck, app.mirror, app.name, handle, moveHandle, lockdown::openSettings)
                 // 대기 화면은 서서히 떠오르고, 만지면 바로 사라진다
                 if (idle) Arrive(from = 0.dp) { IdleScreen(remember(setting?.file, state.assetRevision) { app.idleFiles.shown(setting?.file) }) }
             }
@@ -87,12 +81,6 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         lockdown.lock()
-        owner = lockdown.isOwner
-    }
-
-    private fun release() {
-        lockdown.release()
-        owner = lockdown.isOwner
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
