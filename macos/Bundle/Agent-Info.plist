@@ -5,6 +5,8 @@
   <key>CFBundleIdentifier</key><string>dev.tfdeck.mac.agent</string>
   <key>CFBundleName</key><string>TFDeck 에이전트</string>
   <key>CFBundleDevelopmentRegion</key><string>ko</string>
+  <!-- 백그라운드 에이전트라 Dock·앱 전환기에 나오지 않게 한다. 알림은 그대로 보낼 수 있다. -->
+  <key>LSUIElement</key><true/>
   <key>NSLocalNetworkUsageDescription</key><string>덱(토스 프론트)을 같은 Wi-Fi에서 찾아 연결해요.</string>
   <key>NSBonjourServices</key><array><string>_tfdeck._tcp</string></array>
 </dict></plist>
