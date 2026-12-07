@@ -19,6 +19,7 @@
   python tf.py gen2 restore [설치 폴더] [--with-userdata]   순정으로 되돌리기
 
   python tf.py kiosk [APK 경로]               덱 앱 설치 + 기기 소유자 지정 (기기: adb)
+                                             APK 를 빼면 직접 만든 것, 없으면 GitHub 에 배포된 것을 받아 쓴다
   python tf.py --version                     이 도구의 버전
 
 폴더를 빼면 가장 최근 것을 쓴다. 기기에 쓰는 명령은 쓰기 전에 무엇을 쓸지 보여 주고 yes 를 입력받는다.
@@ -29,6 +30,7 @@ import shutil
 import subprocess
 import sys
 import traceback
+import urllib.request
 import zipfile
 from pathlib import Path
 
@@ -52,6 +54,8 @@ PLATFORM_TOOLS = {'win32': 'windows', 'darwin': 'darwin'}
 KIOSK_APKS = [HERE.parent / 'kiosk/app/build/outputs/apk/release/app-release.apk',
               HERE.parent / 'kiosk/app/build/outputs/apk/debug/app-debug.apk']
 KIOSK_ADMIN = 'dev.tfdeck.kiosk/.lockdown.AdminReceiver'
+# 직접 만든 APK 가 없으면 여기에 배포된 덱 앱(태그 deck-v…)을 받는다
+RELEASES_URL = 'https://api.github.com/repos/BeomyoonHeo/toss-front-stream-deck/releases?per_page=50'
 EDL = (0x05C6, 0x9008)
 
 
@@ -179,10 +183,10 @@ def check():
 # --------------------------------------------------------------------------- #
 def kiosk(args, yes):
     adb = common.adb_path()
-    apk = Path(args[0]) if args else next((p for p in KIOSK_APKS if p.exists()), KIOSK_APKS[0])
+    apk = Path(args[0]) if args else next((p for p in KIOSK_APKS if p.exists()), None)
     if args and not apk.exists() and (HERE / args[0]).exists():
         apk = HERE / args[0]
-    if not apk.exists():
+    if apk is not None and not apk.exists():
         raise SystemExit(f'APK 가 없습니다: {apk}\n'
                          'Android Studio 로 kiosk 폴더를 열고 APK 를 만드세요 (README 의 "APK 만들기").')
     ready = [d for d in adb_devices(adb) if d[1] == 'device']
@@ -204,6 +208,8 @@ def kiosk(args, yes):
     already = 'dev.tfdeck.kiosk' in owner
     if owner and not already:
         raise SystemExit('다른 앱이 이미 기기 소유자입니다. 덱 앱을 기기 소유자로 지정할 수 없습니다.')
+    if apk is None:
+        apk = released_apk()
     if not already:
         common.confirm([
             '덱 앱을 설치하고 기기 소유자(Device Owner)로 지정합니다.',
@@ -227,6 +233,32 @@ def kiosk(args, yes):
     # 다시 설치하면 그 순간 잠금이 풀린다. 앱을 띄우면 앱이 스스로 홈 지정과 화면 고정을 다시 한다.
     shell('shell', 'am', 'start', '-n', 'dev.tfdeck.kiosk/.MainActivity')
     print('완료. 기기 화면에 덱 앱이 떠 있어야 합니다. PC 쪽 연결은 README 의 "PC 와 연결" 을 보세요.')
+
+
+def released_apk():
+    """GitHub 에 배포된 가장 최근 덱 앱(태그 deck-v…)을 cache/kiosk/<버전>/ 에 받는다. 받아 둔 것이 있으면 그대로 쓴다."""
+    req = urllib.request.Request(RELEASES_URL, headers={'Accept': 'application/vnd.github+json',
+                                                        'User-Agent': f'tf.py/{VERSION}'})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            releases = json.load(r)
+    except OSError as e:
+        raise SystemExit(f'배포된 덱 앱을 찾지 못했습니다 ({e}).\n'
+                         '인터넷 연결을 확인하거나, APK 경로를 주세요: python tf.py kiosk <APK 경로>')
+    for release in releases:
+        if release['draft'] or release['prerelease'] or not release['tag_name'].startswith('deck-v'):
+            continue
+        asset = next((a for a in release['assets'] if a['name'].endswith('.apk')), None)
+        if asset:
+            break
+    else:
+        raise SystemExit('배포된 덱 앱이 없습니다.\n'
+                         'Android Studio 로 kiosk 폴더를 열고 APK 를 만드세요 (README 의 "APK 만들기").')
+    version = release['tag_name'][len('deck-v'):]
+    digest = asset.get('digest') or ''
+    print(f'== 배포된 덱 앱 {version}', flush=True)
+    return common.download(asset['browser_download_url'], HERE / 'cache/kiosk' / version / asset['name'],
+                           sha256=digest[len('sha256:'):] if digest.startswith('sha256:') else None)
 
 
 # --------------------------------------------------------------------------- #

@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import tf  # noqa: E402
@@ -113,6 +114,27 @@ class KioskTest(unittest.TestCase):
         with redirect_stdout(io.StringIO()) as buf:
             tf.kiosk([], yes=True)
         return [line for line in buf.getvalue().splitlines() if line.startswith('== 설치')][0]
+
+    def test_downloads_release_without_local_apk(self):
+        self.state()
+        apk = dict(name='TFDeck.apk', browser_download_url='https://example/deck-4.1.0', digest='sha256:ab')
+        releases = [dict(tag_name='mac-v4.3.0', draft=False, prerelease=False, assets=[dict(name='TFDeck.dmg')]),
+                    dict(tag_name='deck-v4.2.0', draft=True, prerelease=False, assets=[apk]),
+                    dict(tag_name='deck-v4.1.0', draft=False, prerelease=False, assets=[apk])]
+        got = []
+
+        def download(url, dest, sha256=None):
+            got.append((url, Path(dest).relative_to(tf.HERE).as_posix(), sha256))
+            return self.apk
+        with mock.patch.object(tf, 'KIOSK_APKS', [self.tmp / 'none.apk']), \
+                mock.patch.object(tf.urllib.request, 'urlopen', lambda req, timeout: io.BytesIO(json.dumps(releases).encode())), \
+                mock.patch.object(common, 'download', download):
+            self.assertIn('app-debug.apk', self.run_default())       # 받은 파일을 설치한다
+            got_before = list(got)
+            releases[2]['tag_name'] = 'builder-v1.0.0'
+            with self.assertRaisesRegex(SystemExit, '배포된 덱 앱이 없습니다'):
+                self.run_default()
+        self.assertEqual(got_before, [('https://example/deck-4.1.0', 'cache/kiosk/4.1.0/TFDeck.apk', 'ab')])
 
     def test_missing_apk(self):
         self.state()

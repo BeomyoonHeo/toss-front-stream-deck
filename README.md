@@ -7,7 +7,7 @@
 - **PLF02WH (프론트 1.5세대) / 순정 빌드 799:** LineageOS 18.1 — [설치](#gen1)
 - **PLF20WH (프론트 2세대) / ABL 2025-05-09:** LineageOS 23.2 (Google Play 포함) — [설치](#gen2)
 
-설치한 뒤 [덱 앱](#kiosk)을 올리고 [PC 와 연결](#pc)합니다.
+설치한 뒤 [덱 앱](#kiosk)을 올리고 [PC 와 연결](#pc)합니다. 덱 앱과 Mac·Windows 프로그램은 [Releases](https://github.com/BeomyoonHeo/toss-front-stream-deck/releases) 에 배포된 것을 받아 쓰면 됩니다. 직접 빌드하지 않아도 됩니다.
 
 **설치하면 결제 기능과 기기의 앱·데이터가 지워집니다. 시작하기 전에 이 도구로 본인 기기의 전체 백업을 받으세요.**
 
@@ -326,6 +326,8 @@ python tf.py gen2 restore
 
 ### 7-1. APK 만들기
 
+배포된 덱 앱을 쓰면 이 단계는 건너뜁니다. 7-3 의 `python tf.py kiosk` 가 받아 설치합니다.
+
 덱 앱은 배포용(release)과 개발용(debug) 두 가지로 만들 수 있습니다. 덱에 고정한 뒤 푸는 방법이 다릅니다(7-3 끝).
 
 1. Android Studio 를 설치합니다: `winget install -e --id Google.AndroidStudio`
@@ -347,7 +349,7 @@ python tf.py kiosk
 ```
 
 - 덱 앱을 설치하고 **기기 소유자(Device Owner)** 로 지정한 뒤 실행합니다. 지정 전에 `yes` 를 묻습니다.
-- APK 를 주지 않으면 `app-release.apk` 를, 그것이 없으면 `app-debug.apk` 를 설치합니다. 다른 APK 는 `python tf.py kiosk <APK 경로>` 로 줍니다.
+- APK 를 주지 않으면 직접 만든 `app-release.apk`, `app-debug.apk` 순으로 찾습니다. 둘 다 없으면 [Releases](https://github.com/BeomyoonHeo/toss-front-stream-deck/releases) 에 배포된 가장 최근 덱 앱(`deck-v` 로 시작)을 `builder\cache\kiosk` 에 받아 설치합니다. 인터넷이 필요하고, 한 번 받은 것은 다시 받지 않습니다(아직 가짜 응답으로만 시험했습니다). 다른 APK 는 `python tf.py kiosk <APK 경로>` 로 줍니다.
 - 그 뒤로 기기는 덱 앱에 고정됩니다. 홈·최근 앱 버튼이 막히고, 다시 켜도 덱 앱이 뜹니다.
 - 덱 화면 **왼쪽 가장자리의 손잡이** 를 누르면 메뉴(홈, 화면 미러링, 소리 크기, 가로로 쓰기, Wi-Fi 설정, 기기 설정)가 열립니다. 설정에서 뒤로 가면 덱으로 돌아옵니다.
 - 토스 프론트에는 소리 단추가 없어서 덱 자체의 소리 크기(미디어 소리)는 메뉴의 **소리 크기** 에서 바꿉니다. 막대를 누르거나 끌어 맞추고, `−` `+` 로 한 칸씩 바꿉니다. PC 의 소리 크기가 아닙니다.
@@ -388,7 +390,7 @@ Windows 프로그램은 Mac 프로그램과 같게 설정 앱(`TF Deck`)과, 로
 
 덱 앱과 버전 앞자리가 같아야 연결됩니다(예: 덱 앱 4.2.0 과 Windows 프로그램 4.0.1). 앞자리는 통신 규격 번호이고 지금은 4 입니다. 덱 앱 버전은 덱 메뉴에, Windows 프로그램 버전은 설정 → 진단에 나옵니다. 앞자리가 다르면 낮은 쪽을 새로 설치합니다.
 
-설치 파일(`TFDeckSetup.exe`)로 설치합니다. Windows 10(2004 이상) 또는 Windows 11 이면 되고, 관리자 권한과 .NET 설치는 필요 없습니다.
+설치 파일(`TFDeckSetup.exe`)로 설치합니다. [Releases](https://github.com/BeomyoonHeo/toss-front-stream-deck/releases) 에서 `Windows` 로 시작하는 가장 최근 것을 받습니다. Windows 10(2004 이상) 또는 Windows 11 이면 되고, 관리자 권한과 .NET 설치는 필요 없습니다.
 
 1. `TFDeckSetup.exe` 를 실행하고 **설치** 를 누릅니다. 이 사용자의 `%LOCALAPPDATA%\Programs\TFDeck` 에 들어가고 시작 메뉴에 **TF Deck** 이 생깁니다.
 2. 인터넷에서 받은 파일이면 "Windows의 PC 보호" 창이 뜰 수 있습니다. 설치 파일에 코드 서명이 없어서입니다. **추가 정보 → 실행** 을 누릅니다.
@@ -396,7 +398,7 @@ Windows 프로그램은 Mac 프로그램과 같게 설정 앱(`TF Deck`)과, 로
 
 지우려면 **Windows 설정 → 앱 → 설치된 앱** 에서 TF Deck 의 **제거** 를 누릅니다. 키 배치와 페어링(`%LOCALAPPDATA%\TFDeck`)은 남겨 두므로, 모두 지우려면 그 폴더도 지웁니다.
 
-설치 파일은 저장소에서 만듭니다. .NET 9 SDK(`winget install Microsoft.DotNet.SDK.9`, 설치한 뒤 PowerShell 을 새로 엽니다)가 필요하고, Mac 에서도 같은 명령으로 만들 수 있습니다.
+설치 파일을 직접 만들려면 .NET 9 SDK(`winget install Microsoft.DotNet.SDK.9`, 설치한 뒤 PowerShell 을 새로 엽니다)가 필요하고, Mac 에서도 같은 명령으로 만들 수 있습니다.
 
 ```powershell
 cd C:\tfdeck
@@ -443,7 +445,7 @@ Windows 11 PC 한 대와 1.5세대 덱(v4 덱 앱)으로 확인한 것:
 
 Mac 프로그램은 설정 앱(`TFDeck.app`)과, 로그인하면 늘 떠서 덱과 연결을 맡는 백그라운드 프로그램으로 나뉩니다. 설정 앱을 닫아도 덱의 키는 동작합니다.
 
-설치 파일(`TFDeck.dmg`)로 설치합니다(macOS 14 이상).
+설치 파일(`TFDeck.dmg`)로 설치합니다(macOS 14 이상). [Releases](https://github.com/BeomyoonHeo/toss-front-stream-deck/releases) 에서 `Mac` 으로 시작하는 가장 최근 것을 받습니다.
 
 1. `TFDeck.dmg` 를 열고 **TFDeck** 을 **Applications(응용 프로그램)** 폴더로 끌어 놓습니다.
 2. 처음 열면 Apple 이 악성 코드가 없는지 확인할 수 없다는 창이 뜹니다. Apple 공증을 받지 않은 앱이라서입니다. **완료** 를 누르고 **시스템 설정 → 개인정보 보호 및 보안** 아래쪽의 **그래도 열기** 를 누릅니다. 처음 한 번만 하면 됩니다.
@@ -534,6 +536,8 @@ SIGN_IDENTITY=<40자리 값> scripts/bundle.sh --dmg   # 설치하지 않고 설
 | 2세대 백업·설치 중 끊김 | EDL 로 다시 넣고 `gen2 backup --resume` 또는 같은 `install` 명령을 다시 실행합니다. |
 | `기기 소유자 지정 실패` | 기기의 **설정 → 계정** 에서 계정을 모두 지우고 다시 실행합니다. |
 | `설치 실패` 뒤에 `서명 키가 다릅니다` | 덱에 설치된 덱 앱과 다른 키로 서명한 APK 입니다. 배포용(release) APK 나 서명 키가 있는 PC 에서 만든 APK 를 씁니다. 키가 다른 앱으로 바꾸려면 [덱 앱 설치](#kiosk) 끝의 방법으로 고정을 풀고 덱 앱을 지운 뒤 다시 설치합니다. |
+| `배포된 덱 앱을 찾지 못했습니다` | PC 의 인터넷 연결을 확인합니다. 인터넷 없이 설치하려면 다른 PC 에서 [Releases](https://github.com/BeomyoonHeo/toss-front-stream-deck/releases) 의 `TFDeck.apk` 를 받아 와 `python tf.py kiosk <APK 경로>` 로 줍니다. |
+| `배포된 덱 앱이 없습니다` | 아직 배포된 덱 앱이 없습니다. [APK 만들기](#kiosk) 로 직접 만들어 설치합니다. |
 | 설치 뒤 부팅이 안 됨 | [1·1.5세대 되돌리기](#gen1) 또는 [2세대 되돌리기](#gen2)로 순정으로 되돌립니다. |
 | Mac 설정 앱에 `덱 연결이 꺼져 있어요` | `덱 연결 켜기` 를 누릅니다. 그래도 안 되면 **시스템 설정 → 일반 → 로그인 항목** 에서 TF Deck 을 허용합니다. |
 | Mac 설정 앱에 덱이 보이지 않음 / `덱 찾는 중` 에서 넘어가지 않음 | 덱과 Mac 이 같은 Wi-Fi 인지, **시스템 설정 → 개인정보 보호 및 보안 → 로컬 네트워크** 에서 `TFDeckAgent` 가 켜져 있는지 확인합니다. 설정 → 진단 탭에서 막힌 곳과 최근 연결 기록을 봅니다. 같은 Wi-Fi 인데도 안 보이면 설정 → 연결의 **주소 직접 입력** 을 씁니다. |
@@ -589,7 +593,8 @@ if ($LASTEXITCODE -eq 0) {
 | `kiosk/` | 기기에서 도는 덱 앱 (Android, Kotlin) |
 | `macos/` | Mac 프로그램 (Swift): 설정 앱 `TFDeck`, 백그라운드 프로그램 `TFDeckAgent`, 묶기 스크립트 `scripts/bundle.sh` |
 | `windows/` | Windows 프로그램 (C# .NET 9, WPF): 설정 앱 `TFDeck`, 백그라운드 프로그램 `TFDeckAgent`, 설치 파일 `src/Setup`, 개발용 설치 스크립트 `scripts/install.ps1`. 층 나눔은 `macos/` 와 같습니다 |
-| `dist/` | 만든 설치 파일(`TFDeck.dmg`, `TFDeckSetup.exe`). git 에 넣지 않습니다 |
+| `dist/` | 만든 설치 파일(`TFDeck.dmg`, `TFDeckSetup.exe`)과 배포본(`dist/release/`). git 에 넣지 않습니다 |
+| `scripts/` | 배포본을 만들어 GitHub Releases 에 올리는 `release.sh` |
 | `protocol/` | 덱 앱과 PC 프로그램 사이 통신 규격과 예제 메시지 |
 | `icon/` | 앱 아이콘 원본 `make.py`. Mac 에서 `python3 icon/make.py` 로 덱 앱(`mipmap-*`)·Mac(`AppIcon.icns`)·Windows(`windows/TFDeck.ico`) 아이콘을 다시 만듭니다(Chrome·Pillow 필요) |
 
@@ -606,6 +611,19 @@ if ($LASTEXITCODE -eq 0) {
 - 규격은 그대로이고 기능을 더하면 가운데 자리를, 고치기만 하면 끝자리를 그 플랫폼만 올립니다. 설치 도구는 규격과 상관없이 따로 셉니다.
 - 버전은 내보낼 때 올립니다. 커밋마다 올리지 않습니다.
 - 태그는 `deck-v4.1.0`, `mac-v4.0.2`, `windows-v4.0.2`, `builder-v1.0.0` 처럼 대상 이름을 앞에 붙입니다.
+
+배포:
+
+```bash
+SIGN_IDENTITY=<40자리 값> scripts/release.sh deck mac windows             # dist/release/ 에 TFDeck.apk·TFDeck.dmg·TFDeckSetup.exe 를 만듭니다
+SIGN_IDENTITY=<40자리 값> scripts/release.sh deck mac windows --publish   # 만든 뒤 태그를 붙여 GitHub Releases 에 올립니다
+```
+
+- Mac 에서 실행합니다. 덱 앱은 서명 키 폴더와 Android SDK, Mac 프로그램은 [Mac](#pc-mac) 의 준비물, Windows 프로그램은 .NET 9 SDK 가 있어야 합니다. 올리려면 GitHub CLI 에 로그인합니다(`brew install gh`, `gh auth login`).
+- 올릴 대상만 적습니다. 대상마다 `VERSION` 을 먼저 올리고 커밋합니다. 같은 버전의 태그가 있으면 멈춥니다.
+- 커밋하지 않은 변경은 들어가지 않습니다. 지금 커밋을 임시 폴더에 꺼내 빌드합니다. 올릴 때는 그 커밋이 GitHub 의 `main` 에 있어야 합니다.
+- 대상마다 Release 가 하나씩 생깁니다(제목 `덱 앱 4.0.0`, `Mac 4.0.0`, `Windows 4.0.0`). `python tf.py kiosk` 는 `deck-v` 태그의 가장 최근 Release 에서 APK 를 받습니다.
+- 덱 앱 글꼴은 모두 SIL Open Font License 1.1 입니다. 저작권 줄과 라이선스 전문을 `kiosk/app/src/main/assets/FONT-LICENSES.txt` 에 두고, 덱 앱·Mac·Windows 프로그램에 함께 넣습니다. 글꼴을 더하면 이 파일에도 적습니다. 빠뜨리면 덱 앱 시험이 실패합니다.
 
 덱 앱 서명:
 

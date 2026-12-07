@@ -19,5 +19,7 @@
   <ItemGroup>
     <Resource Include="..\..\..\kiosk\app\src\main\res\font\*.ttf" LinkBase="Fonts" />
     <Resource Include="..\..\..\kiosk\app\src\main\assets\themes.json" Link="themes.json" />
+    <!-- 글꼴 라이선스(OFL)는 설치 폴더에 그대로 둔다 -->
+    <None Include="..\..\..\kiosk\app\src\main\assets\FONT-LICENSES.txt" Link="FONT-LICENSES.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

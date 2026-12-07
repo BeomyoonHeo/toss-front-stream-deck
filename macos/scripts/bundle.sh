@@ -47,6 +47,7 @@ cp -R "$ADAPTER/build/MediaRemoteAdapter.framework" "$APP/Contents/Resources/Med
 # 덱 미리보기를 덱과 같게 그리려고 덱 앱의 테마와 글꼴을 그대로 넣는다
 cp ../kiosk/app/src/main/assets/themes.json "$APP/Contents/Resources/"
 cp ../kiosk/app/src/main/res/font/*.ttf "$APP/Contents/Resources/Fonts/"
+cp ../kiosk/app/src/main/assets/FONT-LICENSES.txt "$APP/Contents/Resources/Fonts/"
 
 echo "서명합니다"
 # 안쪽부터 서명한다
