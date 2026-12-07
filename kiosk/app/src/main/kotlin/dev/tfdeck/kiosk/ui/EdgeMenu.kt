@@ -1,7 +1,9 @@
 package dev.tfdeck.kiosk.ui
 
+import android.content.Context
 import android.graphics.BlurMaskFilter
 import android.graphics.Paint
+import android.media.AudioManager
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.fadeIn
@@ -11,9 +13,11 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Arrangement
@@ -38,6 +42,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -48,6 +53,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
@@ -63,12 +69,16 @@ import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -294,6 +304,7 @@ private fun Menu(
         )
         Box(Modifier.padding(horizontal = 6.dp, vertical = 2.dp).fillMaxWidth().height(1.dp).background(c.edge))
         BasicText("기기", Modifier.padding(horizontal = 6.dp).alpha(.7f), style = legend)
+        VolumeRow()
         MenuRow(
             MenuGlyph.ROTATE, if (landscape) "세로로 쓰기" else "가로로 쓰기",
             when {
@@ -349,6 +360,113 @@ private fun MenuRow(
     }
 }
 
+/**
+ * 덱 스피커의 미디어 소리 크기. 토스 프론트에는 소리 단추가 없어서 메뉴에서 바꾼다.
+ * 메뉴를 열 때마다 새로 만들어 지금 값을 읽는다.
+ */
+private class Volume(context: Context) {
+    private val audio = context.getSystemService(AudioManager::class.java)
+    private val min = audio.getStreamMinVolume(AudioManager.STREAM_MUSIC)
+    private val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+    val fixed = audio.isVolumeFixed || max <= min
+    var step by mutableIntStateOf(audio.getStreamVolume(AudioManager.STREAM_MUSIC))
+        private set
+    val level get() = if (fixed) 0f else (step - min).toFloat() / (max - min)
+
+    fun set(next: Int) {
+        val target = next.coerceIn(min, max)
+        if (fixed || target == step) return
+        // 플래그 0: 시스템 소리 창을 띄우지 않는다
+        audio.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
+        step = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+    }
+
+    fun setLevel(level: Float) = set(min + (level.coerceIn(0f, 1f) * (max - min)).roundToInt())
+}
+
+/** 소리 크기 줄. 막대를 누르거나 끌어 맞추고, − + 로 한 칸씩 바꾼다. 메뉴의 다른 줄과 같은 면에 그린다. */
+@Composable
+private fun VolumeRow() {
+    val context = LocalContext.current
+    val volume = remember { Volume(context) }
+    val theme = LocalTheme.current
+    val c = theme.colors
+    val glowing = theme.style.glow == Glow.ALL
+    val ink = Ink(c.ink, LocalType.current.glow.takeIf { glowing }, c.glow.takeIf { glowing })
+    val enabled = !volume.fixed
+    var dragging by remember { mutableStateOf(false) }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .alpha(if (enabled) 1f else .4f)
+            .keyFace(theme, LocalPatterns.current, c.keyPalette?.first() ?: c.key, on = false) { 0f }
+            .padding(theme.shape.border.dp)
+            .padding(horizontal = 1.dp, vertical = 4.dp),
+    ) {
+        // 그림과 글자는 다른 줄과 같은 자리에, − + 그림은 그 아래 같은 세로줄에 온다
+        Row(Modifier.padding(horizontal = 11.dp, vertical = 4.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+            Glyph(MenuGlyph.SPEAKER, ink.color, ink.iconGlow, 22.dp)
+            Label("소리 크기", ink, 1.08f, Modifier.weight(1f))
+            Label(if (enabled) "${(volume.level * 100).roundToInt()}%" else "바꿀 수 없음", ink)
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            StepButton(MenuGlyph.MINUS, "소리 줄이기", ink, enabled) { volume.set(volume.step - 1) }
+            Box(
+                Modifier
+                    .weight(1f)
+                    .height(44.dp)
+                    .semantics {
+                        contentDescription = "소리 크기"
+                        progressBarRangeInfo = ProgressBarRangeInfo(volume.level, 0f..1f)
+                        if (enabled) {
+                            setProgress {
+                                volume.setLevel(it)
+                                true
+                            }
+                        }
+                    }
+                    .pointerInput(enabled) {
+                        if (!enabled) return@pointerInput
+                        awaitEachGesture {
+                            val down = awaitFirstDown()
+                            down.consume()
+                            dragging = true
+                            try {
+                                volume.setLevel(down.position.x / size.width)
+                                drag(down.id) {
+                                    volume.setLevel(it.position.x / size.width)
+                                    it.consume()
+                                }
+                            } finally {
+                                dragging = false
+                            }
+                        }
+                    },
+                Alignment.Center,
+            ) { LevelBar(volume.level, ink.color, on = false, tall = true, instant = dragging) }
+            StepButton(MenuGlyph.PLUS, "소리 키우기", ink, enabled) { volume.set(volume.step + 1) }
+        }
+    }
+}
+
+@Composable
+private fun StepButton(glyph: MenuGlyph, description: String, ink: Ink, enabled: Boolean, onPress: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val press = rememberPress(interaction)
+    Box(
+        Modifier
+            .size(44.dp)
+            .clickable(interaction, indication = null, enabled = enabled, role = Role.Button, onClick = onPress)
+            .semantics { contentDescription = description }
+            .graphicsLayer {
+                val scale = 1f - .15f * press.value
+                scaleX = scale
+                scaleY = scale
+            },
+        Alignment.Center,
+    ) { Glyph(glyph, ink.color, ink.iconGlow, 22.dp) }
+}
+
 /** 둥근 사각형의 SVG 경로 */
 private fun box(x: Float, y: Float, w: Float, h: Float, r: Float) =
     "M${x + r} ${y}h${w - 2 * r}a$r $r 0 0 1 $r ${r}v${h - 2 * r}a$r $r 0 0 1-$r ${r}h-${w - 2 * r}a$r $r 0 0 1-$r-${r}v-${h - 2 * r}a$r $r 0 0 1 $r-${r}z"
@@ -367,6 +485,9 @@ internal enum class MenuGlyph(lines: String?, val dots: List<Offset> = emptyList
     MIRROR(box(2.5f, 4f, 19f, 12.5f, 1.8f) + "M8 20.5h8M12 16.5v4"),
     ROTATE("M20 12a8 8 0 1 1-2.4-5.7M20 4.2v4.7h-4.7"),
     SWAP(box(3f, 4.5f, 12f, 9f, 1.5f) + box(9f, 10.5f, 12f, 9f, 1.5f)),
+    SPEAKER("M4 9.5h3.5L12 5.5v13l-4.5-4H4zM15.5 9.2a4 4 0 0 1 0 5.6M18.3 6.5a7.8 7.8 0 0 1 0 11"),
+    MINUS("M6 12h12"),
+    PLUS("M6 12h12M12 6v12"),
 
     /** 잡는 곳임을 알리는 점 여섯 개 */
     GRIP(null, listOf(9 to 6, 15 to 6, 9 to 12, 15 to 12, 9 to 18, 15 to 18).map { Offset(it.first.toFloat(), it.second.toFloat()) }, 1.6f);

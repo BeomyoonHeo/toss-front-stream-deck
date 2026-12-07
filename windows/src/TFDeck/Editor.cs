@@ -72,13 +72,30 @@ public sealed record Toast(string Text, bool Undoable)
 /// <summary>오른쪽 칸의 탭</summary>
 public enum InspectorTab { Look, Idle }
 
-/// <summary>대기 시간 고르기</summary>
+/// <summary>대기 시간 고르기. 버튼은 자주 쓰는 값이고, 막대는 10초부터 60분까지 칸을 나눠 고른다.</summary>
 public static class IdleTimes
 {
-    public static readonly (int Seconds, string Label)[] All = [(30, "30초"), (60, "1분"), (300, "5분"), (600, "10분"), (1800, "30분")];
+    public static readonly int[] Presets = [30, 60, 300, 600, 1800];
 
-    public static string Label(int seconds) =>
-        All.FirstOrDefault(t => t.Seconds == seconds).Label ?? (seconds % 60 == 0 ? $"{seconds / 60}분" : $"{seconds}초");
+    /// <summary>막대의 칸. 짧은 쪽을 촘촘하게 나눈다.</summary>
+    public static readonly int[] Stops =
+    [
+        10, 15, 20, 25, 30, 35, 40, 45, 50, 55,
+        60, 90, 120, 150, 180, 210, 240, 270,
+        300, 360, 420, 480, 540,
+        600, 900, 1200, 1500,
+        1800, 2400, 3000, 3600,
+    ];
+
+    /// <summary>초에 가장 가까운 막대 칸</summary>
+    public static int Stop(int seconds) => Enumerable.Range(0, Stops.Length).MinBy(i => Math.Abs(Stops[i] - seconds));
+
+    public static string Label(int seconds) => (seconds / 60, seconds % 60) switch
+    {
+        (0, var s) => $"{s}초",
+        (var m, 0) => $"{m}분",
+        var (m, s) => $"{m}분 {s}초",
+    };
 }
 
 /// <summary>덱에서 고른 빈칸</summary>

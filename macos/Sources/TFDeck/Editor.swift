@@ -72,12 +72,25 @@ enum InspectorTab: Hashable {
     case look, idle
 }
 
-/// 대기 시간 고르기
+/// 대기 시간 고르기. 버튼은 자주 쓰는 값이고, 막대는 10초부터 60분까지 칸을 나눠 고른다.
 enum IdleTimes {
-    static let all: [(seconds: Int, label: String)] = [(30, "30초"), (60, "1분"), (300, "5분"), (600, "10분"), (1800, "30분")]
+    static let presets = [30, 60, 300, 600, 1800]
+
+    /// 막대의 칸. 짧은 쪽을 촘촘하게 나눈다.
+    static let stops = [10, 15, 20, 25, 30, 35, 40, 45, 50, 55,
+                        60, 90, 120, 150, 180, 210, 240, 270,
+                        300, 360, 420, 480, 540,
+                        600, 900, 1200, 1500,
+                        1800, 2400, 3000, 3600]
+
+    /// 초에 가장 가까운 막대 칸
+    static func stop(_ seconds: Int) -> Int {
+        stops.indices.min { abs(stops[$0] - seconds) < abs(stops[$1] - seconds) } ?? 0
+    }
 
     static func label(_ seconds: Int) -> String {
-        all.first { $0.seconds == seconds }?.label ?? (seconds % 60 == 0 ? "\(seconds / 60)분" : "\(seconds)초")
+        let (m, s) = (seconds / 60, seconds % 60)
+        return m == 0 ? "\(s)초" : s == 0 ? "\(m)분" : "\(m)분 \(s)초"
     }
 }
 

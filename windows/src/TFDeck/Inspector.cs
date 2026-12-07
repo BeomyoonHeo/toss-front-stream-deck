@@ -133,6 +133,20 @@ internal sealed class IdlePane : Stack
     private readonly Editor editor = App.Editor;
     private readonly CheckBox toggle;
     private readonly Segmented<int> after;
+    private readonly TextBlock afterLabel = Ui.Text("", 12, FontWeights.SemiBold);
+    /// <summary>10초부터 60분까지 칸을 나눈 막대. 끄는 동안에는 글자만 바꾸고, 놓을 때 한 번 바꾼다.</summary>
+    private readonly Slider slider = new()
+    {
+        Minimum = 0,
+        Maximum = IdleTimes.Stops.Length - 1,
+        TickFrequency = 1,
+        IsSnapToTickEnabled = true,
+        SmallChange = 1,
+        LargeChange = 1,
+    };
+    private bool dragging;
+    /// <summary>편집기 값으로 막대를 맞추는 중이다. 이때 바뀐 값은 다시 보내지 않는다.</summary>
+    private bool syncing;
     private readonly Border media = new() { CornerRadius = new CornerRadius(10), BorderThickness = new Thickness(1.5), AllowDrop = true };
     private readonly System.Windows.Shapes.Rectangle dashes = new()
     {
@@ -154,7 +168,24 @@ internal sealed class IdlePane : Stack
         };
         toggle.Res(StyleProperty, "ToggleSwitchStyle");
         toggle.Click += (_, _) => editor.SetIdleOn(toggle.IsChecked == true);
-        after = new Segmented<int>(IdleTimes.All.Select(t => (t.Seconds, t.Label)), editor.SetIdleAfter);
+        after = new Segmented<int>(IdleTimes.Presets.Select(s => (s, IdleTimes.Label(s))), editor.SetIdleAfter);
+        System.Windows.Documents.Typography.SetNumeralAlignment(afterLabel, FontNumeralAlignment.Tabular);
+        slider.ValueChanged += (_, _) =>
+        {
+            if (syncing) return;
+            var seconds = IdleTimes.Stops[(int)slider.Value];
+            afterLabel.Text = IdleTimes.Label(seconds);
+            if (!dragging) editor.SetIdleAfter(seconds);
+        };
+        slider.AddHandler(Thumb.DragStartedEvent, new DragStartedEventHandler((_, _) => dragging = true));
+        slider.AddHandler(Thumb.DragCompletedEvent, new DragCompletedEventHandler((_, _) =>
+        {
+            dragging = false;
+            editor.SetIdleAfter(IdleTimes.Stops[(int)slider.Value]);
+        }));
+        var range = Ui.Row(8,
+            Ui.Fill(Ui.Caption(IdleTimes.Label(IdleTimes.Stops[0]))),
+            Ui.Auto(Ui.Caption(IdleTimes.Label(IdleTimes.Stops[^1]))));
         media.DragEnter += OnDragOver;
         media.DragOver += OnDragOver;
         media.DragLeave += (_, _) => Highlight(false);
@@ -170,7 +201,10 @@ internal sealed class IdlePane : Stack
             Ui.Caption("동영상과 GIF는 소리 없이 반복해요. 덱에 맞게 바꾼 파일이 64MB를 넘으면 쓸 수 없어요."),
             Ui.Caption("아무것도 고르지 않으면 화면을 검게 둬요."));
         var group = Ui.VStack(12,
-            Ui.VStack(6, Ui.Caption("대기 시간 · 마지막으로 만진 뒤부터"), after),
+            Ui.VStack(6,
+                Ui.Row(8, Ui.Fill(Ui.Caption("대기 시간 · 마지막으로 만진 뒤부터")), Ui.Auto(afterLabel)),
+                after,
+                Ui.VStack(0, slider, range).With(v => v.Margin = new Thickness(0, 4, 0, 0))),
             Ui.VStack(6, Ui.Caption("보여 줄 것"), Ui.Layers(media, dashes)),
             notes);
         Children.Add(toggle);
@@ -182,7 +216,15 @@ internal sealed class IdlePane : Stack
             toggle.IsChecked = on;
             group.IsEnabled = on;
             group.Opacity = on ? 1 : 0.45;
-            after.Selected = editor.Profile.Idle?.AfterS ?? 300;
+            var seconds = editor.Profile.Idle?.AfterS ?? 300;
+            after.Selected = seconds;
+            if (!dragging)
+            {
+                syncing = true;
+                slider.Value = IdleTimes.Stop(seconds);
+                syncing = false;
+                afterLabel.Text = IdleTimes.Label(seconds);
+            }
             RenderMedia();
         }, nameof(Editor.Profile), nameof(Editor.State));
     }

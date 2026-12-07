@@ -3,6 +3,7 @@ package dev.tfdeck.kiosk.ui
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -280,10 +281,10 @@ private fun Digit(char: Char, up: Boolean, order: Int, style: TextStyle) {
 
 private fun String.toNumber() = replace(",", "").toDoubleOrNull()
 
-/** [tall] 은 큰 키의 굵은 막대다. 값이 바뀌면 새 값까지 차오르거나 줄어든다. */
+/** [tall] 은 큰 키의 굵은 막대다. 값이 바뀌면 새 값까지 차오르거나 줄어든다. [instant] 이면(손가락으로 끄는 동안) 바로 따라간다. */
 @Composable
-internal fun LevelBar(target: Float, ink: Color, on: Boolean, tall: Boolean) {
-    val level by animateFloatAsState(target, Motion.value(), label = "level")
+internal fun LevelBar(target: Float, ink: Color, on: Boolean, tall: Boolean, instant: Boolean = false) {
+    val level by animateFloatAsState(target, if (instant) snap() else Motion.value(), label = "level")
     val theme = LocalTheme.current
     val patterns = LocalPatterns.current
     val c = theme.colors

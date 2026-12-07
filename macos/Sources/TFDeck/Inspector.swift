@@ -123,9 +123,12 @@ private struct ThemeCard: View {
 private struct IdlePane: View {
     @Environment(Editor.self) private var editor
     @State private var targeted = false
+    /// 막대를 끄는 동안의 칸. 놓을 때 한 번만 바꾼다.
+    @State private var dragging: Int?
 
     var body: some View {
         let idle = editor.profile.idle
+        let after = dragging.map { IdleTimes.stops[$0] } ?? idle?.afterS ?? 300
         VStack(alignment: .leading, spacing: 12) {
             Toggle(isOn: Binding(get: { editor.idleOn }, set: { editor.setIdleOn($0) })) {
                 VStack(alignment: .leading, spacing: 2) {
@@ -136,12 +139,39 @@ private struct IdlePane: View {
             .toggleStyle(.switch)
             Group {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("대기 시간 · 마지막으로 만진 뒤부터").font(.caption).foregroundStyle(.secondary)
-                    Picker("", selection: Binding(get: { idle?.afterS ?? 300 }, set: { editor.setIdleAfter($0) })) {
-                        ForEach(IdleTimes.all, id: \.seconds) { Text($0.label).tag($0.seconds) }
+                    HStack {
+                        Text("대기 시간 · 마지막으로 만진 뒤부터").foregroundStyle(.secondary)
+                        Spacer()
+                        Text(IdleTimes.label(after)).fontWeight(.semibold).monospacedDigit()
+                    }
+                    .font(.caption)
+                    Picker("", selection: Binding(get: { after }, set: { editor.setIdleAfter($0) })) {
+                        ForEach(IdleTimes.presets, id: \.self) { Text(IdleTimes.label($0)).tag($0) }
                     }
                     .pickerStyle(.segmented)
                     .labelsHidden()
+                    // step 을 주면 칸마다 눈금이 그려져서, 눈금 없는 막대로 두고 값을 칸에 맞춰 끊는다
+                    Slider(value: Binding(get: { Double(dragging ?? IdleTimes.stop(after)) }, set: {
+                        let stop = Int($0.rounded())
+                        if dragging != nil { dragging = stop } else { editor.setIdleAfter(IdleTimes.stops[stop]) }
+                    }), in: 0...Double(IdleTimes.stops.count - 1)) {
+                        Text("대기 시간")
+                    } minimumValueLabel: {
+                        Text(IdleTimes.label(IdleTimes.stops[0]))
+                    } maximumValueLabel: {
+                        Text(IdleTimes.label(IdleTimes.stops[IdleTimes.stops.count - 1]))
+                    } onEditingChanged: { editing in
+                        if editing {
+                            dragging = IdleTimes.stop(after)
+                        } else if let stop = dragging {
+                            dragging = nil
+                            editor.setIdleAfter(IdleTimes.stops[stop])
+                        }
+                    }
+                    .labelsHidden()
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(.top, 4)
                 }
                 VStack(alignment: .leading, spacing: 6) {
                     Text("보여 줄 것").font(.caption).foregroundStyle(.secondary)
