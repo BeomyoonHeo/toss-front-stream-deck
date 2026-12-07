@@ -94,7 +94,9 @@ enum Codec {
             }
             return .edit(base: try o.string("base"), pages: pages)
         case "rotate":
-            return .rotate(landscape: try o.bool("landscape"))
+            let rotation = try o.int("rotation")
+            guard [0, 90, 180, 270].contains(rotation) else { throw SessionError.badMessage("rotation 은 0, 90, 180, 270 중 하나다") }
+            return .rotate(rotation: rotation)
         case "volume":
             return .volume(level: min(1, max(0, try o.double("level"))))
         case "mirror_sources":

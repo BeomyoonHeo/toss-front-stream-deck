@@ -115,7 +115,11 @@ public static class Codec
                     }).ToValueList();
                     return new Incoming.Edit(o.String("base"), pages);
                 case "rotate":
-                    return new Incoming.Rotate(o.Bool("landscape"));
+                {
+                    var rotation = o.Int("rotation");
+                    if (rotation is not (0 or 90 or 180 or 270)) throw Bad("rotation 은 0, 90, 180, 270 중 하나다");
+                    return new Incoming.Rotate(rotation);
+                }
                 case "volume":
                     return new Incoming.Volume(Math.Clamp(o.Double("level"), 0, 1));
                 case "mirror_sources":

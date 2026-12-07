@@ -122,17 +122,18 @@ public static class Profiles
     }
 
     /// <summary>
-    /// 세로(0)나 가로(90)로 바꾼 프로필과 다음 쪽으로 넘긴 키 수. 칸 수를 맞바꾸고 키를 읽는 순서대로 다시 놓는다.
-    /// 이미 그 방향이면 그대로다. 설정 앱의 세로·가로와 덱의 <c>rotate</c> 가 함께 쓴다.
+    /// 방향을 <paramref name="rotation"/>(0 세로, 90·270 가로)으로 바꾼 프로필과 다음 쪽으로 넘긴 키 수.
+    /// 세로와 가로가 바뀌면 칸 수를 맞바꾸고 키를 읽는 순서대로 다시 놓는다. 가로끼리(90 ↔ 270)는 방향만 바꾼다.
+    /// 이미 그 방향이면 그대로다. 설정 앱의 방향과 덱의 <c>rotate</c> 가 함께 쓴다.
     /// </summary>
-    public static (Profile Profile, int Moved) Turned(this Profile profile, bool landscape)
+    public static (Profile Profile, int Moved) Turned(this Profile profile, int rotation)
     {
-        if (landscape == (profile.Rotation % 180 != 0)) return (profile, 0);
+        if ((rotation % 180 != 0) == (profile.Rotation % 180 != 0)) return (profile with { Rotation = rotation }, 0);
         var pages = profile.Pages.Select(page => page.Keys.ToList()).ToList();
         var moved = Arrange.Refit(pages, profile.Rows, profile.Columns, keep: false);
         return (profile with
         {
-            Rotation = landscape ? 90 : 0,
+            Rotation = rotation,
             Columns = profile.Rows,
             Rows = profile.Columns,
             Pages = pages.Select(keys => new Page(keys.ToValueList())).ToValueList(),

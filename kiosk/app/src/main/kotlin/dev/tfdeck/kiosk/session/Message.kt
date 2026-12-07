@@ -48,7 +48,7 @@ class NeedChunk(val hash: String, val offset: Long) : Message
 class Press(val id: String) : Message
 class Editing(val active: Boolean) : Message
 class Edit(val base: String, val pages: List<Page>) : Message
-class Rotate(val landscape: Boolean) : Message
+class Rotate(val rotation: Int) : Message
 class Volume(val level: Float) : Message
 data object Pong : Message
 /** 미러링 목록을 달라는 것. 답은 [MirrorSources] 다. */

@@ -63,8 +63,8 @@ public struct Handlers: Sendable {
     public var editing: @Sendable (Bool) -> Void
     /// 덱에서 편집한 배치. `base` 는 이미 확인했다. 답은 outbound 의 [Outbound.edited] 로 한다.
     public var edited: @Sendable ([[Placement]]) -> Void
-    /// 덱 메뉴에서 세로·가로를 바꿨다. 바꿨으면 outbound 의 [Outbound.content] 로 새 배치를 보낸다.
-    public var rotate: @Sendable (_ landscape: Bool) -> Void
+    /// 덱 메뉴에서 방향(layout 의 rotation)을 골랐다. 바꿨으면 outbound 의 [Outbound.content] 로 새 배치를 보낸다.
+    public var rotate: @Sendable (_ rotation: Int) -> Void
     /// 볼륨 위젯 조절 창의 막대로 정한 소리 크기 (0...1). 끄는 동안 여러 번 온다.
     public var volume: @Sendable (Double) -> Void
     /// ping 을 보내고 pong 을 받기까지 걸린 시간
@@ -78,7 +78,7 @@ public struct Handlers: Sendable {
         pressed: @escaping @Sendable (String) -> Void = { _ in },
         editing: @escaping @Sendable (Bool) -> Void = { _ in },
         edited: @escaping @Sendable ([[Placement]]) -> Void = { _ in },
-        rotate: @escaping @Sendable (Bool) -> Void = { _ in },
+        rotate: @escaping @Sendable (Int) -> Void = { _ in },
         volume: @escaping @Sendable (Double) -> Void = { _ in },
         pong: @escaping @Sendable (Duration) -> Void = { _ in },
         mirror: @escaping @Sendable (MirrorRequest) -> Void = { _ in }
@@ -318,8 +318,8 @@ public struct DeckSession: Sendable {
                             break
                         }
                         handlers.edited(pages)
-                    case .rotate(let landscape):
-                        handlers.rotate(landscape)
+                    case .rotate(let rotation):
+                        handlers.rotate(rotation)
                     case .volume(let level):
                         handlers.volume(level)
                     case .mirror(let request):

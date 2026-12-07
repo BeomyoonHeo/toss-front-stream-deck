@@ -89,7 +89,8 @@ internal abstract record Incoming
     public sealed record Press(string Id) : Incoming;
     public sealed record Editing(bool Active) : Incoming;
     public sealed record Edit(string Base, ValueList<ValueList<Placement>> Pages) : Incoming;
-    public sealed record Rotate(bool Landscape) : Incoming;
+    /// <summary>덱 메뉴에서 고른 방향. layout 의 rotation 과 같은 값이다.</summary>
+    public sealed record Rotate(int Rotation) : Incoming;
     /// <summary>볼륨 위젯 조절 창의 막대 값 (0~1)</summary>
     public sealed record Volume(double Level) : Incoming;
     public sealed record Mirror(MirrorRequest Request) : Incoming;

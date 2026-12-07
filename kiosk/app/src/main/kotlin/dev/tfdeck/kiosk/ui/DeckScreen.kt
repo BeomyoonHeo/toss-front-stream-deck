@@ -82,7 +82,7 @@ fun DeckScreen(
     val patterns = remember(theme, density) { Patterns(theme, density) }
     CompositionLocalProvider(LocalTheme provides theme, LocalType provides type, LocalPatterns provides patterns, LocalIcons provides icons) {
         val online = state.link is Link.Online
-        val landscape = (layout?.rotation ?: 0) % 180 != 0
+        val rotation = layout?.rotation ?: 0
         val prompt = state.prompt
         val draft = state.draft
         val view by mirror.view.collectAsState()
@@ -147,10 +147,10 @@ fun DeckScreen(
                 EdgeMenu(
                     state.link, name, handle, onHandle,
                     mirroring = view != null,
-                    landscape = landscape,
+                    rotation = rotation,
                     onHome = mirror::close,
                     onMirror = { if (view == null) mirror.open() },
-                    onRotate = { deck.rotate(!landscape) },
+                    onRotate = deck::rotate,
                     onSettings = onSettings,
                 )
             }

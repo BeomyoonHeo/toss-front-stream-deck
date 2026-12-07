@@ -120,7 +120,7 @@ object Codec {
             is NeedChunk -> { put("type", "need_chunk"); put("hash", message.hash); put("offset", message.offset) }
             is Press -> { put("type", "press"); put("id", message.id) }
             is Editing -> { put("type", "editing"); put("active", message.active) }
-            is Rotate -> { put("type", "rotate"); put("landscape", message.landscape) }
+            is Rotate -> { put("type", "rotate"); put("rotation", message.rotation) }
             is Volume -> { put("type", "volume"); put("level", message.level) }
             is Edit -> {
                 put("type", "edit")

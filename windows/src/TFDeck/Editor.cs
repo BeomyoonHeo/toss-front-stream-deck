@@ -548,14 +548,14 @@ public sealed class Editor : Observable
     public (int Min, int Max) ColumnRange => Landscape ? LandscapeColumns : PortraitColumns;
     public (int Min, int Max) RowRange => Landscape ? LandscapeRows : PortraitRows;
 
-    /// <summary>세로와 가로. 칸 수를 맞바꾸고 키를 읽는 순서대로 다시 놓는다.</summary>
-    public void SetLandscape(bool on)
+    /// <summary>방향(0 세로, 90 왼쪽으로 눕힌 가로, 270 오른쪽으로 눕힌 가로). 세로와 가로가 바뀌면 칸 수를 맞바꾸고 키를 읽는 순서대로 다시 놓는다.</summary>
+    public void SetRotation(int rotation)
     {
-        if (on == Landscape) return;
+        if (rotation == Profile.Rotation) return;
         var moved = 0;
         Commit(p =>
         {
-            var turned = p.Turned(on);
+            var turned = p.Turned(rotation);
             moved = turned.Moved;
             return turned.Profile;
         });

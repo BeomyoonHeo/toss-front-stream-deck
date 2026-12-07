@@ -26,7 +26,7 @@
 
 - 상태: `State`(에이전트가 보낸 `ControlState`, 2초마다 옴), `Unreachable`(연결 실패 문구), `Reconnecting`, `Profile`(편집 중인 것, 보내기 전 수정 포함), `Connected`, `Theme`, `Landscape`, `IdleOn`
 - 화면 상태: `Page`, `Selected`, `Popover`(키 id), `Picker`(빈칸), `HoverTheme`, `Tab`, `Toast`, `LibraryDrag`, `DropTarget`, `CanUndo/CanRedo`
-- 바꾸기: `Commit(toast, p => …)` 로 되돌리기 기록 + 250 ms 뒤 `SetProfile`. 나머지는 `Place`, `QuickAdd`, `Move`, `MoveToPage`, `Resize`, `Remove`, `Rename`, `ReplaceApp`, `AddPage`, `DeletePage`, `SetTheme`, `SetLandscape`, `SetGrid`, `SetIdleOn/After/File`, `Undo/Redo`
+- 바꾸기: `Commit(toast, p => …)` 로 되돌리기 기록 + 250 ms 뒤 `SetProfile`. 나머지는 `Place`, `QuickAdd`, `Move`, `MoveToPage`, `Resize`, `Remove`, `Rename`, `ReplaceApp`, `AddPage`, `DeletePage`, `SetTheme`, `SetRotation`, `SetGrid`, `SetIdleOn/After/File`, `Undo/Redo`
 - 에이전트에 직접: `await SendAsync(new ControlRequest.X(...))` → `ControlReply`. 실패 문구는 `Show(message, undoable: false)` 로 띄운다.
 - `Connect()` 는 앱 시작 때 한 번, `Subscribe()` 는 다시 붙을 때 (예: 덱 연결 켜기).
 

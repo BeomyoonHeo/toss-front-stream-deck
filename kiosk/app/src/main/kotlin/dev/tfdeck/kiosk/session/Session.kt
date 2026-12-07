@@ -229,7 +229,7 @@ class Session(
                             is DeckEvent.Press -> Press(event.id)
                             is DeckEvent.Editing -> Editing(event.active)
                             is DeckEvent.Edit -> Edit(event.base, event.pages)
-                            is DeckEvent.Rotate -> Rotate(event.landscape)
+                            is DeckEvent.Rotate -> Rotate(event.rotation)
                             is DeckEvent.Volume -> Volume(event.level)
                         },
                     )

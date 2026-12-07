@@ -97,19 +97,23 @@ public class DeckTests
         { "겹친다", [[new Placement("system", 0, 0, 2), new Placement("mic", 1, 0)]] },
     };
 
-    [Fact(DisplayName = "세로·가로를 바꾸면 칸 수를 맞바꾸고 키를 다시 놓으며, 같은 방향이면 그대로다")]
+    [Fact(DisplayName = "세로·가로를 바꾸면 칸 수를 맞바꾸고 키를 다시 놓으며, 가로끼리는 방향만, 같은 방향이면 그대로다")]
     public void Turn()
     {
-        var (wide, moved) = Sample.Turned(landscape: true);
+        var (wide, moved) = Sample.Turned(90);
         Assert.True(wide.Rotation == 90 && wide.Columns == 5 && wide.Rows == 3 && moved == 0);
         Assert.True(wide.IsValid());
         Assert.Equal(
             Sample.Pages.Select(p => p.Keys.Select(k => k.Id).Order().ToArray()),
             wide.Pages.Select(p => p.Keys.Select(k => k.Id).Order().ToArray()));
         Assert.True(wide.Idle == Idle && wide.Theme == "vfd");
-        Assert.Equal(wide, wide.Turned(landscape: true).Profile);
+        Assert.Equal(wide, wide.Turned(90).Profile);
 
-        var (tall, _) = wide.Turned(landscape: false);
+        var (other, none) = wide.Turned(270);
+        Assert.True(other.Rotation == 270 && none == 0);
+        Assert.Equal(wide with { Rotation = 270 }, other);
+
+        var (tall, _) = other.Turned(0);
         Assert.True(tall.Rotation == 0 && tall.Columns == 3 && tall.Rows == 5 && tall.IsValid());
     }
 

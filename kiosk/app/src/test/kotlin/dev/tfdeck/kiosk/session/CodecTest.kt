@@ -195,7 +195,7 @@ class CodecTest {
         val appPublic = json(fixture("app/pair_public.json"))["public_key"].toString().trim('"')
         assertEquals(json(fixture("app/pair_public.json")), json(Codec.encode(PairPublic(bytes(appPublic)))))
         assertEquals(json(fixture("app/press.json")), json(Codec.encode(Press("browser"))))
-        assertEquals(json(fixture("app/rotate.json")), json(Codec.encode(Rotate(true))))
+        assertEquals(json(fixture("app/rotate.json")), json(Codec.encode(Rotate(270))))
         assertEquals(json(fixture("app/volume.json")), json(Codec.encode(Volume(.52f))))
         assertEquals(json(fixture("app/pong.json")), json(Codec.encode(Pong)))
         assertEquals(json(fixture("error.json")), json(Codec.encode(ErrorMsg("auth_failed", "페어링된 컴퓨터가 아니다"))))

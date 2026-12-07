@@ -64,7 +64,7 @@ func decodeFixtures() throws {
     #expect(try read("app/pair_result.json") == .pairResult(accepted: true))
     #expect(try read("app/need_assets.json") == .needAssets(Fixture.object("app/need_assets.json")["hashes"] as! [String]))
     #expect(try read("app/press.json") == .press(id: "browser"))
-    #expect(try read("app/rotate.json") == .rotate(landscape: true))
+    #expect(try read("app/rotate.json") == .rotate(rotation: 270))
     #expect(try read("app/volume.json") == .volume(level: 0.52))
     let file = exampleLayout.idle!.file!.hash
     #expect(try read("app/need_chunk.json") == .needChunk(hash: file, offset: 0))

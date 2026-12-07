@@ -110,7 +110,8 @@ enum Incoming: Equatable, Sendable {
     case press(id: String)
     case editing(active: Bool)
     case edit(base: String, pages: [[Placement]])
-    case rotate(landscape: Bool)
+    /// 덱 메뉴에서 고른 방향. layout 의 rotation 과 같은 값이다.
+    case rotate(rotation: Int)
     /// 볼륨 위젯 조절 창의 막대 값 (0...1)
     case volume(level: Double)
     case mirror(MirrorRequest)

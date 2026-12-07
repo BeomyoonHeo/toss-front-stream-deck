@@ -61,10 +61,12 @@ internal sealed class LookPane : Stack
         Children.Add(grid);
         Children.Add(Ui.Divider(6));
         Children.Add(Ui.Heading("배치"));
-        var rotation = new Segmented<bool>([(false, "세로"), (true, "가로")], editor.SetLandscape);
+        var rotation = new Segmented<int>([(0, "세로"), (90, "왼쪽"), (270, "오른쪽")], editor.SetRotation);
+        var direction = Ui.Caption("");
         var columns = new Stepper(n => editor.SetGrid(n, editor.Profile.Rows));
         var rows = new Stepper(n => editor.SetGrid(editor.Profile.Columns, n));
         Children.Add(rotation);
+        Children.Add(direction);
         Children.Add(columns);
         Children.Add(rows);
         Children.Add(Ui.Caption("칸을 줄여도 키는 지우지 않아요. 넘치는 키는 다음 쪽으로 옮겨요."));
@@ -74,7 +76,8 @@ internal sealed class LookPane : Stack
             var p = editor.Profile;
             var current = p.Theme ?? DeckThemes.All.FirstOrDefault()?.Id;
             foreach (var card in cards) card.On = card.Theme.Id == current;
-            rotation.Selected = editor.Landscape;
+            rotation.Selected = p.Rotation;
+            direction.Text = p.Rotation switch { 90 => "덱 위쪽이 왼쪽으로 가게 눕혀요.", 270 => "덱 위쪽이 오른쪽으로 가게 눕혀요.", _ => "덱을 세워서 써요." };
             columns.Update("가로 칸", p.Columns, p.Columns, editor.ColumnRange.Min, editor.ColumnRange.Max);
             rows.Update("세로 칸", p.Rows, p.Rows, editor.RowRange.Min, editor.RowRange.Max);
         }, nameof(Editor.Profile));

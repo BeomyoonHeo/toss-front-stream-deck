@@ -55,12 +55,16 @@ private struct LookPane: View {
             }
             Divider().padding(.vertical, 6)
             Text("배치").font(.headline)
-            Picker("", selection: Binding(get: { editor.landscape }, set: { editor.setLandscape($0) })) {
-                Text("세로").tag(false)
-                Text("가로").tag(true)
+            Picker("", selection: Binding(get: { p.rotation }, set: { editor.setRotation($0) })) {
+                Text("세로").tag(0)
+                Text("왼쪽").tag(90)
+                Text("오른쪽").tag(270)
             }
             .pickerStyle(.segmented)
             .labelsHidden()
+            Text(p.rotation == 90 ? "덱 위쪽이 왼쪽으로 가게 눕혀요." : p.rotation == 270 ? "덱 위쪽이 오른쪽으로 가게 눕혀요." : "덱을 세워서 써요.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
             Stepper(value: Binding(get: { p.columns }, set: { editor.setGrid(columns: $0, rows: p.rows) }), in: editor.columnRange) {
                 HStack { Text("가로 칸"); Spacer(); Text("\(p.columns)").monospacedDigit().rollingNumber(Double(p.columns)) }
             }

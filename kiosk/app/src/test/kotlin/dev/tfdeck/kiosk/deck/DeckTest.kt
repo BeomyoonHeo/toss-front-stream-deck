@@ -87,15 +87,15 @@ class DeckTest {
     @Test
     fun `방향 바꾸기는 연결돼 있고 편집 중이 아닐 때만 보낸다`() {
         val offline = Deck(layout)
-        offline.rotate(landscape = true)
+        offline.rotate(270)
         assertNull(offline.events.tryReceive().getOrNull())
 
         deck.startEdit()
-        deck.rotate(landscape = true)
+        deck.rotate(270)
         deck.finishEdit()
-        deck.rotate(landscape = true)
+        deck.rotate(270)
 
-        assertEquals(listOf(DeckEvent.Editing(true), DeckEvent.Editing(false), DeckEvent.Rotate(true)), events())
+        assertEquals(listOf(DeckEvent.Editing(true), DeckEvent.Editing(false), DeckEvent.Rotate(270)), events())
     }
 
     @Test

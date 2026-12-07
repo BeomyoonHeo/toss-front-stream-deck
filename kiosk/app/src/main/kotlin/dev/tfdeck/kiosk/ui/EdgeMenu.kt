@@ -39,6 +39,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -90,6 +92,7 @@ import dev.tfdeck.kiosk.deck.Link
 import dev.tfdeck.kiosk.transport.localAddress
 import dev.tfdeck.kiosk.ui.theme.Depth
 import dev.tfdeck.kiosk.ui.theme.Glow
+import dev.tfdeck.kiosk.ui.theme.Lit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
@@ -115,7 +118,7 @@ private val MenuEdge = 12.dp
  * [position] 은 손잡이 가운데의 높이를 화면 높이에 대한 비율로 나타낸 것이다. 놓으면 [onMove] 로 알린다.
  * 메뉴에는 이 덱의 [name] 과 주소를 보여, Mac 에서 주소를 직접 넣을 때 읽어 가게 한다.
  * [mirroring] 이면 메뉴에서 화면 미러링 줄이, 아니면 홈 줄이 켜져 있다.
- * [landscape] 는 지금 배치가 가로인지다. 덱에는 방향 센서가 없어서 세로·가로를 메뉴에서 고른다.
+ * [rotation] 은 지금 배치의 방향(layout 의 rotation)이다. 덱에는 방향 센서가 없어서 세로와 왼쪽·오른쪽 가로를 메뉴에서 고른다.
  */
 @Composable
 internal fun EdgeMenu(
@@ -124,10 +127,10 @@ internal fun EdgeMenu(
     position: Float,
     onMove: (Float) -> Unit,
     mirroring: Boolean,
-    landscape: Boolean,
+    rotation: Int,
     onHome: () -> Unit,
     onMirror: () -> Unit,
-    onRotate: () -> Unit,
+    onRotate: (Int) -> Unit,
     onSettings: (wifi: Boolean) -> Unit,
 ) {
     val theme = LocalTheme.current
@@ -160,7 +163,7 @@ internal fun EdgeMenu(
                 link,
                 name,
                 mirroring,
-                landscape,
+                rotation,
                 Modifier.width(min(290.dp, maxWidth - 60.dp)),
                 onHome = {
                     open = false
@@ -172,7 +175,7 @@ internal fun EdgeMenu(
                 },
                 onRotate = {
                     open = false
-                    onRotate()
+                    onRotate(it)
                 },
                 onSettings = { wifi ->
                     open = false
@@ -256,11 +259,11 @@ private fun Menu(
     link: Link,
     name: String,
     mirroring: Boolean,
-    landscape: Boolean,
+    rotation: Int,
     modifier: Modifier,
     onHome: () -> Unit,
     onMirror: () -> Unit,
-    onRotate: () -> Unit,
+    onRotate: (Int) -> Unit,
     onSettings: (wifi: Boolean) -> Unit,
 ) {
     val theme = LocalTheme.current
@@ -309,15 +312,7 @@ private fun Menu(
         Box(Modifier.padding(horizontal = 6.dp, vertical = 2.dp).fillMaxWidth().height(1.dp).background(c.edge))
         BasicText("기기", Modifier.padding(horizontal = 6.dp).alpha(.7f), style = legend)
         VolumeRow()
-        MenuRow(
-            MenuGlyph.ROTATE, if (landscape) "세로로 쓰기" else "가로로 쓰기",
-            when {
-                !online -> "컴퓨터와 연결되면 쓸 수 있어요"
-                landscape -> "덱을 세워서 써요"
-                else -> "덱을 왼쪽으로 눕혀서 써요"
-            },
-            out = false, enabled = online, onPress = onRotate,
-        )
+        DirectionRow(rotation, online, onRotate)
         MenuRow(MenuGlyph.WIFI, "Wi-Fi", "Wi-Fi를 고르거나 바꿔요") { onSettings(true) }
         MenuRow(MenuGlyph.GEAR, "기기 설정", "밝기, 날짜, 개발자 옵션") { onSettings(false) }
         BasicText(
@@ -453,6 +448,86 @@ private fun VolumeRow() {
     }
 }
 
+/** 덱 메뉴에서 고르는 방향. [rotation] 은 layout 의 rotation 이다. */
+private enum class Direction(val rotation: Int, val glyph: MenuGlyph, val title: String, val hint: String) {
+    UPRIGHT(0, MenuGlyph.UPRIGHT, "세로", "덱을 세워서 써요"),
+    LEFT(90, MenuGlyph.LYING_LEFT, "왼쪽", "덱 위쪽이 왼쪽으로 가게 눕혀요"),
+    RIGHT(270, MenuGlyph.LYING_RIGHT, "오른쪽", "덱 위쪽이 오른쪽으로 가게 눕혀요"),
+}
+
+/** 화면 방향 줄. 세 칸 중 지금 방향이 켜져 있고, 다른 칸을 누르면 [onRotate] 로 그 방향을 알린다. 소리 크기 줄과 같은 면에 그린다. */
+@Composable
+private fun DirectionRow(rotation: Int, enabled: Boolean, onRotate: (Int) -> Unit) {
+    val theme = LocalTheme.current
+    val c = theme.colors
+    val glowing = theme.style.glow == Glow.ALL
+    val ink = Ink(c.ink, LocalType.current.glow.takeIf { glowing }, c.glow.takeIf { glowing })
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .alpha(if (enabled) 1f else .4f)
+            .keyFace(theme, LocalPatterns.current, c.keyPalette?.first() ?: c.key, on = false) { 0f }
+            .padding(theme.shape.border.dp)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        Arrangement.spacedBy(8.dp),
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Glyph(MenuGlyph.ROTATE, ink.color, ink.iconGlow, 22.dp)
+            Label("화면 방향", ink, 1.08f)
+        }
+        Row(Modifier.selectableGroup(), Arrangement.spacedBy(6.dp)) {
+            Direction.entries.forEach { d ->
+                DirectionButton(d, on = d.rotation == rotation, enabled, Modifier.weight(1f)) {
+                    if (d.rotation != rotation) onRotate(d.rotation)
+                }
+            }
+        }
+        BasicText(
+            if (enabled) (Direction.entries.firstOrNull { it.rotation == rotation } ?: Direction.UPRIGHT).hint else "컴퓨터와 연결되면 바꿀 수 있어요",
+            Modifier.alpha(.75f),
+            style = LocalType.current.small.copy(color = ink.color, shadow = ink.shadow),
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/** 방향 한 칸. 켜진 칸은 테마의 켜진 키처럼 칠하거나(fill) 글자만 켜진 색으로 쓴다(caption). */
+@Composable
+private fun DirectionButton(direction: Direction, on: Boolean, enabled: Boolean, modifier: Modifier, onPress: () -> Unit) {
+    val theme = LocalTheme.current
+    val c = theme.colors
+    val s = theme.style
+    val fill = on && s.lit == Lit.FILL
+    val glowing = when (s.glow) {
+        Glow.ALL -> !on
+        Glow.LIT -> on
+        Glow.NONE -> false
+    }
+    val ink = Ink(if (!on) c.ink else if (fill) c.litInk else c.lit, LocalType.current.glow.takeIf { glowing }, c.glow.takeIf { glowing })
+    val shape = RoundedCornerShape((theme.shape.keyRadius * .6f).dp)
+    val interaction = remember { MutableInteractionSource() }
+    val press = rememberPress(interaction)
+    Column(
+        modifier
+            .heightIn(min = 58.dp)
+            .graphicsLayer {
+                val scale = 1f - .06f * press.value
+                scaleX = scale
+                scaleY = scale
+            }
+            .background(if (fill) c.lit else Color.Transparent, shape)
+            .border(1.5.dp, if (on) c.litEdge ?: c.lit else c.ink.copy(alpha = .3f), shape)
+            .selectable(on, interaction, indication = null, enabled = enabled, role = Role.RadioButton, onClick = onPress)
+            .padding(vertical = 8.dp),
+        Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
+        Alignment.CenterHorizontally,
+    ) {
+        Glyph(direction.glyph, ink.color, ink.iconGlow, 22.dp)
+        Label(direction.title, ink)
+    }
+}
+
 @Composable
 private fun StepButton(glyph: MenuGlyph, description: String, ink: Ink, enabled: Boolean, onPress: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
@@ -488,6 +563,12 @@ internal enum class MenuGlyph(lines: String?, val dots: List<Offset> = emptyList
     HOME(box(3.5f, 3.5f, 7f, 7f, 1.6f) + box(13.5f, 3.5f, 7f, 7f, 1.6f) + box(3.5f, 13.5f, 7f, 7f, 1.6f) + box(13.5f, 13.5f, 7f, 7f, 1.6f)),
     MIRROR(box(2.5f, 4f, 19f, 12.5f, 1.8f) + "M8 20.5h8M12 16.5v4"),
     ROTATE("M20 12a8 8 0 1 1-2.4-5.7M20 4.2v4.7h-4.7"),
+    /** 세운 덱. 짧은 선이 덱 위쪽(1.5세대의 가로 홈)이다. */
+    UPRIGHT(box(6.5f, 2f, 11f, 20f, 2.2f) + "M10 6.5h4"),
+    /** 위쪽이 왼쪽으로 가게 눕힌 덱 */
+    LYING_LEFT(box(2f, 6.5f, 20f, 11f, 2.2f) + "M6.5 10v4"),
+    /** 위쪽이 오른쪽으로 가게 눕힌 덱 */
+    LYING_RIGHT(box(2f, 6.5f, 20f, 11f, 2.2f) + "M17.5 10v4"),
     SWAP(box(3f, 4.5f, 12f, 9f, 1.5f) + box(9f, 10.5f, 12f, 9f, 1.5f)),
     SPEAKER("M4 9.5h3.5L12 5.5v13l-4.5-4H4zM15.5 9.2a4 4 0 0 1 0 5.6M18.3 6.5a7.8 7.8 0 0 1 0 11"),
     MINUS("M6 12h12"),

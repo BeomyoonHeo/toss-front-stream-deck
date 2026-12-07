@@ -479,12 +479,12 @@ final class Editor {
     var columnRange: ClosedRange<Int> { landscape ? Self.limits.landscape.columns : Self.limits.portrait.columns }
     var rowRange: ClosedRange<Int> { landscape ? Self.limits.landscape.rows : Self.limits.portrait.rows }
 
-    /// 세로와 가로. 칸 수를 맞바꾸고 키를 읽는 순서대로 다시 놓는다.
-    func setLandscape(_ on: Bool) {
-        guard on != landscape else { return }
+    /// 방향(0 세로, 90 왼쪽으로 눕힌 가로, 270 오른쪽으로 눕힌 가로). 세로와 가로가 바뀌면 칸 수를 맞바꾸고 키를 읽는 순서대로 다시 놓는다.
+    func setRotation(_ rotation: Int) {
+        guard rotation != profile.rotation else { return }
         var moved = 0
         commit {
-            let turned = $0.turned(landscape: on)
+            let turned = $0.turned(rotation: rotation)
             $0 = turned.profile
             moved = turned.moved
         }

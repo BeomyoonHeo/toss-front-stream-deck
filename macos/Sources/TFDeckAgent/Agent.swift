@@ -614,7 +614,7 @@ final class Agent {
                     pressed: { presses.yield($0) },
                     editing: { active in log(active ? "덱에서 편집을 시작함" : "덱에서 편집을 마침") },
                     edited: { pages in Task { @MainActor in self.applyEdit(pages) } },
-                    rotate: { landscape in Task { @MainActor in self.applyRotation(landscape: landscape) } },
+                    rotate: { rotation in Task { @MainActor in self.applyRotation(rotation) } },
                     volume: { level in Task { @MainActor in self.setVolume(level) } },
                     pong: { rtt in Task { @MainActor in self.info?.rttMs = rtt.milliseconds } },
                     mirror: { request in Task { @MainActor in self.mirrorRequested(request) } }
@@ -660,9 +660,9 @@ final class Agent {
         log("덱의 편집을 저장함")
     }
 
-    /// 덱 메뉴에서 세로·가로를 바꿨다. 설정 앱의 세로·가로와 같게 바꿔 저장하고 새 배치를 보낸다.
-    private func applyRotation(landscape: Bool) {
-        let (next, moved) = profile.turned(landscape: landscape)
+    /// 덱 메뉴에서 방향을 바꿨다. 설정 앱의 방향과 같게 바꿔 저장하고 새 배치를 보낸다.
+    private func applyRotation(_ rotation: Int) {
+        let (next, moved) = profile.turned(rotation: rotation)
         guard next != profile else { return }
         do {
             try store.save(next)
@@ -673,7 +673,7 @@ final class Agent {
         profile = next
         outbound?.yield(.content(freshContent()))
         publish()
-        log("덱에서 \(landscape ? "가로" : "세로")로 바꿈" + (moved > 0 ? " · 키 \(moved)개를 다음 쪽으로" : ""))
+        log("덱에서 방향을 \(rotation)°로 바꿈" + (moved > 0 ? " · 키 \(moved)개를 다음 쪽으로" : ""))
     }
 
     // MARK: 화면 미러링

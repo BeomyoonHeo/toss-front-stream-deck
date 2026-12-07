@@ -66,16 +66,20 @@ func applyEdit() throws {
     #expect(edited.idle == idle && edited.theme == "vfd")
 }
 
-@Test("세로·가로를 바꾸면 칸 수를 맞바꾸고 키를 다시 놓으며, 같은 방향이면 그대로다")
+@Test("세로·가로를 바꾸면 칸 수를 맞바꾸고 키를 다시 놓으며, 가로끼리는 방향만, 같은 방향이면 그대로다")
 func turn() {
-    let (wide, moved) = profile.turned(landscape: true)
+    let (wide, moved) = profile.turned(rotation: 90)
     #expect(wide.rotation == 90 && wide.columns == 5 && wide.rows == 3 && moved == 0)
     #expect(wide.isValid)
     #expect(wide.pages.map { Set($0.keys.map(\.id)) } == profile.pages.map { Set($0.keys.map(\.id)) })
     #expect(wide.idle == idle && wide.theme == "vfd")
-    #expect(wide.turned(landscape: true).profile == wide)
+    #expect(wide.turned(rotation: 90).profile == wide)
 
-    let (tall, _) = wide.turned(landscape: false)
+    let (other, none) = wide.turned(rotation: 270)
+    #expect(other.rotation == 270 && none == 0)
+    #expect(other.columns == wide.columns && other.rows == wide.rows && other.pages == wide.pages)
+
+    let (tall, _) = other.turned(rotation: 0)
     #expect(tall.rotation == 0 && tall.columns == 3 && tall.rows == 5 && tall.isValid)
 }
 

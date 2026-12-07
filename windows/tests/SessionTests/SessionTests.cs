@@ -417,15 +417,15 @@ public class Running
         await flow.Soon();
     }
 
-    [Fact(DisplayName = "덱 메뉴의 세로·가로 바꾸기를 넘긴다")]
+    [Fact(DisplayName = "덱 메뉴의 방향 바꾸기를 넘긴다")]
     public async Task Rotate()
     {
-        var turns = Channel.CreateUnbounded<bool>();
-        var (deck, push, flow) = await Flows.Connected(new Handlers { Rotate = landscape => turns.Writer.TryWrite(landscape) });
+        var turns = Channel.CreateUnbounded<int>();
+        var (deck, push, flow) = await Flows.Connected(new Handlers { Rotate = rotation => turns.Writer.TryWrite(rotation) });
         using var closing = deck;
 
         await deck.Send("app/rotate.json");
-        Assert.True(await turns.Reader.ReadAsync().Soon());
+        Assert.Equal(270, await turns.Reader.ReadAsync().Soon());
         push.Complete();
         await flow.Soon();
     }

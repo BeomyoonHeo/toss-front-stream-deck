@@ -20,8 +20,8 @@ sealed interface DeckEvent {
     /** 덱에서 바꾼 배치. [base] 는 편집을 시작한 layout 의 hash 다. */
     data class Edit(val base: String, val pages: List<Page>) : DeckEvent
 
-    /** 덱 메뉴에서 세로·가로를 바꾼 것 */
-    data class Rotate(val landscape: Boolean) : DeckEvent
+    /** 덱 메뉴에서 방향을 바꾼 것. [rotation] 은 layout 의 rotation 과 같은 값이다. */
+    data class Rotate(val rotation: Int) : DeckEvent
 
     /** 볼륨 위젯의 막대로 정한 소리 크기(0~1) */
     data class Volume(val level: Float) : DeckEvent
@@ -85,10 +85,10 @@ class Deck(initial: Layout? = null, private val now: () -> Long = System::curren
         if (s.link is Link.Online && s.draft == null) _events.trySend(DeckEvent.Volume(level.coerceIn(0f, 1f)))
     }
 
-    /** 가로나 세로로 바꿔 달라고 한다. 연결돼 있고 편집 중이 아닐 때만. 컴퓨터가 새 layout 으로 답한다. */
-    fun rotate(landscape: Boolean) {
+    /** [rotation](0 세로, 90·270 가로) 방향으로 바꿔 달라고 한다. 연결돼 있고 편집 중이 아닐 때만. 컴퓨터가 새 layout 으로 답한다. */
+    fun rotate(rotation: Int) {
         val s = _state.value
-        if (s.link is Link.Online && s.draft == null && s.sent == null) _events.trySend(DeckEvent.Rotate(landscape))
+        if (s.link is Link.Online && s.draft == null && s.sent == null) _events.trySend(DeckEvent.Rotate(rotation))
     }
 
     /** 키를 길게 누르면 편집 모드가 된다. 연결돼 있고 묻는 화면이 없고, 보낸 배치의 답을 기다리는 중이 아닐 때만. */

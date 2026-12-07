@@ -112,8 +112,8 @@ public sealed class Handlers
     /// <summary>덱에서 편집한 배치. <c>base</c> 는 이미 확인했다. 답은 outbound 의 <see cref="Outbound.Edited"/> 로 한다.</summary>
     public Action<IReadOnlyList<IReadOnlyList<Placement>>> Edited { get; set; } = _ => { };
 
-    /// <summary>덱 메뉴에서 세로·가로를 바꿨다. 바꿨으면 outbound 의 <see cref="Outbound.ContentOut"/> 로 새 배치를 보낸다.</summary>
-    public Action<bool> Rotate { get; set; } = _ => { };
+    /// <summary>덱 메뉴에서 방향(layout 의 rotation)을 골랐다. 바꿨으면 outbound 의 <see cref="Outbound.ContentOut"/> 로 새 배치를 보낸다.</summary>
+    public Action<int> Rotate { get; set; } = _ => { };
 
     /// <summary>볼륨 위젯 조절 창의 막대로 정한 소리 크기 (0~1). 끄는 동안 여러 번 온다.</summary>
     public Action<double> Volume { get; set; } = _ => { };
@@ -339,8 +339,8 @@ public sealed class DeckSession
                         handlers.Edited(pages);
                         break;
                     }
-                    case Incoming.Rotate { Landscape: var landscape }:
-                        handlers.Rotate(landscape);
+                    case Incoming.Rotate { Rotation: var rotation }:
+                        handlers.Rotate(rotation);
                         break;
                     case Incoming.Volume { Level: var level }:
                         handlers.Volume(level);

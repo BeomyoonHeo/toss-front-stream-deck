@@ -137,12 +137,13 @@ extension Profile {
         return keys.first { $0.id == id }.map { .action($0.action) }
     }
 
-    /// 세로(0)나 가로(90)로 바꾼 프로필과 다음 쪽으로 넘긴 키 수. 칸 수를 맞바꾸고 키를 읽는 순서대로 다시 놓는다.
-    /// 이미 그 방향이면 그대로다. 설정 앱의 세로·가로와 덱의 `rotate` 가 함께 쓴다.
-    public func turned(landscape: Bool) -> (profile: Profile, moved: Int) {
-        guard landscape != (rotation % 180 != 0) else { return (self, 0) }
+    /// 방향을 `rotation`(0 세로, 90·270 가로)으로 바꾼 프로필과 다음 쪽으로 넘긴 키 수.
+    /// 세로와 가로가 바뀌면 칸 수를 맞바꾸고 키를 읽는 순서대로 다시 놓는다. 가로끼리(90 ↔ 270)는 방향만 바꾼다.
+    /// 이미 그 방향이면 그대로다. 설정 앱의 방향과 덱의 `rotate` 가 함께 쓴다.
+    public func turned(rotation: Int) -> (profile: Profile, moved: Int) {
         var next = self
-        next.rotation = landscape ? 90 : 0
+        next.rotation = rotation
+        guard (rotation % 180 != 0) != (self.rotation % 180 != 0) else { return (next, 0) }
         (next.columns, next.rows) = (rows, columns)
         var keys = pages.map(\.keys)
         let moved = Arrange.refit(&keys, columns: next.columns, rows: next.rows, keep: false)

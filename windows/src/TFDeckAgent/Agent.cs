@@ -653,7 +653,7 @@ internal sealed class Agent
                 Pressed = id => presses.Writer.TryWrite(id),
                 Editing = active => Log.Write(active ? "덱에서 편집을 시작함" : "덱에서 편집을 마침"),
                 Edited = pages => Post(() => ApplyEdit(pages)),
-                Rotate = landscape => Post(() => ApplyRotation(landscape)),
+                Rotate = rotation => Post(() => ApplyRotation(rotation)),
                 Volume = level => Post(() => SetVolume(level)),
                 Pong = rtt => Post(() =>
                 {
@@ -716,10 +716,10 @@ internal sealed class Agent
         Log.Write("덱의 편집을 저장함");
     }
 
-    /// <summary>덱 메뉴에서 세로·가로를 바꿨다. 설정 앱의 세로·가로와 같게 바꿔 저장하고 새 배치를 보낸다.</summary>
-    private void ApplyRotation(bool landscape)
+    /// <summary>덱 메뉴에서 방향을 바꿨다. 설정 앱의 방향과 같게 바꿔 저장하고 새 배치를 보낸다.</summary>
+    private void ApplyRotation(int rotation)
     {
-        var (next, moved) = profile.Turned(landscape);
+        var (next, moved) = profile.Turned(rotation);
         if (next == profile) return;
         try
         {
@@ -733,7 +733,7 @@ internal sealed class Agent
         profile = next;
         outbound?.TryWrite(new Outbound.ContentOut(FreshContent()));
         Publish();
-        Log.Write($"덱에서 {(landscape ? "가로" : "세로")}로 바꿈" + (moved > 0 ? $" · 키 {moved}개를 다음 쪽으로" : ""));
+        Log.Write($"덱에서 방향을 {rotation}°로 바꿈" + (moved > 0 ? $" · 키 {moved}개를 다음 쪽으로" : ""));
     }
 
     private void MirrorRequested(MirrorRequest request)

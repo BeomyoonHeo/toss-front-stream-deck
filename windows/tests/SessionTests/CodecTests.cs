@@ -83,7 +83,7 @@ public class CodecTests
             [new Placement("volume", 1, 0, 2), new Placement("cpu", 0, 1), new Placement("browser", 1, 1), new Placement("music", 0, 3, 3, 2)],
             [new Placement("memory", 0, 0)],
         ]), Read("app/edit.json"));
-        Assert.Equal<Incoming?>(new Incoming.Rotate(true), Read("app/rotate.json"));
+        Assert.Equal<Incoming?>(new Incoming.Rotate(270), Read("app/rotate.json"));
         Assert.Equal<Incoming?>(new Incoming.Volume(0.52), Read("app/volume.json"));
         Assert.Equal<Incoming?>(new Incoming.Mirror(new MirrorRequest.Sources()), Read("app/mirror_sources.json"));
         Assert.Equal<Incoming?>(new Incoming.Mirror(new MirrorRequest.Start(1, "display:1", 1280)), Read("app/mirror_start.json"));
