@@ -26,7 +26,7 @@ if args[:1] == ['devices']:
 elif args[2:] == ['shell', 'dumpsys', 'device_policy']:
     out = f"Device Owner:\n    admin=ComponentInfo{{{state['owner']}/.Admin}}\n" if state['owner'] else 'No owner\n'
 elif args[2:3] == ['install']:
-    out = 'Performing Streamed Install\nSuccess\n'
+    out = state.get('install') or 'Performing Streamed Install\nSuccess\n'
 elif args[2:4] == ['shell', 'dpm']:
     if state['accounts']:
         out = 'java.lang.IllegalStateException: Not allowed to set the device owner because there are already some accounts on the device\n'
@@ -54,8 +54,9 @@ class KioskTest(unittest.TestCase):
         common.adb_path = self.saved
         shutil.rmtree(self.tmp)
 
-    def state(self, devices=(('EMU1', 'device'),), owner=None, accounts=False):
-        Path(str(self.adb) + '.json').write_text(json.dumps(dict(devices=devices, owner=owner, accounts=accounts, calls=[])), encoding='utf-8')
+    def state(self, devices=(('EMU1', 'device'),), owner=None, accounts=False, install=None):
+        Path(str(self.adb) + '.json').write_text(
+            json.dumps(dict(devices=devices, owner=owner, accounts=accounts, install=install, calls=[])), encoding='utf-8')
 
     def calls(self):
         return [c[2:] for c in json.loads(Path(str(self.adb) + '.json').read_text(encoding='utf-8'))['calls'] if c[:1] == ['-s']]
@@ -89,6 +90,29 @@ class KioskTest(unittest.TestCase):
                 self.run_kiosk()
             if not kwargs.get('accounts'):                  # 계정이 있으면 지정을 시도했다가 거부된다
                 self.assertNotIn(['install'], [c[:1] for c in self.calls()], '설치 전에 멈춰야 한다')
+
+    def test_signature_mismatch(self):
+        self.state(owner='dev.tfdeck.kiosk',
+                   install='Failure [INSTALL_FAILED_UPDATE_INCOMPATIBLE: Package dev.tfdeck.kiosk signatures do not match]\n')
+        with self.assertRaisesRegex(SystemExit, '서명 키가 다릅니다'):
+            self.run_kiosk()
+
+    def test_default_apk_prefers_release(self):
+        self.state()
+        release, debug = self.tmp / 'app-release.apk', self.tmp / 'app-debug.apk'
+        saved = tf.KIOSK_APKS
+        tf.KIOSK_APKS = [release, debug]
+        try:
+            self.assertIn('app-debug.apk', self.run_default())      # release 가 없으면 debug
+            release.write_bytes(b'apk')
+            self.assertIn('app-release.apk', self.run_default())
+        finally:
+            tf.KIOSK_APKS = saved
+
+    def run_default(self):
+        with redirect_stdout(io.StringIO()) as buf:
+            tf.kiosk([], yes=True)
+        return [line for line in buf.getvalue().splitlines() if line.startswith('== 설치')][0]
 
     def test_missing_apk(self):
         self.state()

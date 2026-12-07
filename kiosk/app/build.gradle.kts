@@ -23,8 +23,8 @@ android {
         versionName = version
     }
 
-    // 배포용 서명 키는 kiosk/signing/ 에 두고 git 에 넣지 않는다. 없으면 release 빌드는 서명하지 않는다.
-    // debug 빌드는 그대로 PC 마다 있는 debug 키로 서명한다.
+    // 배포용 서명 키는 kiosk/signing/ 에 두고 git 에 넣지 않는다. 없으면 release 빌드는 서명하지 않고,
+    // debug 빌드는 PC 마다 있는 debug 키로 서명한다.
     val releaseKey = rootProject.file("signing/release.properties").takeIf { it.exists() }?.let { file ->
         Properties().apply { file.inputStream().use { load(it) } }
     }
@@ -39,6 +39,11 @@ android {
     buildTypes {
         getByName("release") {
             signingConfig = signingConfigs.findByName("release")
+        }
+        // 키가 있으면 debug 도 같은 키로 서명한다. 덱에 깔린 release 앱 위에 개발 빌드를 데이터째 덮어 깔 수 있다.
+        // 덮어 깔아도 adb 로 기기 소유자를 풀 수는 없다. Android 는 지정할 때 깔려 있던 앱이 testOnly 였는지만 본다.
+        getByName("debug") {
+            signingConfigs.findByName("release")?.let { signingConfig = it }
         }
     }
 

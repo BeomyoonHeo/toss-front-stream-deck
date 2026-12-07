@@ -48,7 +48,9 @@ EDL_DIR = HERE / 'gen2/tools/src/edl'
 FIREHOSE_URL = ('https://drive.usercontent.google.com/download?id=1SVRrSF0qJrDX45HycvVSFWgLfy8GTQYJ'
                 '&export=download&confirm=t')
 PLATFORM_TOOLS = {'win32': 'windows', 'darwin': 'darwin'}
-KIOSK_APK = HERE.parent / 'kiosk/app/build/outputs/apk/debug/app-debug.apk'
+# 경로를 주지 않으면 배포용(release)을 쓰고, 서명 키가 없어 release 를 못 만든 PC 에서는 debug 를 쓴다
+KIOSK_APKS = [HERE.parent / 'kiosk/app/build/outputs/apk/release/app-release.apk',
+              HERE.parent / 'kiosk/app/build/outputs/apk/debug/app-debug.apk']
 KIOSK_ADMIN = 'dev.tfdeck.kiosk/.lockdown.AdminReceiver'
 EDL = (0x05C6, 0x9008)
 
@@ -177,7 +179,7 @@ def check():
 # --------------------------------------------------------------------------- #
 def kiosk(args, yes):
     adb = common.adb_path()
-    apk = Path(args[0]) if args else KIOSK_APK
+    apk = Path(args[0]) if args else next((p for p in KIOSK_APKS if p.exists()), KIOSK_APKS[0])
     if args and not apk.exists() and (HERE / args[0]).exists():
         apk = HERE / args[0]
     if not apk.exists():
@@ -207,12 +209,15 @@ def kiosk(args, yes):
             '덱 앱을 설치하고 기기 소유자(Device Owner)로 지정합니다.',
             '  - 지정하면 홈·최근 앱 버튼이 막히고 덱 앱만 화면에 뜹니다.',
             '  - Google 계정이 있으면 지정이 거부됩니다. 계정은 지정한 뒤에 추가하세요.',
-            f'  - 되돌리기: adb shell dpm remove-active-admin {KIOSK_ADMIN}  (debug 빌드만 가능)',
+            f'  - 되돌리기: debug 빌드는 adb shell dpm remove-active-admin {KIOSK_ADMIN}',
+            '    release 빌드는 공장 초기화로만 풀립니다.',
         ], yes)
-    print('== 설치', flush=True)
+    print(f'== 설치 ({apk.name})', flush=True)
     result = shell('install', '-t', '-r', str(apk))
     if 'Success' not in result:
-        raise SystemExit(f'설치 실패:\n{result}')
+        hint = ('\n덱에 깔린 덱 앱과 서명 키가 다릅니다. 같은 키로 서명한 APK 를 쓰세요 (README 의 "APK 만들기").'
+                if 'INSTALL_FAILED_UPDATE_INCOMPATIBLE' in result else '')
+        raise SystemExit(f'설치 실패:\n{result}{hint}')
     if not already:
         print('== 기기 소유자 지정', flush=True)
         result = shell('shell', 'dpm', 'set-device-owner', KIOSK_ADMIN)
