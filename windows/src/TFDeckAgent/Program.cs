@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.IO;
 using System.Windows.Threading;
 using TFDeck.Control;
 using TFDeck.Transport;
@@ -8,8 +9,8 @@ namespace TFDeck.Agent;
 
 // 실행 방식
 //   TFDeckAgent.exe              지키는 쪽. 로그인할 때 시작 프로그램(Run)으로 뜬다. 일하는 쪽을 띄우고, 죽으면 다시 띄운다
-//                                (Mac 의 launchd KeepAlive 와 같은 일). 설정 앱이 끄라고 하면 둘 다 끝낸다.
-//   TFDeckAgent.exe --work       일하는 쪽. 덱과 연결을 맡는다.
+//                                (Mac 의 launchd KeepAlive 와 같은 일). 설정 앱이나 알림 영역 아이콘이 끄라고 하면 둘 다 끝낸다.
+//   TFDeckAgent.exe --work       일하는 쪽. 덱과 연결을 맡고, 알림 영역 아이콘을 띄운다.
 // 개발용 환경 변수
 //   TFDECK_DECK=127.0.0.1:47801  mDNS 대신 이 주소의 덱에 접속한다 (에뮬레이터)
 //   TFDECK_STORE=C:\…            저장 위치를 바꾼다
@@ -54,7 +55,7 @@ internal static class Program
             {
                 // 일하는 쪽도 같은 신호를 보고 끝난다. 끝나지 않으면 끝낸다.
                 if (!worker.WaitForExit(3000)) worker.Kill();
-                Log.Write("설정 앱이 덱 연결을 꺼서 끝냄");
+                Log.Write("끄라는 신호를 받아 끝냄");
                 return 0;
             }
             Log.Write($"일하는 쪽이 끝남 (코드 {worker.ExitCode}). 다시 띄움");
@@ -62,7 +63,7 @@ internal static class Program
             started.RemoveAll(t => Environment.TickCount64 - t > 10_000);
             if (started.Count > 1 && stop.WaitOne(TimeSpan.FromSeconds(10)))
             {
-                Log.Write("설정 앱이 덱 연결을 꺼서 끝냄");
+                Log.Write("끄라는 신호를 받아 끝냄");
                 return 0;
             }
         }
@@ -84,7 +85,7 @@ internal static class Program
             // 앞의 것이 죽으며 놓았다. 이제 이쪽 것이다.
         }
         var thread = Dispatcher.CurrentDispatcher;
-        // 설정 앱이 끄라고 하면 끝낸다
+        // 설정 앱이나 알림 영역 아이콘이 끄라고 하면 끝낸다
         var stop = new EventWaitHandle(false, EventResetMode.ManualReset, ControlPipe.StopEventName);
         ThreadPool.RegisterWaitForSingleObject(stop, (_, _) => Environment.Exit(0), null, Timeout.Infinite, executeOnlyOnce: true);
         AppDomain.CurrentDomain.UnhandledException += (_, e) => Log.Write($"멈춤: {e.ExceptionObject}");
@@ -100,6 +101,30 @@ internal static class Program
             Log.Write($"시작하지 못함: {e}");
             return 1;
         }
+        // 끝내기는 떠 있는 설정 앱도 닫고, 지키는 쪽과 이쪽을 끈다. 시작 프로그램(Run)은 그대로라 다음 로그인 때 다시 뜬다.
+        var tray = new Tray(
+            open: () =>
+            {
+                // 설정 앱은 하나만 뜨고, 이미 떠 있으면 그 창이 앞으로 나온다
+                try
+                {
+                    Process.Start(new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "TFDeck.exe")) { UseShellExecute = false, WorkingDirectory = AppContext.BaseDirectory });
+                }
+                catch (System.ComponentModel.Win32Exception e)
+                {
+                    Log.Write($"설정 앱을 열지 못함: {e.Message}");
+                }
+            },
+            quit: () =>
+            {
+                Log.Write("알림 영역 아이콘에서 끝냄");
+                if (EventWaitHandle.TryOpenExisting(ControlPipe.AppQuitEventName, out var app))
+                {
+                    using (app) app.Set();
+                }
+                stop.Set();
+            });
+        AppDomain.CurrentDomain.ProcessExit += (_, _) => tray.Remove();
         thread.InvokeAsync(async () =>
         {
             agent.Start();

@@ -34,7 +34,9 @@ internal sealed class Agent
     private IReadOnlyList<FoundDeck> found = [];
     /// <summary>설정 앱에서 주소로 확인한 덱. 같은 Wi-Fi 에서 찾지 못해도 페어링할 수 있게 목록에 넣는다.</summary>
     private FoundDeck? probed;
-    private readonly Load load = new();
+    private readonly SystemMonitor monitor = new();
+    /// <summary>PC 상태를 다른 스레드에서 읽는 중이다</summary>
+    private bool sampling;
     private Readings readings = new();
     private readonly StatusBoard board = new();
     private Dictionary<IconSource, string> icons = [];
@@ -45,9 +47,15 @@ internal sealed class Agent
     /// <summary>해시 → PNG. 세션이 다른 스레드에서 꺼내 간다.</summary>
     private readonly Lock assetsGate = new();
     private Dictionary<string, byte[]> assets = [];
+    /// <summary>미러링 목록의 앱 아이콘. 해시 → PNG 는 assetsGate 안에서 만진다. 키 아이콘을 다시 그려도 남긴다.</summary>
+    private readonly Dictionary<string, byte[]> mirrorIcons = [];
+    /// <summary>앱 위치 → 아이콘 해시. 그리지 못한 앱은 null 이다.</summary>
+    private readonly Dictionary<string, string?> mirrorIconHashes = [];
 
     // 연결된 동안만 있다
     private ChannelWriter<Outbound>? outbound;
+    /// <summary>지금 덱에 보내는 미러링</summary>
+    private (int Stream, ScreenMirror Capture)? mirror;
     private DeckConnection? connection;
     private string? connectedDeck;
     /// <summary>지금 또는 마지막 연결</summary>
@@ -105,9 +113,8 @@ internal sealed class Agent
 
         computer.Audio.Watch(() => Post(StatusChanged));
         computer.NowPlaying.Start(next => Post(() => MediaChanged(next)));
-        load.Cpu();
-        var timer = new DispatcherTimer(TimeSpan.FromSeconds(2), DispatcherPriority.Normal, (_, _) => SampleLoad(), thread);
-        timer.Start();
+        new DispatcherTimer(TimeSpan.FromSeconds(2), DispatcherPriority.Normal, (_, _) => StatusChanged(), thread).Start();
+        new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Normal, (_, _) => SampleSystem(), thread).Start();
 
         browser.Start(
             decks => Post(() =>
@@ -633,15 +640,17 @@ internal sealed class Agent
         {
             await session.RunAsync(greeting, forceLayout, content, channel.Reader, new Handlers
             {
-                Asset = hash => { lock (assetsGate) return assets.GetValueOrDefault(hash); },
+                Asset = hash => { lock (assetsGate) return assets.GetValueOrDefault(hash) ?? mirrorIcons.GetValueOrDefault(hash); },
                 Chunk = store.IdleChunk,
                 Pressed = id => presses.Writer.TryWrite(id),
                 Editing = active => Log.Write(active ? "덱에서 편집을 시작함" : "덱에서 편집을 마침"),
                 Edited = pages => Post(() => ApplyEdit(pages)),
+                Rotate = landscape => Post(() => ApplyRotation(landscape)),
                 Pong = rtt => Post(() =>
                 {
                     if (info is not null) info = info with { RttMs = (int)rtt.TotalMilliseconds };
                 }),
+                Mirror = request => Post(() => MirrorRequested(request)),
             }, cancel);
         }
         catch (Exception e)
@@ -655,6 +664,7 @@ internal sealed class Agent
             connectedDeck = null;
             if (info is not null) info = info with { Until = DateTimeOffset.Now, RttMs = null };
             channel.Writer.TryComplete();
+            StopMirror();
             WatchForDrop();
             Publish();
         }
@@ -666,8 +676,11 @@ internal sealed class Agent
         board.Reset();
         readings = CurrentReadings();
         var drawn = icons;
-        return new Content(profile.ToLayout(source => drawn.GetValueOrDefault(source)), board.Updates(profile, readings), Media());
+        return new Content(profile.ToLayout(source => drawn.GetValueOrDefault(source)), board.Updates(profile, readings), Media(),
+            HasSystemWidget() ? readings.Stats : null);
     }
+
+    private bool HasSystemWidget() => profile.AllKeys().Any(k => k.Action.Kind == ActionKind.System);
 
     /// <summary>덱에서 편집한 배치를 확인해 저장하고, 새 layout 과 상태로 답한다.</summary>
     private void ApplyEdit(IReadOnlyList<IReadOnlyList<Placement>> pages)
@@ -694,6 +707,91 @@ internal sealed class Agent
         Log.Write("덱의 편집을 저장함");
     }
 
+    /// <summary>덱 메뉴에서 세로·가로를 바꿨다. 설정 앱의 세로·가로와 같게 바꿔 저장하고 새 배치를 보낸다.</summary>
+    private void ApplyRotation(bool landscape)
+    {
+        var (next, moved) = profile.Turned(landscape);
+        if (next == profile) return;
+        try
+        {
+            store.Save(next);
+        }
+        catch (Exception e)
+        {
+            Log.Write($"덱의 방향 바꾸기를 저장하지 못함: {e.Message}");
+            return;
+        }
+        profile = next;
+        outbound?.TryWrite(new Outbound.ContentOut(FreshContent()));
+        Publish();
+        Log.Write($"덱에서 {(landscape ? "가로" : "세로")}로 바꿈" + (moved > 0 ? $" · 키 {moved}개를 다음 쪽으로" : ""));
+    }
+
+    private void MirrorRequested(MirrorRequest request)
+    {
+        if (outbound is not { } writer) return;
+        switch (request)
+        {
+            case MirrorRequest.Sources:
+                _ = SendMirrorSources(writer);
+                break;
+            case MirrorRequest.Start start:
+            {
+                StopMirror();
+                var stream = start.Stream;
+                var capture = new ScreenMirror(e => writer.TryWrite(new Outbound.MirrorOut(e switch
+                {
+                    ScreenMirror.Event.Playing p => new MirrorMessage.Playing(stream, p.Width, p.Height),
+                    ScreenMirror.Event.Denied => new MirrorMessage.Denied(stream),
+                    ScreenMirror.Event.Frame f => new MirrorMessage.Frame(stream, f.Seq, f.Key, f.Data),
+                    _ => new MirrorMessage.Ended(stream),
+                })));
+                mirror = (stream, capture);
+                Log.Write($"미러링 시작: {start.Source}");
+                capture.Start(start.Source, start.MaxPx);
+                break;
+            }
+            case MirrorRequest.Ack ack:
+                if (mirror is { } current && current.Stream == ack.Stream) current.Capture.Ack(ack.Seq);
+                break;
+            case MirrorRequest.Stop stop:
+                if (mirror?.Stream == stop.Stream) StopMirror();
+                break;
+        }
+    }
+
+    private void StopMirror()
+    {
+        if (mirror is not { } current) return;
+        current.Capture.Stop();
+        mirror = null;
+        Log.Write("미러링 멈춤");
+    }
+
+    /// <summary>Windows 에는 화면 기록 권한이 없어 늘 허용된 목록을 보낸다.</summary>
+    private async Task SendMirrorSources(ChannelWriter<Outbound> writer)
+    {
+        var list = await Task.Run(ScreenSources.List);
+        var sources = list.Select(s => new MirrorSource(
+            s.Id, s.Display ? MirrorSourceKind.Display : MirrorSourceKind.Window, s.Name, s.App,
+            s.AppPath is { } path ? MirrorIcon(path) : null, s.Width, s.Height, s.Thumb)).ToList();
+        writer.TryWrite(new Outbound.MirrorOut(new MirrorMessage.Sources(true, sources)));
+    }
+
+    /// <summary>앱 아이콘을 그려 asset 으로 두고 그 해시를 돌려준다. 앱마다 한 번만 그린다.</summary>
+    private string? MirrorIcon(string appPath)
+    {
+        if (mirrorIconHashes.TryGetValue(appPath, out var known)) return known;
+        string? hash = null;
+        if (Icons.Png(IconSource.App(appPath)) is { } png)
+        {
+            hash = Hex(png);
+            lock (assetsGate) mirrorIcons[hash] = png;
+        }
+        mirrorIconHashes[appPath] = hash;
+        return hash;
+    }
+
     /// <summary>누른 키를 차례로 실행한다.</summary>
     private async Task HandlePresses()
     {
@@ -717,10 +815,33 @@ internal sealed class Agent
         }
     }
 
-    private void SampleLoad()
+    /// <summary>시스템 위젯이 있으면 PC 상태를 읽어, 바뀌었으면 덱과 설정 앱에 보낸다. 1초마다 불린다.</summary>
+    private async void SampleSystem()
     {
-        readings = readings with { Cpu = load.Cpu(), Memory = Load.Memory() };
-        StatusChanged();
+        if (!HasSystemWidget())
+        {
+            if (readings.Stats is null) return;
+            readings = readings with { Stats = null };
+            Publish();
+            return;
+        }
+        // GPU 카운터를 모으는 데 수십 ms 가 걸릴 수 있어 이 스레드에서 읽지 않는다
+        if (sampling) return;
+        sampling = true;
+        SystemReadings now;
+        try
+        {
+            now = await Task.Run(monitor.Read);
+        }
+        finally
+        {
+            sampling = false;
+        }
+        var stats = now.Stats();
+        if (stats == readings.Stats) return;
+        readings = readings with { Stats = stats };
+        outbound?.TryWrite(new Outbound.StatsOut(stats));
+        Publish();
     }
 
     /// <summary>지금 값을 읽어 설정 앱에 알리고, 덱에는 바뀐 상태만 보낸다.</summary>
@@ -783,7 +904,7 @@ internal sealed class Agent
     private Readings CurrentReadings()
     {
         var audio = computer.Audio.Read();
-        return new Readings(audio.Volume, audio.Muted, audio.MicOn, readings.Cpu, Load.Memory());
+        return new Readings(audio.Volume, audio.Muted, audio.MicOn, readings.Stats);
     }
 
     /// <summary>키 아이콘을 모두 다시 그린다. 앨범 아트는 남긴다.</summary>

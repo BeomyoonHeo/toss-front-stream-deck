@@ -59,14 +59,32 @@ public sealed class BackgroundAgent : Observable
             if (!File.Exists(AgentPath)) throw new FileNotFoundException("TFDeckAgent.exe 를 찾지 못했어요");
             using (var run = Registry.CurrentUser.CreateSubKey(RunKey)) run.SetValue(ValueName, $"\"{AgentPath}\"");
             Refresh();
-            // 사용자가 시작 프로그램에서 끈 것이면 지금도 띄우지 않는다 (Mac 의 '승인 필요'와 같다)
-            if (State == Status.On && !Running) Process.Start(new ProcessStartInfo(AgentPath) { UseShellExecute = false, WorkingDirectory = AppContext.BaseDirectory });
+            StartIfStopped();
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or System.Security.SecurityException)
         {
             Debug.WriteLine($"에이전트를 켜지 못함: {e}");
             Error = $"켜지 못했어요: {e.Message}";
             Refresh();
+        }
+    }
+
+    /// <summary>
+    /// 켜 둔 에이전트가 떠 있지 않으면 띄운다. 알림 영역 아이콘에서 끝낸 뒤 설정 앱을 열면 다시 켜진다
+    /// (Mac 은 설정 앱이 XPC 로 연결할 때 launchd 가 띄운다).
+    /// 사용자가 시작 프로그램에서 끈 것이면 띄우지 않는다 (Mac 의 '승인 필요'와 같다).
+    /// </summary>
+    public void StartIfStopped()
+    {
+        if (State != Status.On || Running) return;
+        try
+        {
+            Process.Start(new ProcessStartInfo(AgentPath) { UseShellExecute = false, WorkingDirectory = AppContext.BaseDirectory });
+        }
+        catch (System.ComponentModel.Win32Exception e)
+        {
+            Debug.WriteLine($"에이전트를 띄우지 못함: {e}");
+            Error = $"켜지 못했어요: {e.Message}";
         }
     }
 

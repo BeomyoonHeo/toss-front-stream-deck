@@ -10,12 +10,11 @@ public static class Actions
         ActionKind.VolumeUp => "볼륨 크게",
         ActionKind.VolumeDown => "볼륨 작게",
         ActionKind.Mic => "마이크",
-        ActionKind.Cpu => "CPU",
-        ActionKind.Memory => "메모리",
+        ActionKind.System => "시스템",
         _ => "음악",
     };
 
-    /// <summary>음악 위젯은 아이콘이 없다.</summary>
+    /// <summary>음악 위젯과 시스템 위젯은 아이콘이 없다.</summary>
     public static IconSource? Icon(this KeyAction action) => action.Kind switch
     {
         ActionKind.App => IconSource.App(action.Path ?? ""),
@@ -23,14 +22,12 @@ public static class Actions
         ActionKind.VolumeUp => IconSource.Of("speaker.plus.fill"),
         ActionKind.VolumeDown => IconSource.Of("speaker.minus.fill"),
         ActionKind.Mic => IconSource.Of("mic.fill"),
-        ActionKind.Cpu => IconSource.Of("cpu"),
-        ActionKind.Memory => IconSource.Of("memorychip"),
         _ => null,
     };
 
     /// <summary>상태를 보여 주는 키인지. 이런 키만 update 를 받는다.</summary>
     public static bool HasStatus(this KeyAction action) =>
-        action.Kind is ActionKind.Volume or ActionKind.Mic or ActionKind.Cpu or ActionKind.Memory;
+        action.Kind is ActionKind.Volume or ActionKind.Mic;
 
     /// <summary>layout 에 넣는 기본 모양. 연결 직후와 끊긴 동안 이 모양으로 보인다.</summary>
     public static Appearance Base(this KeyAction action, string? label, string? icon)
@@ -41,7 +38,6 @@ public static class Actions
         {
             ActionKind.Volume => look with { Value = "--", Level = 0, On = false },
             ActionKind.Mic => look with { On = false },
-            ActionKind.Cpu or ActionKind.Memory => look with { Value = "--", Level = 0 },
             _ => look,
         };
     }
@@ -64,8 +60,6 @@ public static class Actions
     {
         ActionKind.Volume => new Appearance(Value: Percent(r.Volume), On: r.Muted, Level: r.Volume),
         ActionKind.Mic => new Appearance(On: r.MicOn ?? false),
-        ActionKind.Cpu => new Appearance(Value: Percent(r.Cpu), Level: r.Cpu),
-        ActionKind.Memory => new Appearance(Value: Percent(r.Memory), Level: r.Memory),
         _ => new Appearance(),
     };
 
@@ -105,6 +99,7 @@ public static class Profiles
         profile.Pages.Select(page => page.Keys.InReadingOrder().Select(key =>
         {
             if (key.Action.Kind == ActionKind.Media) return new LayoutKey(key.Id, key.X, key.Y, key.W, key.H, media: true);
+            if (key.Action.Kind == ActionKind.System) return new LayoutKey(key.Id, key.X, key.Y, key.W, key.H, system: true);
             var icon = key.Action.Icon() is { } source ? iconHash(source) : null;
             return new LayoutKey(key.Id, key.X, key.Y, key.W, key.H, false, key.Action.Base(key.Label, icon));
         }).ToValueList()).ToValueList(),
@@ -112,7 +107,7 @@ public static class Profiles
 
     /// <summary>
     /// 덱에 보낼 수 있는 프로필인가. 규격의 layout 조건과 같다: 방향은 0·90·180·270, 칸 수와 쪽은 하나 이상,
-    /// id 는 비지 않고 하나뿐이며 <c>media.</c> 로 시작하지 않는다. 음악 위젯은 하나까지, 키는 칸 안에 있고 같은 쪽에서 겹치지 않는다.
+    /// id 는 비지 않고 하나뿐이며 <c>media.</c> 로 시작하지 않는다. 음악 위젯과 시스템 위젯은 하나까지, 키는 칸 안에 있고 같은 쪽에서 겹치지 않는다.
     /// </summary>
     public static bool IsValid(this Profile profile)
     {
@@ -120,9 +115,51 @@ public static class Profiles
         var keys = profile.AllKeys().ToList();
         var ids = keys.Select(k => k.Id).ToList();
         if (ids.Distinct().Count() != ids.Count || ids.Any(id => id.Length == 0 || id.StartsWith("media.", StringComparison.Ordinal))) return false;
-        if (keys.Count(k => k.Action.Kind == ActionKind.Media) > 1) return false;
+        if (keys.Count(k => k.Action.Kind == ActionKind.Media) > 1 || keys.Count(k => k.Action.Kind == ActionKind.System) > 1) return false;
         return profile.Pages.All(page => page.Keys.Select((key, i) =>
             key.Inside(profile.Columns, profile.Rows) && !page.Keys.Take(i).Any(other => other.Overlaps(key))).All(ok => ok));
+    }
+
+    /// <summary>
+    /// 세로(0)나 가로(90)로 바꾼 프로필과 다음 쪽으로 넘긴 키 수. 칸 수를 맞바꾸고 키를 읽는 순서대로 다시 놓는다.
+    /// 이미 그 방향이면 그대로다. 설정 앱의 세로·가로와 덱의 <c>rotate</c> 가 함께 쓴다.
+    /// </summary>
+    public static (Profile Profile, int Moved) Turned(this Profile profile, bool landscape)
+    {
+        if (landscape == (profile.Rotation % 180 != 0)) return (profile, 0);
+        var pages = profile.Pages.Select(page => page.Keys.ToList()).ToList();
+        var moved = Arrange.Refit(pages, profile.Rows, profile.Columns, keep: false);
+        return (profile with
+        {
+            Rotation = landscape ? 90 : 0,
+            Columns = profile.Rows,
+            Rows = profile.Columns,
+            Pages = pages.Select(keys => new Page(keys.ToValueList())).ToValueList(),
+        }, moved);
+    }
+
+    /// <summary>
+    /// 예전 CPU·메모리 키는 시스템 위젯으로 읽히므로 여럿일 수 있다. 읽는 순서로 첫 것만 남긴다.
+    /// 첫 것의 바로 오른쪽에 같은 줄, 같은 높이의 것이 붙어 있으면 그 칸까지 넓힌다. 나머지는 뺀다.
+    /// </summary>
+    public static Profile MergingSystem(this Profile profile)
+    {
+        var found = profile.Pages
+            .SelectMany((page, p) => page.Keys.InReadingOrder().Where(k => k.Action.Kind == ActionKind.System).Select(k => (Page: p, Key: k)))
+            .ToList();
+        if (found.Count == 0) return profile;
+        var (at, first) = found[0];
+        var next = profile.Pages[at].Keys.FirstOrDefault(k =>
+            k.Action.Kind == ActionKind.System && k.Y == first.Y && k.H == first.H && k.X == first.X + first.W);
+        // 시스템 위젯은 이름을 쓰지 않는다
+        var widget = first with { Label = null, W = first.W + (next?.W ?? 0) };
+        return profile with
+        {
+            Pages = profile.Pages.Select(page => new Page(page.Keys
+                .Where(k => k.Action.Kind != ActionKind.System || k.Id == first.Id)
+                .Select(k => k.Id == first.Id ? widget : k)
+                .ToValueList())).ToValueList(),
+        };
     }
 
     /// <summary>덱에서 누른 id 가 뜻하는 것. 모르는 id 면 null 이다.</summary>

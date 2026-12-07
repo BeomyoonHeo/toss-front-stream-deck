@@ -42,10 +42,10 @@ public enum ActionKind
     VolumeDown,
     /// <summary>마이크가 켜져 있는지 보여 주고, 누르면 입력 음소거를 전환한다.</summary>
     Mic,
-    Cpu,
-    Memory,
     /// <summary>음악 위젯. 곡 정보와 재생 버튼을 덱이 그린다. 프로필에 하나까지다.</summary>
     Media,
+    /// <summary>시스템 위젯. 이 PC 의 상태를 덱이 작은 칸으로 나눠 그린다. 프로필에 하나까지다.</summary>
+    System,
 }
 
 /// <summary>키를 누르면 하는 일. JSON 으로는 <c>{"app":{"path":"…"}}</c>, <c>{"volume":{}}</c> 처럼 쓴다 (Mac 의 profile.json 과 같은 모양).</summary>
@@ -57,9 +57,8 @@ public sealed record KeyAction(ActionKind Kind, string? Path = null)
     public static readonly KeyAction VolumeUp = new(ActionKind.VolumeUp);
     public static readonly KeyAction VolumeDown = new(ActionKind.VolumeDown);
     public static readonly KeyAction Mic = new(ActionKind.Mic);
-    public static readonly KeyAction Cpu = new(ActionKind.Cpu);
-    public static readonly KeyAction Memory = new(ActionKind.Memory);
     public static readonly KeyAction Media = new(ActionKind.Media);
+    public static readonly KeyAction System = new(ActionKind.System);
 }
 
 /// <summary>대기 화면 설정</summary>
@@ -131,9 +130,11 @@ public enum Field { Icon, Tint, Label, Value, On, Level }
 public sealed record Layout(int Rotation, int Columns, int Rows, string? Theme, ValueList<ValueList<LayoutKey>> Pages, IdleSetting? Idle = null);
 
 /// <param name="Media">음악 위젯이면 true. 모양 값을 넣지 않는다.</param>
-public sealed record LayoutKey(string Id, int X, int Y, int W, int H, bool Media, Appearance Appearance)
+/// <param name="System">시스템 위젯이면 true. 모양 값을 넣지 않는다.</param>
+public sealed record LayoutKey(string Id, int X, int Y, int W, int H, bool Media, Appearance Appearance, bool System = false)
 {
-    public LayoutKey(string id, int x, int y, int w = 1, int h = 1, bool media = false) : this(id, x, y, w, h, media, new Appearance()) { }
+    public LayoutKey(string id, int x, int y, int w = 1, int h = 1, bool media = false, bool system = false)
+        : this(id, x, y, w, h, media, new Appearance(), system) { }
 }
 
 /// <summary>덱에서 편집한 키 하나의 자리와 크기 (규격의 <c>edit</c>)</summary>
@@ -163,14 +164,12 @@ public sealed record MediaInfo(
 /// <summary>이 컴퓨터에서 읽은 값. null 은 읽을 수 없다는 뜻이다.</summary>
 /// <param name="Volume">0…1</param>
 /// <param name="MicOn">입력 장치가 없으면 null</param>
-/// <param name="Cpu">0…1</param>
-/// <param name="Memory">0…1</param>
+/// <param name="Stats">시스템 위젯의 칸. 프로필에 시스템 위젯이 없거나 아직 읽지 않았으면 null 이다.</param>
 public sealed record Readings(
     double? Volume = null,
     bool Muted = false,
     bool? MicOn = null,
-    double? Cpu = null,
-    double? Memory = null);
+    ValueList<Stat>? Stats = null);
 
 internal sealed class KeyActionConverter : JsonConverter<KeyAction>
 {
@@ -181,9 +180,8 @@ internal sealed class KeyActionConverter : JsonConverter<KeyAction>
         ["volumeUp"] = ActionKind.VolumeUp,
         ["volumeDown"] = ActionKind.VolumeDown,
         ["mic"] = ActionKind.Mic,
-        ["cpu"] = ActionKind.Cpu,
-        ["memory"] = ActionKind.Memory,
         ["media"] = ActionKind.Media,
+        ["system"] = ActionKind.System,
     };
 
     public static string Name(ActionKind kind) => Kinds.First(pair => pair.Value == kind).Key;
@@ -195,6 +193,8 @@ internal sealed class KeyActionConverter : JsonConverter<KeyAction>
         if (root.ValueKind != JsonValueKind.Object) throw new JsonException("action 은 객체다");
         foreach (var property in root.EnumerateObject())
         {
+            // 예전의 CPU·메모리 키는 시스템 위젯으로 읽는다. 여럿이면 Profiles.MergingSystem 이 하나로 합친다.
+            if (property.Name is "cpu" or "memory") return KeyAction.System;
             if (!Kinds.TryGetValue(property.Name, out var kind)) throw new JsonException($"모르는 action: {property.Name}");
             if (kind != ActionKind.App) return new KeyAction(kind);
             var path = property.Value.TryGetProperty("path", out var p) ? p.GetString() : null;

@@ -358,6 +358,46 @@ public class Running
         await flow.Soon();
     }
 
+    [Fact(DisplayName = "시스템 위젯의 값은 layout 다음에 다시 보내고, 바뀌면 또 보낸다")]
+    public async Task StatsAfterLayout()
+    {
+        var (session, deck) = await Connect();
+        using var closing = deck;
+        var outbound = Channel.CreateUnbounded<Outbound>();
+        var layout = new Layout(0, 3, 5, "vfd", [[new LayoutKey("system", 0, 0, 3, 2, system: true)]]);
+        Stat[] stats = [new("cpu", "CPU", "12%", 0.12), new("temperature", "온도", "51°C", 0.51), new("power", "전력", "6W")];
+        var flow = Task.Run(async () =>
+        {
+            var greeting = await Flows.GreetAndAuthenticate(session);
+            await session.RunAsync(greeting, false, new Content(layout, [], null, stats), outbound.Reader, new Handlers());
+        });
+
+        await Flows.DeckSaysHelloAndAuth(deck);
+        var sent = await deck.Receive();
+        sent["hash"] = "c3d9";
+        JsonAssert.Equal(Fixture.Object("handler/layout_system.json"), sent);
+        await deck.Expect("handler/media_none.json");
+        await deck.Expect("handler/stats.json");
+
+        outbound.Writer.TryWrite(new Outbound.StatsOut(stats));
+        await deck.Expect("handler/stats.json");
+        outbound.Writer.Complete();
+        await flow.Soon();
+    }
+
+    [Fact(DisplayName = "덱 메뉴의 세로·가로 바꾸기를 넘긴다")]
+    public async Task Rotate()
+    {
+        var turns = Channel.CreateUnbounded<bool>();
+        var (deck, push, flow) = await Flows.Connected(new Handlers { Rotate = landscape => turns.Writer.TryWrite(landscape) });
+        using var closing = deck;
+
+        await deck.Send("app/rotate.json");
+        Assert.True(await turns.Reader.ReadAsync().Soon());
+        push.Complete();
+        await flow.Soon();
+    }
+
     [Fact(DisplayName = "덱이 같은 layout 을 갖고 있으면 다시 보내지 않는다")]
     public async Task SameLayout()
     {
@@ -603,6 +643,35 @@ public class DeckEditing
         push.TryWrite(new Outbound.Edited(null));
         JsonAssert.Equal(new JsonObject { ["type"] = "edit_result", ["accepted"] = false, ["reason"] = "invalid" }, await deck.Receive());
 
+        push.Complete();
+        await flow.Soon();
+    }
+}
+
+public class Mirroring
+{
+    [Fact(DisplayName = "덱의 미러링 요청을 넘기고, 목록과 상태와 프레임을 예제대로 보낸다")]
+    public async Task RequestsAndReplies()
+    {
+        var requests = Channel.CreateUnbounded<MirrorRequest>();
+        var (deck, push, flow) = await Flows.Connected(new Handlers { Mirror = request => requests.Writer.TryWrite(request) });
+        using var closing = deck;
+
+        foreach (var name in new[] { "app/mirror_sources.json", "app/mirror_start.json", "app/mirror_ack.json", "app/mirror_stop.json" })
+        {
+            await deck.Send(name);
+        }
+        Assert.Equal<MirrorRequest>(new MirrorRequest.Sources(), await requests.Reader.ReadAsync().Soon());
+        Assert.Equal<MirrorRequest>(new MirrorRequest.Start(1, "display:1", 1280), await requests.Reader.ReadAsync().Soon());
+        Assert.Equal<MirrorRequest>(new MirrorRequest.Ack(1, 0), await requests.Reader.ReadAsync().Soon());
+        Assert.Equal<MirrorRequest>(new MirrorRequest.Stop(1), await requests.Reader.ReadAsync().Soon());
+
+        push.TryWrite(new Outbound.MirrorOut(new MirrorMessage.Sources(false, [])));
+        push.TryWrite(new Outbound.MirrorOut(new MirrorMessage.Playing(1, 1280, 832)));
+        push.TryWrite(new Outbound.MirrorOut(new MirrorMessage.Frame(1, 0, true, Fixture.Bytes("handler/mirror_frame.json", "data"))));
+        await deck.Expect("handler/mirror_sources_denied.json");
+        await deck.Expect("handler/mirror_state.json");
+        await deck.Expect("handler/mirror_frame.json");
         push.Complete();
         await flow.Soon();
     }

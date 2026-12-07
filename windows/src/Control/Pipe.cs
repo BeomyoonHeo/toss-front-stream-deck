@@ -25,6 +25,9 @@ public static class ControlPipe
     /// <summary>설정 앱이 에이전트를 끌 때 켜는 이벤트 이름</summary>
     public static string StopEventName => "dev.tfdeck.win.agent.stop." + User;
 
+    /// <summary>알림 영역 아이콘에서 TF Deck 을 끝낼 때, 떠 있는 설정 앱에 닫으라고 켜는 이벤트 이름</summary>
+    public static string AppQuitEventName => "dev.tfdeck.win.app.quit." + User;
+
     private static string User => OperatingSystem.IsWindows() ? WindowsIdentity.GetCurrent().User!.Value : Environment.UserName;
 
     internal const int MaxMessage = 32 << 20;

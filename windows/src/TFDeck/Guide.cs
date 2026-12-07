@@ -214,7 +214,7 @@ internal sealed class DeckPicture : Border
             var keys = (p.Pages.FirstOrDefault()?.Keys ?? []).Select((key, i) =>
                 new ShownKey(key, key.Action.Look(key.Label, readings), KeyIcon.From(key.Action.Icon()), i)).ToList();
             deck.Show(new DeckScene(theme, p.Columns, p.Rows, keys, null,
-                new LegendInfo($"{App.PcName}에 Wi-Fi로 연결됨", true, 1, 0), DeckSize.Base(false)));
+                new LegendInfo($"{App.PcName}에 Wi-Fi로 연결됨", true, 1, 0), DeckSize.Base(false), readings.Stats));
             Child = deck;
             return;
         }

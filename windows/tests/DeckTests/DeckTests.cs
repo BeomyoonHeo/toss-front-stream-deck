@@ -8,6 +8,7 @@ namespace TFDeck.Tests;
 /// <summary>
 /// macos/Tests/DeckTests/DeckTests.swift 와 같은 경우. 앱 경로만 Windows 의 것이다.
 /// v1 프로필 옮기기(migrateV1, migrateV1Landscape)는 Windows 에 예전 파일이 없어서 옮기지 않았다.
+/// 예전 CPU·메모리 키를 시스템 위젯으로 바꾸는 것은 Windows 에도 그런 파일이 있어 옮겼다.
 /// </summary>
 public class DeckTests
 {
@@ -19,7 +20,7 @@ public class DeckTests
         new Page([
             new Key("safari", KeyAction.App(Safari), 0, 0),
             new Key("vol", KeyAction.Volume, 1, 0, W: 2, Label: "소리"),
-            new Key("cpu", KeyAction.Cpu, 2, 1),
+            new Key("system", KeyAction.System, 2, 1),
             new Key("mic", KeyAction.Mic, 0, 1),
             new Key("music", KeyAction.Media, 0, 3, W: 3, H: 2),
         ]),
@@ -38,23 +39,22 @@ public class DeckTests
         Assert.Equal(Idle, layout.Idle);
 
         var keys = layout.Pages[0];
-        Assert.Equal(new[] { "safari", "vol", "mic", "cpu", "music" }, keys.Select(k => k.Id));
+        Assert.Equal(new[] { "safari", "vol", "mic", "system", "music" }, keys.Select(k => k.Id));
         Assert.Equal(new LayoutKey("safari", 0, 0, 1, 1, false, new Appearance(Icon: "app-hash", Label: "Safari")), keys[0]);
         Assert.Equal(new LayoutKey("vol", 1, 0, 2, 1, false, new Appearance(Tint: true, Label: "소리", Value: "--", On: false, Level: 0)), keys[1]);
         Assert.Equal(false, keys[2].Appearance.On);
-        Assert.Equal("--", keys[3].Appearance.Value);
+        Assert.Equal(new LayoutKey("system", 2, 1, system: true), keys[3]);
         Assert.Equal(new LayoutKey("music", 0, 3, 3, 2, media: true), keys[4]);
         Assert.Equal("볼륨 크게", layout.Pages[1][0].Appearance.Label);
     }
 
-    [Fact(DisplayName = "그려야 할 아이콘은 키마다 하나이고, 음악 위젯은 아이콘이 없다")]
+    [Fact(DisplayName = "그려야 할 아이콘은 키마다 하나이고, 음악 위젯과 시스템 위젯은 아이콘이 없다")]
     public void IconSources()
     {
         Assert.True(Sample.IconSources().SetEquals([
             IconSource.App(Safari),
             IconSource.Of("speaker.wave.2.fill"),
             IconSource.Of("mic.fill"),
-            IconSource.Of("cpu"),
             IconSource.Of("speaker.plus.fill"),
         ]));
     }
@@ -90,11 +90,27 @@ public class DeckTests
     {
         { "쪽이 없다", [] },
         { "모르는 id", [[new Placement("없는 키", 0, 0)]] },
-        { "같은 id 가 두 번", [[new Placement("cpu", 0, 0)], [new Placement("cpu", 0, 0)]] },
-        { "칸 밖", [[new Placement("cpu", 2, 0, 2)]] },
-        { "크기가 0", [[new Placement("cpu", 0, 0, 0)]] },
-        { "겹친다", [[new Placement("cpu", 0, 0, 2), new Placement("mic", 1, 0)]] },
+        { "같은 id 가 두 번", [[new Placement("system", 0, 0)], [new Placement("system", 0, 0)]] },
+        { "칸 밖", [[new Placement("system", 2, 0, 2)]] },
+        { "크기가 0", [[new Placement("system", 0, 0, 0)]] },
+        { "겹친다", [[new Placement("system", 0, 0, 2), new Placement("mic", 1, 0)]] },
     };
+
+    [Fact(DisplayName = "세로·가로를 바꾸면 칸 수를 맞바꾸고 키를 다시 놓으며, 같은 방향이면 그대로다")]
+    public void Turn()
+    {
+        var (wide, moved) = Sample.Turned(landscape: true);
+        Assert.True(wide.Rotation == 90 && wide.Columns == 5 && wide.Rows == 3 && moved == 0);
+        Assert.True(wide.IsValid());
+        Assert.Equal(
+            Sample.Pages.Select(p => p.Keys.Select(k => k.Id).Order().ToArray()),
+            wide.Pages.Select(p => p.Keys.Select(k => k.Id).Order().ToArray()));
+        Assert.True(wide.Idle == Idle && wide.Theme == "vfd");
+        Assert.Equal(wide, wide.Turned(landscape: true).Profile);
+
+        var (tall, _) = wide.Turned(landscape: false);
+        Assert.True(tall.Rotation == 0 && tall.Columns == 3 && tall.Rows == 5 && tall.IsValid());
+    }
 
     [Theory(DisplayName = "규격의 edit 확인을 통과하지 못하면 적용하지 않는다")]
     [MemberData(nameof(BadEdits))]
@@ -131,6 +147,7 @@ public class DeckTests
     [InlineData("같은 id")]
     [InlineData("예약된 id")]
     [InlineData("음악 위젯 둘")]
+    [InlineData("시스템 위젯 둘")]
     [InlineData("칸 밖")]
     [InlineData("겹친다")]
     public void InvalidProfile(string reason)
@@ -141,31 +158,100 @@ public class DeckTests
             "방향" => Sample with { Rotation = 45 },
             "칸 수" => Sample with { Columns = 0 },
             "쪽이 없다" => Sample with { Pages = [] },
-            "같은 id" => WithKey(Sample, 1, 0, k => k with { Id = "cpu" }),
+            "같은 id" => WithKey(Sample, 1, 0, k => k with { Id = "system" }),
             "예약된 id" => WithKey(Sample, 1, 0, k => k with { Id = "media.next" }),
             "음악 위젯 둘" => WithKey(Sample, 1, 0, k => k with { Action = KeyAction.Media }),
+            "시스템 위젯 둘" => WithKey(Sample, 1, 0, k => k with { Action = KeyAction.System }),
             "칸 밖" => WithKey(Sample, 0, 2, k => k with { X = 3 }),
-            // 겹친다: (0,1) 의 마이크가 (2,1) 의 CPU 까지 덮는다
+            // 겹친다: (0,1) 의 마이크가 (2,1) 의 시스템 위젯까지 덮는다
             _ => WithKey(Sample, 0, 3, k => k with { W = 3 }),
         };
         Assert.False(p.IsValid(), reason);
+    }
+
+    /// <summary>예전 CPU·메모리 키가 든 v2 프로필 파일. pages 는 쪽마다 키 JSON 이다.</summary>
+    private static Profile V2(string[][] pages)
+    {
+        var body = string.Join(",", pages.Select(keys => $$"""{"keys":[{{string.Join(",", keys)}}]}"""));
+        var json = $$"""{"version":2,"rotation":0,"columns":3,"rows":5,"idleOn":true,"pages":[{{body}}]}""";
+        return new TFDeck.Store.Store(Folder(json)).Profile()!;
+    }
+
+    /// <summary>profile.json 하나가 든 임시 폴더. 읽을 때 옮기는 것은 Store 가 한다.</summary>
+    private static string Folder(string profileJson)
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "tfdeck-test-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "profile.json"), profileJson);
+        return folder;
+    }
+
+    private static string Old(string id, string kind, int x, int y, int w = 1, int h = 1, string? label = null)
+    {
+        var name = label is null ? "" : $"""
+            ,"label":"{label}"
+            """;
+        return $$$"""{"id":"{{{id}}}","action":{"{{{kind}}}":{}},"x":{{{x}}},"y":{{{y}}},"w":{{{w}}},"h":{{{h}}}{{{name}}}}""";
+    }
+
+    private const string VolumeKey = """{"id":"vol","action":{"volume":{}},"x":0,"y":1,"w":1,"h":1}""";
+
+    [Fact(DisplayName = "나란히 붙은 CPU·메모리 키는 두 칸을 차지하는 시스템 위젯 하나가 된다")]
+    public void MigrateAdjacentStats()
+    {
+        var p = V2([[Old("cpu", "cpu", 1, 1, label: "씨피유"), Old("memory", "memory", 2, 1), VolumeKey]]);
+        Assert.Equal(new Page([new Key("cpu", KeyAction.System, 1, 1, W: 2), new Key("vol", KeyAction.Volume, 0, 1)]), Assert.Single(p.Pages));
+        Assert.True(p.IsValid());
+    }
+
+    public static TheoryData<string, string[][], Key> SeparateStats => new()
+    {
+        { "다른 줄", [[Old("memory", "memory", 2, 2), Old("cpu", "cpu", 0, 1, w: 2)]], new Key("cpu", KeyAction.System, 0, 1, W: 2) },
+        { "사이가 떴다", [[Old("cpu", "cpu", 0, 1), Old("memory", "memory", 2, 1)]], new Key("cpu", KeyAction.System, 0, 1) },
+        { "높이가 다르다", [[Old("cpu", "cpu", 0, 0, h: 2), Old("memory", "memory", 1, 0)]], new Key("cpu", KeyAction.System, 0, 0, H: 2) },
+        { "다른 쪽", [[Old("memory", "memory", 2, 3)], [Old("cpu", "cpu", 0, 0)]], new Key("memory", KeyAction.System, 2, 3) },
+    };
+
+    [Theory(DisplayName = "붙어 있지 않은 CPU·메모리 키는 읽는 순서로 첫 것의 자리와 크기에 시스템 위젯을 두고 나머지는 뺀다")]
+    [MemberData(nameof(SeparateStats))]
+    public void MigrateSeparateStats(string reason, string[][] pages, Key widget)
+    {
+        var p = V2(pages);
+        Assert.True(p.AllKeys().SequenceEqual([widget]), reason);
+        Assert.True(p.Pages.Count == pages.Length && p.IsValid(), reason);
+    }
+
+    [Fact(DisplayName = "CPU 나 메모리 키 하나만 있으면 그 자리의 시스템 위젯이 되고, 둘 다 없으면 그대로다")]
+    public void MigrateSingleStat()
+    {
+        var p = V2([[VolumeKey, Old("ram", "memory", 2, 2, label: "램")]]);
+        Assert.Equal(new Page([new Key("vol", KeyAction.Volume, 0, 1), new Key("ram", KeyAction.System, 2, 2)]), Assert.Single(p.Pages));
+
+        var plain = V2([[VolumeKey]]);
+        Assert.Equal(new Page([new Key("vol", KeyAction.Volume, 0, 1)]), Assert.Single(plain.Pages));
+    }
+
+    [Fact(DisplayName = "시스템 위젯은 모양 값 없이 layout 에 들어간다")]
+    public void SystemLayout()
+    {
+        var p = new Profile([new Page([new Key("system", KeyAction.System, 0, 0, W: 3, H: 2, Label: "무시")])]);
+        Assert.Equal(new LayoutKey("system", 0, 0, 3, 2, system: true), Assert.Single(Assert.Single(p.ToLayout(_ => "hash").Pages)));
     }
 
     [Fact(DisplayName = "처음에는 상태 키 전부를, 그다음에는 바뀐 필드만 보낸다")]
     public void StatusChanges()
     {
         var board = new StatusBoard();
-        var first = board.Updates(Sample, new Readings(Volume: 0.45, Muted: false, MicOn: true, Cpu: 0.123));
+        var first = board.Updates(Sample, new Readings(Volume: 0.45, Muted: false, MicOn: true));
         Assert.Equal(new[]
         {
             new Update("vol", new Appearance(Value: "45%", On: false, Level: 0.45)),
-            new Update("cpu", new Appearance(Value: "12%", Level: 0.123)),
             new Update("mic", new Appearance(On: true)),
         }, first);
 
-        Assert.Empty(board.Updates(Sample, new Readings(Volume: 0.45, Muted: false, MicOn: true, Cpu: 0.123)));
+        Assert.Empty(board.Updates(Sample, new Readings(Volume: 0.45, Muted: false, MicOn: true)));
 
-        var muted = board.Updates(Sample, new Readings(Volume: 0.45, Muted: true, MicOn: true, Cpu: 0.123));
+        var muted = board.Updates(Sample, new Readings(Volume: 0.45, Muted: true, MicOn: true));
         Assert.Equal(new[] { new Update("vol", new Appearance(On: true)) }, muted);
     }
 
@@ -173,16 +259,16 @@ public class DeckTests
     public void Unreadable()
     {
         var board = new StatusBoard();
-        board.Updates(Sample, new Readings(Volume: 0.5, Cpu: 0.2));
-        var lost = board.Updates(Sample, new Readings(Volume: 0.5, Cpu: null));
-        Assert.Equal(new[] { new Update("cpu", new Appearance(), [Field.Value, Field.Level]) }, lost);
+        board.Updates(Sample, new Readings(Volume: 0.5));
+        var lost = board.Updates(Sample, new Readings(Volume: null));
+        Assert.Equal(new[] { new Update("vol", new Appearance(), [Field.Value, Field.Level]) }, lost);
     }
 
     [Fact(DisplayName = "다시 연결하면 처음부터 다시 보낸다")]
     public void ResetAfterReconnect()
     {
         var board = new StatusBoard();
-        var readings = new Readings(Volume: 0.5, MicOn: false, Cpu: 0.2);
+        var readings = new Readings(Volume: 0.5, MicOn: false);
         var first = board.Updates(Sample, readings);
         board.Reset();
         Assert.Equal(first, board.Updates(Sample, readings));

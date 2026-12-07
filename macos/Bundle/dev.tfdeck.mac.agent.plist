@@ -1,13 +1,14 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!-- 에이전트의 launchd 설정. TFDeck.app/Contents/Library/LaunchAgents 에 두고 설정 앱이 SMAppService 로 등록한다.
-     로그인하면 뜨고, 죽으면 다시 뜬다. 설정 앱은 MachServices 이름으로 XPC 연결을 연다. -->
+     로그인하면 뜨고, 설정 앱이 MachServices 이름으로 XPC 연결을 열 때도 뜬다.
+     오류로 죽었을 때(SIGTRAP·SIGSEGV·SIGABRT 등)만 다시 띄운다. 사용자가 활동 모니터에서 끝내면(SIGTERM·SIGKILL) 꺼진 채로 둔다. -->
 <plist version="1.0"><dict>
   <key>Label</key><string>dev.tfdeck.mac.agent</string>
   <key>BundleProgram</key><string>Contents/MacOS/TFDeckAgent</string>
   <key>MachServices</key><dict><key>dev.tfdeck.mac.agent</key><true/></dict>
   <key>RunAtLoad</key><true/>
-  <key>KeepAlive</key><true/>
+  <key>KeepAlive</key><dict><key>Crashed</key><true/></dict>
   <!-- 백그라운드 절전으로 연결이 늦어지지 않게 한다 -->
   <key>ProcessType</key><string>Interactive</string>
   <key>AssociatedBundleIdentifiers</key><array><string>dev.tfdeck.mac</string></array>

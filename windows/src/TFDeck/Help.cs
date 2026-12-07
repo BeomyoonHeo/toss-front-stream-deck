@@ -113,9 +113,9 @@ public sealed record HelpArticle(string Id, HelpGroup Group, string Glyph, strin
             new HelpBlock.Body("PC에서 대기 화면을 켜 두면, 덱을 마지막으로 만진 뒤 정한 시간이 지나 사진이나 동영상이 떠요. 대기 화면에서 처음 누르면 덱 화면으로만 돌아오고 키는 눌리지 않아요."),
         ], ["t-dark", "idle", "t-drop"]),
         new("landscape", HelpGroup.Front, "", "가로로 세워 쓰기", [
-            new HelpBlock.Lead("덱 화면은 기기를 눕혀도 저절로 돌지 않아요. 가로로 쓰려면 PC에서 방향을 바꿔요."),
+            new HelpBlock.Lead("덱에는 방향 센서가 없어서 기기를 눕혀도 화면이 저절로 돌지 않아요. 덱 메뉴나 PC에서 방향을 바꿔요."),
             new HelpBlock.Steps(
-                "설정 앱 오른쪽 **꾸미기**의 배치에서 **가로**를 골라요.",
+                "덱 왼쪽 가장자리의 손잡이를 눌러 **가로로 쓰기**를 누르거나, 설정 앱 오른쪽 **꾸미기**의 배치에서 **가로**를 골라요.",
                 "덱 화면이 바로 가로로 바뀌어요. 가로 칸과 세로 칸 수가 맞바뀌고, 넘치는 키는 다음 쪽으로 가요.",
                 "기기를 화면 방향에 맞게 눕혀 세워요."),
         ], ["look"]),
@@ -144,10 +144,13 @@ public sealed record HelpArticle(string Id, HelpGroup Group, string Glyph, strin
                 ["볼륨 작게", "누를 때마다 볼륨이 한 칸씩 작아져요."],
                 ["볼륨 크게", "누를 때마다 볼륨이 한 칸씩 커져요."],
                 ["마이크", "누르면 마이크를 끄고 켜요."],
-                ["CPU", "2초마다 CPU 사용량을 보여 줘요. 눌러도 아무 일도 없어요."],
-                ["메모리", "2초마다 메모리 사용량을 보여 줘요. 눌러도 아무 일도 없어요."],
+                ["시스템", "CPU·메모리·GPU·네트워크·디스크·배터리 가운데 이 PC에서 읽을 수 있는 것을 1초마다 작은 칸으로 보여 줘요. 클수록 많이 보여요. 눌러도 아무 일도 없어요. 덱에 하나만 놓을 수 있어요."],
                 ["음악", "곡 정보와 재생 버튼이에요. 크기에 따라 모양이 바뀌어요. 덱에 하나만 놓을 수 있어요."],
             ]),
+            new HelpBlock.Bullets(
+                "시스템 위젯은 너비가 1칸이면 키 한 칸에 두 개씩 위아래로, 2칸 이상이면 한 줄에 여러 개(2칸 3개, 3칸 5개)를 보여 줘요.",
+                "예전의 CPU·메모리 키는 시스템 위젯 하나로 바뀌었어요. 둘이 나란히 있었으면 두 칸을 차지해요.",
+                "온도·팬·전력·프레임은 Windows에서는 보여 주지 않아요. 관리자 권한 없이 읽을 방법이 없어서예요."),
         ], ["keys", "t-music"]),
         new("pages", HelpGroup.App, "", "쪽", [
             new HelpBlock.Lead("키가 많으면 쪽을 나눠요. 덱에서는 옆으로 밀어 넘겨요."),
@@ -183,7 +186,7 @@ public sealed record HelpArticle(string Id, HelpGroup Group, string Glyph, strin
                 "덱 화면과 PC에 같은 6자리 숫자가 나오면 PC에서 **같아요**, 덱에서 **연결**을 눌러요."),
             new HelpBlock.Warning("숫자가 다르면 연결하지 마세요. 같은 Wi-Fi에 있는 다른 기기가 끼어든 것일 수 있어요."),
             new HelpBlock.Heading("연결된 뒤"),
-            new HelpBlock.Body("오가는 메시지는 모두 암호화돼요. 같은 Wi-Fi에 있는 다른 기기는 키 이름이나 곡 정보를 볼 수 없어요. 키 누름을 끼워 넣거나 바꿔치기하면 덱과 PC가 알아채고 연결을 끊어요."),
+            new HelpBlock.Body("오가는 메시지는 모두 암호화돼요. 같은 Wi-Fi에 있는 다른 기기는 키 이름, 곡 정보, 미러링 화면을 볼 수 없어요. 키 누름을 끼워 넣거나 바꿔치기하면 덱과 PC가 알아채고 연결을 끊어요."),
         ], ["switch", "p-notfound"]),
         new("switch", HelpGroup.Link, "", "다른 덱으로 바꾸기·연결 해제", [
             new HelpBlock.Lead("한 PC에는 덱 하나를 연결해요."),
@@ -207,6 +210,7 @@ public sealed record HelpArticle(string Id, HelpGroup Group, string Glyph, strin
             new HelpBlock.Bullets(
                 "PC에 로그인하면 저절로 시작해요.",
                 "멈추면 몇 초 안에 다시 떠요.",
+                "떠 있는 동안 작업 표시줄 오른쪽 알림 영역에 TF Deck 아이콘이 있어요. 누르면 이 앱이 열리고, 오른쪽 클릭 → **TF Deck 끝내기**를 누르면 이 앱과 함께 꺼져요. 다음에 로그인하거나 이 앱을 열면 다시 켜져요.",
                 "설정(Ctrl+,) → **일반**에서 끌 수 있어요. 끄면 덱의 키가 동작하지 않고, 설정 앱에서 바꾼 것도 덱에 가지 않아요.",
                 "Windows 설정의 시작 프로그램에서 TF Deck을 껐다면 **Windows 설정 → 앱 → 시작 프로그램**에서 다시 켜요."),
         ], ["intro", "t-nokey"]),

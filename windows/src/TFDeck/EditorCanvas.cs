@@ -213,7 +213,8 @@ public sealed class EditorCanvas : Grid
         }
         deck.LayoutTransform = zoom;
         deck.Show(new DeckScene(theme, p.Columns, p.Rows, ShownKeys(), Media(), new LegendInfo(
-            editor.Connected ? $"{App.PcName}에 Wi-Fi로 연결됨" : "연결 끊김", editor.Connected, p.Pages.Count, editor.Page), baseSize));
+            editor.Connected ? $"{App.PcName}에 Wi-Fi로 연결됨" : "연결 끊김", editor.Connected, p.Pages.Count, editor.Page), baseSize,
+            editor.State?.Readings.Stats));
         screen.Child = deck;
     }
 
@@ -340,7 +341,7 @@ public sealed class EditorCanvas : Grid
         {
             Width = r.Width,
             Height = Math.Max(0, r.Height - 2),
-            Child = DeckScreenView.KeyContent(theme, new DeckType(theme), shown, Media(), g, r),
+            Child = DeckScreenView.KeyContent(theme, new DeckType(theme), shown, Media(), editor.State?.Readings.Stats, g, r),
             Opacity = 0.95,
             RenderTransform = new ScaleTransform(scale * 1.04, scale * 1.04),
             Effect = new DropShadowEffect { Color = Colors.Black, Opacity = 0.4, BlurRadius = 10 / scale * 2, ShadowDepth = 6 / scale, Direction = 270 },
@@ -680,9 +681,9 @@ public sealed class EditorCanvas : Grid
         }
         var cell = g.CellAt(p);
         var item = FromLibrary(e) ? editor.LibraryDrag : null;
-        var big = item?.Action.Kind == ActionKind.Media;
+        var size = item is null ? (W: 1, H: 1) : WidgetInfo.Size(item.Action);
         editor.DropTarget = new Key("drop", item?.Action ?? KeyAction.App(""), cell.X, cell.Y,
-            Math.Min(big ? 2 : 1, g.Columns), Math.Min(big ? 2 : 1, g.Rows));
+            Math.Min(size.W, g.Columns), Math.Min(size.H, g.Rows));
     }
 
     private void OnDragLeave(object sender, DragEventArgs e)

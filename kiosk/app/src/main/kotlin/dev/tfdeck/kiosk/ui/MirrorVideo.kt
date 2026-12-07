@@ -15,6 +15,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.viewinterop.AndroidView
 import dev.tfdeck.kiosk.deck.Mirror
 import dev.tfdeck.kiosk.deck.MirrorView
@@ -50,7 +51,8 @@ internal fun MirrorVideo(mirror: Mirror, modifier: Modifier) {
                 }
             }
         },
-        modifier,
+        // 덱의 디코더는 너비를 줄 간격에 맞춰 늘린 버퍼(720 → 768)를 내고, TextureView 는 영상을 뷰에 맞춘 채 남는 칸(초록)을 뷰 밖까지 그린다
+        modifier.clipToBounds(),
     )
     surface?.let { s ->
         LaunchedEffect(s) { withContext(Dispatchers.IO) { decode(mirror, s) } }
