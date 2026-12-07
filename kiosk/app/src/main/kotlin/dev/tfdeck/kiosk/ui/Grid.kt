@@ -46,6 +46,7 @@ import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.input.pointer.util.addPointerInputChange
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
@@ -182,16 +183,17 @@ internal fun Grid(state: DeckState, layout: Layout, deck: Deck, onVolume: (Volum
                     // 넘어가는 중에 잡으면 그 자리에서 이어 간다
                     val from = dragging ?: scroll.value
                     scope.launch { scroll.stop() }
+                    // addPosition 으로 직접 넣으면 뗀 순간(마지막 자리, 늦은 시각)이 멈춤으로 들어가 빠르기가 깎인다.
+                    // addPointerInputChange 는 뗀 순간을 빼고 프레임 사이 표본도 넣는다.
                     val tracker = VelocityTracker()
-                    tracker.addPosition(down.uptimeMillis, down.position)
-                    var start: Float? = null
+                    tracker.addPointerInputChange(down)
                     var at = from
                     while (true) {
                         val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
                         if (change.positionChanged()) change.consume()
-                        tracker.addPosition(change.uptimeMillis, change.position)
-                        val x0 = start ?: change.position.x.also { start = it }
-                        at = edge(from - (change.position.x - x0) / distance, last)
+                        tracker.addPointerInputChange(change)
+                        // 처음 닿은 자리부터 잰다. 쪽이 손가락에 붙어 움직인다.
+                        at = edge(from - (change.position.x - down.position.x) / distance, last)
                         dragging = at
                         if (!change.pressed) break
                     }
