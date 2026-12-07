@@ -19,6 +19,7 @@
   python tf.py gen2 restore [설치 폴더] [--with-userdata]   순정으로 되돌리기
 
   python tf.py kiosk [APK 경로]               덱 앱 설치 + 기기 소유자 지정 (기기: adb)
+  python tf.py --version                     이 도구의 버전
 
 폴더를 빼면 가장 최근 것을 쓴다. 기기에 쓰는 명령은 쓰기 전에 무엇을 쓸지 보여 주고 yes 를 입력받는다.
 """
@@ -32,6 +33,7 @@ import zipfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+VERSION = (HERE / 'VERSION').read_text(encoding='utf-8').strip()   # 버전은 builder/VERSION 한 곳에 적는다
 sys.path[:0] = [str(HERE), str(HERE / 'gen2')]
 import common  # noqa: E402
 
@@ -205,7 +207,7 @@ def kiosk(args, yes):
             '덱 앱을 설치하고 기기 소유자(Device Owner)로 지정합니다.',
             '  - 지정하면 홈·최근 앱 버튼이 막히고 덱 앱만 화면에 뜹니다.',
             '  - Google 계정이 있으면 지정이 거부됩니다. 계정은 지정한 뒤에 추가하세요.',
-            f'  - 되돌리기: adb shell dpm remove-active-admin {KIOSK_ADMIN}  (debug 빌드만 가능)',
+            '  - 되돌리기: 덱 메뉴(왼쪽 가장자리 손잡이) 맨 아래의 "덱 고정 풀기"',
         ], yes)
     print('== 설치', flush=True)
     result = shell('install', '-t', '-r', str(apk))
@@ -313,9 +315,16 @@ def main(argv):
     yes = '--yes' in argv
     args = [a for a in argv if a != '--yes']
     if not args or args[0] in ('-h', '--help', 'help'):
+        print(f'TF 설치 도구 {VERSION}')
         print(__doc__)
         return 0
     cmd = args[0]
+    if cmd == '--version':
+        print(VERSION)
+        return 0
+    # 가상 환경으로 다시 띄우는 명령은 안쪽에서 한 번만 찍는다
+    if cmd == 'setup' or in_venv():
+        print(f'TF 설치 도구 {VERSION}', flush=True)
     if cmd == 'setup':
         if args[1:] not in ([], ['gen1']):
             raise SystemExit('사용법: python tf.py setup [gen1]')

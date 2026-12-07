@@ -24,6 +24,8 @@ public struct DeviceHello: Equatable, Sendable {
     public let themes: [Theme]
     public let pairedHostId: String?
     public let layoutHash: String?
+    /// 덱 앱 버전. 이 필드를 넣기 전의 덱 앱은 보내지 않는다.
+    public let appVersion: String?
 }
 
 /// 덱에 띄울 수 있는 화면 전체나 창 하나 (규격의 "화면 미러링")

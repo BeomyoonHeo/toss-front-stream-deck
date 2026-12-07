@@ -86,6 +86,7 @@ public abstract record ControlReply
 /// <param name="Network">이 PC 의 네트워크 (<c>Wi-Fi · 192.168.0.10</c>)</param>
 /// <param name="Discovery">같은 네트워크에서 덱 찾기(mDNS)가 돌고 있는지. 아직 모르면 null</param>
 /// <param name="PrivateNetwork">지금 네트워크가 '개인 네트워크'인지. 공용이면 방화벽이 덱 찾기를 막을 수 있다. 모르면 null</param>
+/// <param name="AgentVersion">떠 있는 에이전트의 버전</param>
 public sealed record ControlState(
     Profile Profile,
     Link Link,
@@ -102,7 +103,8 @@ public sealed record ControlState(
     ValueList<LinkEvent>? Events = null,
     string? Network = null,
     bool? Discovery = null,
-    bool? PrivateNetwork = null)
+    bool? PrivateNetwork = null,
+    string? AgentVersion = null)
 {
     public ValueList<NearbyDeck> Decks { get; init; } = Decks ?? ValueList<NearbyDeck>.Empty;
     public Readings Readings { get; init; } = Readings ?? new Readings();
@@ -116,6 +118,7 @@ public sealed record ControlState(
 /// <param name="Until">끊긴 때. 연결돼 있으면 null</param>
 /// <param name="RttMs">마지막 ping 의 응답 시간</param>
 /// <param name="ScreenWidth">덱 화면 (회전하지 않은 상태)</param>
+/// <param name="AppVersion">덱 앱 버전. 알리지 않는 옛 덱 앱이면 null</param>
 public sealed record ConnectionInfo(
     string Address,
     bool Manual,
@@ -124,7 +127,8 @@ public sealed record ConnectionInfo(
     int ScreenWidth,
     int ScreenHeight,
     DateTimeOffset? Until = null,
-    int? RttMs = null);
+    int? RttMs = null,
+    string? AppVersion = null);
 
 /// <summary>연결 기록 한 줄</summary>
 public sealed record LinkEvent(DateTimeOffset Time, LinkEventKind Kind, string Title, string Detail = "");

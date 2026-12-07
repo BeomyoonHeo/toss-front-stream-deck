@@ -19,5 +19,6 @@
     }
   ],
   "paired_host_id": "8f1c2d3e-4a5b-4c6d-8e7f-90a1b2c3d4e5",
-  "layout_hash": "b7e2"
+  "layout_hash": "b7e2",
+  "app_version": "4.0.0"
 }

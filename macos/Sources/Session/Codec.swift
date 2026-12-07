@@ -65,7 +65,8 @@ enum Codec {
                 screen: Screen(widthPx: try screen.int("width_px"), heightPx: try screen.int("height_px"), density: try screen.double("density")),
                 themes: themes,
                 pairedHostId: o["paired_host_id"] as? String,
-                layoutHash: o["layout_hash"] as? String
+                layoutHash: o["layout_hash"] as? String,
+                appVersion: o["app_version"] as? String
             ))
         case "auth":
             return .auth(mac: try o.bytes("mac"))

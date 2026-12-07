@@ -35,5 +35,7 @@ __pycache__/
 *.jks
 *.keystore
 *.p12
+# 덱 앱 배포용 서명 키와 비밀번호 (kiosk/app/build.gradle.kts 가 읽는다)
+kiosk/signing/
 
 .DS_Store

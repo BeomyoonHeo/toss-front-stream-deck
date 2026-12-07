@@ -144,7 +144,7 @@ app → handler:
 {"type":"hello","protocol":4,"device_id":"3a90…","nonce":"<base64 16바이트>",
  "screen":{"width_px":800,"height_px":1280,"density":1.75},
  "themes":[{"id":"vfd","name":"형광 표시창"},{"id":"cockpit","name":"조종석"}],
- "paired_host_id":"8f1c…","layout_hash":"b7e2…"}
+ "paired_host_id":"8f1c…","layout_hash":"b7e2…","app_version":"4.0.0"}
 ```
 
 - `protocol` 이 서로 다르면 `error`(`unsupported_protocol`)를 보내고 끊는다.
@@ -153,6 +153,7 @@ app → handler:
 - `themes` 는 app 이 그릴 수 있는 테마 목록이다. 첫 번째가 기본 테마다. handler 는 이 목록으로 선택 화면을 만든다.
 - `paired_host_id`, `layout_hash` 는 없으면 `null` 이다.
 - `nonce` 는 연결마다 새로 만든다.
+- `app_version` 은 덱 앱의 버전이다. 앞자리는 `protocol` 과 같다. v4 를 낸 뒤에 더한 필드라 없을 수 있다. handler 는 보여 주기만 하고, 접속할지는 `protocol` 로만 정한다.
 
 ### pair_begin, pair_public, pair_reveal, pair_confirm (코드 페어링)
 

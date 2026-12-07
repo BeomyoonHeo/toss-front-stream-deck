@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -13,8 +15,31 @@ android {
         // LineageOS 18.1 = Android 11
         minSdk = 30
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        // 버전은 kiosk/VERSION 한 곳에 적는다. 앞자리는 통신 규격 번호와 같다(시험이 확인한다).
+        // versionCode 는 버전에서 계산한다(4.1.2 → 40102). 낮아지면 Android 가 덮어 설치를 막는다.
+        val version = rootProject.file("VERSION").readText().trim()
+        val (major, minor, patch) = version.split(".").map(String::toInt)
+        versionCode = major * 10000 + minor * 100 + patch
+        versionName = version
+    }
+
+    // 배포용 서명 키는 kiosk/signing/ 에 두고 git 에 넣지 않는다. 없으면 release 빌드는 서명하지 않는다.
+    // debug 빌드는 그대로 PC 마다 있는 debug 키로 서명한다.
+    val releaseKey = rootProject.file("signing/release.properties").takeIf { it.exists() }?.let { file ->
+        Properties().apply { file.inputStream().use { load(it) } }
+    }
+    signingConfigs {
+        if (releaseKey != null) create("release") {
+            storeFile = rootProject.file("signing/" + releaseKey.getProperty("storeFile"))
+            storePassword = releaseKey.getProperty("storePassword")
+            keyAlias = releaseKey.getProperty("keyAlias")
+            keyPassword = releaseKey.getProperty("keyPassword")
+        }
+    }
+    buildTypes {
+        getByName("release") {
+            signingConfig = signingConfigs.findByName("release")
+        }
     }
 
     buildFeatures {

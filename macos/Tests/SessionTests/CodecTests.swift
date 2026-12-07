@@ -56,7 +56,8 @@ func decodeFixtures() throws {
         screen: Screen(widthPx: 800, heightPx: 1280, density: 1.75),
         themes: [Theme(id: "vfd", name: "형광 표시창"), Theme(id: "cockpit", name: "조종석")],
         pairedHostId: "8f1c2d3e-4a5b-4c6d-8e7f-90a1b2c3d4e5",
-        layoutHash: "b7e2"
+        layoutHash: "b7e2",
+        appVersion: "4.0.0"
     )))
     #expect(try read("app/auth.json") == .auth(mac: Fixture.bytes("app/auth.json", "mac")))
     #expect(try read("app/pair_public.json") == .pairPublic(publicKey: Fixture.bytes("app/pair_public.json", "public_key")))

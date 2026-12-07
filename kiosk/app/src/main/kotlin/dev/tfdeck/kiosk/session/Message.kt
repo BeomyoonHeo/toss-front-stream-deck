@@ -39,6 +39,7 @@ class DeviceHello(
     val themes: List<ThemeInfo>,
     val pairedHostId: String?,
     val layoutHash: String?,
+    val appVersion: String? = null,
 ) : Message
 class PairPublic(val publicKey: ByteArray) : Message
 class PairResult(val accepted: Boolean) : Message

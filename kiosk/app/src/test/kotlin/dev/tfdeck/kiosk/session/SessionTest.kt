@@ -97,6 +97,7 @@ class SessionTest {
             newKeyPair = { appKeys },
             pairWaitMs = 2_000,
             setScreenOn = { screenOn.add(it) },
+            appVersion = "4.0.0",
         )
     }
     private val idleFile get() = layout.idle!!.file!!

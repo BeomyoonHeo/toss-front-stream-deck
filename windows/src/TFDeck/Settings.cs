@@ -362,6 +362,7 @@ internal sealed class ConnectionPane : SettingsPage
                     Labeled("연결된 지", null, since),
                     Labeled("응답 시간", null, rtt),
                     Labeled("통신 규격", $"v{info.ProtocolVersion} · 암호화"),
+                    Labeled("덱 앱 버전", info.AppVersion ?? "모름"),
                     Labeled("덱 화면", $"{info.ScreenWidth}×{info.ScreenHeight}"));
             }
             else if (info.Until is { } until)
@@ -542,17 +543,21 @@ internal sealed class DiagnosticsPane : SettingsPage
     private readonly Editor editor = App.Editor;
     private readonly BackgroundAgent background = App.Background;
     private readonly FormSection checks = new("점검");
+    private readonly FormSection versions = new("버전");
     private readonly FormSection log = new("최근 연결 기록", "백그라운드 프로그램이 다시 켜지면 지워져요");
     private readonly Button copy;
     private string shownChecks = "";
+    private string? shownVersions;
     private object? shownEvents;
 
     private ControlState State => editor.State!;
+    private static string AppVersion => Assembly.GetEntryAssembly()?.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "개발 빌드";
 
     public DiagnosticsPane() : base("진단")
     {
         copy = Ui.Button("진단 정보 복사", Copy).With(b => b.MinWidth = 120);
         Children.Add(checks);
+        Children.Add(versions);
         Children.Add(log);
         Children.Add(new FormSection(null).Add(Ui.Row(12,
             Ui.Auto(copy.With(b => b.VerticalAlignment = VerticalAlignment.Top)),
@@ -592,6 +597,16 @@ internal sealed class DiagnosticsPane : SettingsPage
                     Link.Searching => Guide.Pill(null, "찾는 중"),
                     _ => Value("페어링 없음"),
                 }));
+        }
+        var nextVersions = $"{state.AgentVersion}|{state.Connection?.AppVersion}";
+        if (nextVersions != shownVersions)
+        {
+            shownVersions = nextVersions;
+            versions.Clear();
+            versions.Add(
+                Labeled("설정 앱", AppVersion),
+                Labeled("백그라운드 프로그램", state.AgentVersion ?? "개발 빌드"),
+                Labeled("덱 앱", "앞자리가 이 PC와 같아야 연결돼요", Value(state.Connection?.AppVersion ?? "모름")));
         }
         if (!Equals(shownEvents, state.Events))
         {
@@ -647,11 +662,10 @@ internal sealed class DiagnosticsPane : SettingsPage
         };
         static string Known(bool? value, string yes, string no) => value is { } v ? v ? yes : no : "모름";
         static string Stamp(DateTimeOffset time) => time.ToLocalTime().ToString("G", CultureInfo.CurrentCulture);
-        var version = Assembly.GetEntryAssembly()?.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "개발 빌드";
         var lines = new List<string>
         {
             $"TF Deck 진단 · {Stamp(DateTimeOffset.Now)}",
-            $"앱: {version} · {RuntimeInformation.OSDescription}",
+            $"앱: {AppVersion} · 백그라운드 프로그램: {state.AgentVersion ?? "개발 빌드"} · 덱 앱: {state.Connection?.AppVersion ?? "모름"} · {RuntimeInformation.OSDescription}",
             $"백그라운드 프로그램: {(background.State == BackgroundAgent.Status.On ? "켜짐" : "꺼짐")}",
             $"덱 찾기: {Known(state.Discovery, "돌고 있음", "시작하지 못함")}",
             $"네트워크 프로필: {Known(state.PrivateNetwork, "개인", "공용")}",

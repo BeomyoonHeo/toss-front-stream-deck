@@ -67,7 +67,8 @@ public class CodecTests
             Screen: new Screen(800, 1280, 1.75),
             Themes: [new Theme("vfd", "형광 표시창"), new Theme("cockpit", "조종석")],
             PairedHostId: "8f1c2d3e-4a5b-4c6d-8e7f-90a1b2c3d4e5",
-            LayoutHash: "b7e2"), hello);
+            LayoutHash: "b7e2",
+            AppVersion: "4.0.0"), hello);
         Assert.Equal(Fixture.Bytes("app/auth.json", "mac"), Assert.IsType<Incoming.Auth>(Read("app/auth.json")).Mac);
         Assert.Equal(Fixture.Bytes("app/pair_public.json", "public_key"), Assert.IsType<Incoming.PairPublic>(Read("app/pair_public.json")).PublicKey);
         Assert.Equal<Incoming?>(new Incoming.PairResult(true), Read("app/pair_result.json"));

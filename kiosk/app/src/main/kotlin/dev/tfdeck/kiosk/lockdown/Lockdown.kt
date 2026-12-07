@@ -7,6 +7,7 @@ import android.content.ComponentName
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ActivityInfo
+import android.net.Uri
 import android.provider.Settings
 import android.view.WindowInsets
 import android.view.WindowInsetsController
@@ -22,7 +23,7 @@ class AdminReceiver : DeviceAdminReceiver()
 class Lockdown(private val activity: Activity) {
     private val policy = activity.getSystemService(DevicePolicyManager::class.java)
     private val admin = ComponentName(activity, AdminReceiver::class.java)
-    private val isOwner get() = policy.isDeviceOwnerApp(activity.packageName)
+    val isOwner get() = policy.isDeviceOwnerApp(activity.packageName)
 
     /** 화면을 만들 때 한 번 부른다. */
     fun prepare() {
@@ -66,6 +67,24 @@ class Lockdown(private val activity: Activity) {
         policy.clearPackagePersistentPreferredActivities(admin, activity.packageName)
         policy.addPersistentPreferredActivity(admin, home, activity.componentName)
         activity.startLockTask()
+    }
+
+    /**
+     * 기기 소유자를 스스로 내려놓는다. 덱 앱을 지우거나 다른 키로 서명한 앱으로 바꿀 때 덱 메뉴에서 부른다.
+     * release 빌드는 testOnly 가 아니라서 PC 에서 adb 로 풀 수 없고, 이 방법이 아니면 공장 초기화뿐이다.
+     * 화면 고정과 홈 지정은 권한이 있을 때만 풀 수 있어서 먼저 푼다.
+     * 다시 묶으려면 PC 에서 python tf.py kiosk 를 다시 실행한다.
+     */
+    fun release() {
+        if (!isOwner) return
+        activity.stopLockTask()
+        policy.setLockTaskPackages(admin, emptyArray())
+        policy.clearPackagePersistentPreferredActivities(admin, activity.packageName)
+        // 기기 소유자 앱이 스스로 내려놓는 방법은 이것뿐이다. 다른 앱에 넘기는 방법만 새로 생겼다.
+        @Suppress("DEPRECATION")
+        policy.clearDeviceOwnerApp(activity.packageName)
+        // 풀자마자 지울 수 있게 이 앱의 정보 화면(제거 단추가 있다)을 연다
+        activity.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", activity.packageName, null)))
     }
 
     fun openSettings(wifi: Boolean) {

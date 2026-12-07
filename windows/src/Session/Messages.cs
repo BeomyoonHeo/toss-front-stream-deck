@@ -21,7 +21,8 @@ public sealed record DeviceHello(
     Screen Screen,
     ValueList<Theme> Themes,
     string? PairedHostId,
-    string? LayoutHash);
+    string? LayoutHash,
+    string? AppVersion = null);
 
 /// <summary>덱에 띄울 수 있는 화면 전체나 창 하나 (규격의 "화면 미러링")</summary>
 /// <param name="Id">handler 가 정하는 문자열. 덱은 <c>mirror_start</c> 에 그대로 쓴다.</param>

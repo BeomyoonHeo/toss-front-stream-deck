@@ -39,8 +39,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -79,6 +82,7 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -116,6 +120,7 @@ private val MenuEdge = 12.dp
  * 메뉴에는 이 덱의 [name] 과 주소를 보여, Mac 에서 주소를 직접 넣을 때 읽어 가게 한다.
  * [mirroring] 이면 메뉴에서 화면 미러링 줄이, 아니면 홈 줄이 켜져 있다.
  * [landscape] 는 지금 배치가 가로인지다. 덱에는 방향 센서가 없어서 세로·가로를 메뉴에서 고른다.
+ * [onRelease] 가 있으면(기기 소유자일 때) 맨 아래에 덱 고정 풀기 줄이 있다.
  */
 @Composable
 internal fun EdgeMenu(
@@ -129,6 +134,7 @@ internal fun EdgeMenu(
     onMirror: () -> Unit,
     onRotate: () -> Unit,
     onSettings: (wifi: Boolean) -> Unit,
+    onRelease: (() -> Unit)?,
 ) {
     val theme = LocalTheme.current
     val patterns = LocalPatterns.current
@@ -177,6 +183,12 @@ internal fun EdgeMenu(
                 onSettings = { wifi ->
                     open = false
                     onSettings(wifi)
+                },
+                onRelease = onRelease?.let { release ->
+                    {
+                        open = false
+                        release()
+                    }
                 },
             )
         }
@@ -262,6 +274,7 @@ private fun Menu(
     onMirror: () -> Unit,
     onRotate: () -> Unit,
     onSettings: (wifi: Boolean) -> Unit,
+    onRelease: (() -> Unit)?,
 ) {
     val theme = LocalTheme.current
     val type = LocalType.current
@@ -296,6 +309,10 @@ private fun Menu(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+        // 앞자리가 컴퓨터 프로그램과 같아야 연결된다
+        val context = LocalContext.current
+        val version = remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName }
+        BasicText("덱 앱 $version", Modifier.padding(horizontal = 6.dp).alpha(.7f), style = legend, maxLines = 1)
         val online = link is Link.Online
         MenuRow(MenuGlyph.HOME, "홈", null, on = !mirroring, out = false, onPress = onHome)
         MenuRow(
@@ -321,6 +338,38 @@ private fun Menu(
             Modifier.padding(horizontal = 6.dp).alpha(.7f),
             style = legend.copy(lineHeight = 1.45.em),
         )
+        if (onRelease != null) {
+            Box(Modifier.padding(horizontal = 6.dp, vertical = 2.dp).fillMaxWidth().height(1.dp).background(c.edge))
+            ReleaseRow(legend, onRelease)
+        }
+    }
+}
+
+/**
+ * 덱 고정(기기 소유자) 풀기. 풀면 덱에서는 다시 묶을 수 없어서 한 번 더 묻는다.
+ * 메뉴 맨 아래라 가로일 때는 묻는 칸이 화면 밖에 생길 수 있어, 보이게 스크롤한다.
+ */
+@Composable
+private fun ReleaseRow(legend: TextStyle, onRelease: () -> Unit) {
+    var asking by remember { mutableStateOf(false) }
+    if (!asking) {
+        MenuRow(MenuGlyph.UNLOCK, "덱 고정 풀기", "덱 앱을 지우거나 다시 설치할 때 써요", out = false) { asking = true }
+        return
+    }
+    val requester = remember { BringIntoViewRequester() }
+    LaunchedEffect(Unit) { requester.bringIntoView() }
+    Column(Modifier.bringIntoViewRequester(requester), Arrangement.spacedBy(8.dp)) {
+        BasicText(
+            // Android 11 은 한글을 글자 단위로 줄바꿈해서 낱말이 잘리지 않게 직접 나눈다
+            "덱 앱이 기기 소유자에서 빠져요.\n화면 고정이 풀리고\n덱 앱을 지울 수 있어요.\n" +
+                "다시 고정하려면 컴퓨터에서\npython tf.py kiosk 를 실행해요.",
+            Modifier.padding(horizontal = 6.dp),
+            style = legend.copy(lineHeight = 1.45.em),
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            KeyFrame(Modifier.weight(1f).height(50.dp), { asking = false }) { Label("취소", it) }
+            KeyFrame(Modifier.weight(1f).height(50.dp), onRelease) { Label("풀기", it) }
+        }
     }
 }
 
@@ -488,6 +537,8 @@ internal enum class MenuGlyph(lines: String?, val dots: List<Offset> = emptyList
     SPEAKER("M4 9.5h3.5L12 5.5v13l-4.5-4H4zM15.5 9.2a4 4 0 0 1 0 5.6M18.3 6.5a7.8 7.8 0 0 1 0 11"),
     MINUS("M6 12h12"),
     PLUS("M6 12h12M12 6v12"),
+    /** 고리가 열린 자물쇠. 덱 고정 풀기에 쓴다. */
+    UNLOCK(box(4.5f, 11f, 15f, 10f, 2f) + "M8 11V7a4 4 0 0 1 8 0", listOf(Offset(12f, 16f))),
 
     /** 잡는 곳임을 알리는 점 여섯 개 */
     GRIP(null, listOf(9 to 6, 15 to 6, 9 to 12, 15 to 12, 9 to 18, 15 to 18).map { Offset(it.first.toFloat(), it.second.toFloat()) }, 1.6f);

@@ -112,6 +112,7 @@ object Codec {
                 })
                 put("paired_host_id", message.pairedHostId)
                 put("layout_hash", message.layoutHash)
+                message.appVersion?.let { put("app_version", it) }
             }
             is PairPublic -> { put("type", "pair_public"); put("public_key", message.publicKey.base64()) }
             is PairResult -> { put("type", "pair_result"); put("accepted", message.accepted) }

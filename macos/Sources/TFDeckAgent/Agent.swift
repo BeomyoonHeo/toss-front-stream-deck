@@ -13,6 +13,8 @@ import Transport
 /// 설정 앱의 요청도 여기서 처리한다. 상태의 주인은 이쪽이다.
 @MainActor
 final class Agent {
+    /// 켤 때의 앱 버전. 에이전트는 TFDeck.app 안에서 돌므로 Bundle.main 이 앱이다. 앱으로 묶지 않고 띄웠으면 nil
+    private static let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String
     private let store: Store
     private let host: HostIdentity
     private let computer: Computer
@@ -296,7 +298,8 @@ final class Agent {
             profile: profile, link: link, decks: decks, readings: readings, media: media(),
             artwork: track?.artwork == nil ? nil : art?.png, pairing: pairingStep, preparingIdle: preparingIdle,
             idlePath: profile.idle?.file.map { store.idleURL(hash: $0.hash).path },
-            settings: settings, connection: info, pairedAt: pairing?.pairedAt, events: events, network: network, localNetwork: localNetwork
+            settings: settings, connection: info, pairedAt: pairing?.pairedAt, events: events, network: network, localNetwork: localNetwork,
+            agentVersion: Self.version
         ))
     }
 
@@ -432,7 +435,7 @@ final class Agent {
         switch error as? SessionError {
         case .pairingRejected: "덱에서 거절했거나 시간이 지났어요"
         case .pairingCancelled: "숫자가 다르다고 해서 그만뒀어요"
-        case .unsupportedProtocol: "덱 앱과 Mac 프로그램의 버전이 달라요. 둘 다 새로 설치해 주세요"
+        case .unsupportedProtocol: versionMismatch
         default: "덱과 연결하지 못했어요"
         }
     }
@@ -503,7 +506,7 @@ final class Agent {
             publish()
             return .succeeded("덱이 응답했어요 · \(name) · 규격 v\(greeting.device.protocolVersion)")
         } catch SessionError.unsupportedProtocol, SessionError.refused(code: "unsupported_protocol", _) {
-            return .failed("덱 앱이 응답했지만 이 Mac 프로그램과 버전이 달라요. 둘 다 새로 설치해 주세요")
+            return .failed(versionMismatch)
         } catch {
             log("주소 확인 실패: \(address) \(error)")
             return .failed("응답이 없어요. 주소와 Wi-Fi를 확인해 주세요")
@@ -582,7 +585,7 @@ final class Agent {
         let address = connection?.remoteAddress ?? "주소 모름"
         let manual = if case .service = connection?.endpoint { false } else { true }
         info = ConnectionInfo(
-            address: address, manual: manual, since: Date(), protocolVersion: greeting.device.protocolVersion,
+            address: address, manual: manual, since: Date(), protocolVersion: greeting.device.protocolVersion, appVersion: greeting.device.appVersion,
             screenWidth: greeting.device.screen.widthPx, screenHeight: greeting.device.screen.heightPx
         )
         dropAlert?.cancel()

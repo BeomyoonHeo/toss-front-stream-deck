@@ -52,7 +52,10 @@ class DeckApplication : Application() {
         idleFiles = store
         val screen = screen()
         mirror = Mirror(maxOf(screen.widthPx, screen.heightPx))
-        val session = Session(deck, store, store, store, screen, themes.map { ThemeInfo(it.id, it.name) }, mirror, setScreenOn = ScreenPower(this)::set)
+        val session = Session(
+            deck, store, store, store, screen, themes.map { ThemeInfo(it.id, it.name) }, mirror,
+            setScreenOn = ScreenPower(this)::set, appVersion = packageManager.getPackageInfo(packageName, 0).versionName,
+        )
         scope.launch { listen { session.serve(it) } }
         name = serviceName(store.deviceId)
         advertise(this, store.deviceId)

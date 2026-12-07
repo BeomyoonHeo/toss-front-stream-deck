@@ -3,6 +3,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
 using System.Threading;
@@ -51,6 +52,8 @@ internal static class Installer
         using (var key = Registry.CurrentUser.CreateSubKey(UninstallKey))
         {
             key.SetValue("DisplayName", "TF Deck");
+            // 설치 파일과 안에 든 프로그램은 같은 windows/VERSION 으로 빌드한다
+            key.SetValue("DisplayVersion", typeof(Installer).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "");
             key.SetValue("DisplayIcon", App);
             key.SetValue("InstallLocation", Dir);
             key.SetValue("UninstallString", $"\"{Path.Combine(Dir, "Uninstall.exe")}\"");

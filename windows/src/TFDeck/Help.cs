@@ -241,7 +241,7 @@ public sealed record HelpArticle(string Id, HelpGroup Group, string Glyph, strin
         new("t-version", HelpGroup.Trouble, Question, "덱이 연결을 거절해요", [
             new HelpBlock.Lead("덱 앱과 PC 프로그램이 서로 다른 통신 규격을 쓰면 연결되지 않아요."),
             new HelpBlock.Bullets(
-                "한쪽만 새로 설치했으면 다른 쪽도 새로 설치해요. 지금 PC 프로그램은 규격 v4를 써요.",
+                "덱 앱과 PC 프로그램은 버전 앞자리가 같아야 연결돼요. 덱 앱 버전은 덱 메뉴(왼쪽 가장자리 손잡이)에, PC 프로그램 버전은 설정(Ctrl+,) → **진단**에 나와요. 앞자리가 낮은 쪽을 새로 설치해요.",
                 $"덱 앱 설치 방법은 [설치 안내 (GitHub)]({Install})의 ‘덱 앱 설치’에 있어요.",
                 "덱에서 이 PC와의 페어링을 지웠다면 다시 페어링해야 해요. 설정(Ctrl+,) → **진단**의 기록에 까닭이 나와요."),
         ], ["p-notfound"]),

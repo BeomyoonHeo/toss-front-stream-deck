@@ -181,6 +181,7 @@ class CodecTest {
             themes = listOf(ThemeInfo("vfd", "형광 표시창"), ThemeInfo("cockpit", "조종석")),
             pairedHostId = "8f1c2d3e-4a5b-4c6d-8e7f-90a1b2c3d4e5",
             layoutHash = "b7e2",
+            appVersion = "4.0.0",
         )
         assertEquals(hello, json(Codec.encode(sent)))
 
@@ -252,6 +253,7 @@ class CodecTest {
 
         assertEquals("null", sent["paired_host_id"].toString())
         assertEquals("null", sent["layout_hash"].toString())
+        assertNull(sent["app_version"])
     }
 
     @Test

@@ -211,6 +211,7 @@ private struct ConnectionPane: View {
                     LabeledContent("응답 시간", value: info.rttMs.map { "\($0)ms" } ?? "재는 중")
                         .rollingNumber(Double(info.rttMs ?? 0))
                     LabeledContent("통신 규격", value: "v\(info.protocolVersion) · 암호화")
+                    LabeledContent("덱 앱 버전", value: info.appVersion ?? "모름")
                     LabeledContent("덱 화면", value: "\(info.screenWidth)×\(info.screenHeight)")
                 } else if let until = info.until {
                     LabeledContent("마지막 주소", value: info.address)
@@ -429,6 +430,16 @@ private struct DiagnosticsPane: View {
                     }
                 }
             }
+            Section("버전") {
+                LabeledContent("설정 앱", value: appVersion ?? "개발 빌드")
+                LabeledContent("백그라운드 프로그램", value: state.agentVersion ?? "개발 빌드")
+                LabeledContent {
+                    Text(state.connection?.appVersion ?? "모름")
+                } label: {
+                    Text("덱 앱")
+                    Text("앞자리가 이 Mac과 같아야 연결돼요")
+                }
+            }
             Section {
                 if state.events.isEmpty {
                     Text("아직 기록이 없어요").foregroundStyle(.secondary)
@@ -463,6 +474,8 @@ private struct DiagnosticsPane: View {
         .formStyle(.grouped)
     }
 
+    private var appVersion: String? { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String }
+
     private var foundText: String {
         let count = state.decks.count
         guard count > 0 else { return "없음" }
@@ -480,7 +493,7 @@ private struct DiagnosticsPane: View {
         }
         var lines = [
             "TF Deck 진단 · \(Date().formatted(date: .numeric, time: .standard))",
-            "앱: \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "개발 빌드") · macOS \(ProcessInfo.processInfo.operatingSystemVersionString)",
+            "앱: \(appVersion ?? "개발 빌드") · 백그라운드 프로그램: \(state.agentVersion ?? "개발 빌드") · 덱 앱: \(state.connection?.appVersion ?? "모름") · macOS \(ProcessInfo.processInfo.operatingSystemVersionString)",
             "백그라운드 프로그램: \(background.state == .on ? "켜짐" : "꺼짐")",
             "로컬 네트워크 권한: \(state.localNetwork.map { $0 ? "허용됨" : "꺼짐" } ?? "모름")",
             "이 Mac의 네트워크: \(state.network ?? "모름")",

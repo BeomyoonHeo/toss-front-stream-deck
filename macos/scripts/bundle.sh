@@ -27,7 +27,9 @@ if [ ! -d "$ADAPTER/build/MediaRemoteAdapter.framework" ]; then
     cmake --build "$ADAPTER/build" > /dev/null
 fi
 
-echo "빌드합니다"
+# 버전은 macos/VERSION 한 곳에 적는다. 앞자리는 통신 규격 번호와 같다(swift test 가 확인한다).
+VERSION=$(tr -d '[:space:]' < VERSION)
+echo "빌드합니다 ($VERSION)"
 swift build -c release --product TFDeckAgent
 swift build -c release --product TFDeck
 BIN=$(swift build -c release --show-bin-path)
@@ -36,6 +38,7 @@ APP=.build/TFDeck.app
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/MediaRemoteAdapter" "$APP/Contents/Resources/Fonts" "$APP/Contents/Library/LaunchAgents"
 cp Bundle/App-Info.plist "$APP/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c "Add :CFBundleShortVersionString string $VERSION" -c "Add :CFBundleVersion string $VERSION" "$APP/Contents/Info.plist"
 cp Bundle/AppIcon.icns "$APP/Contents/Resources/"
 cp "$BIN/TFDeck" "$BIN/TFDeckAgent" "$APP/Contents/MacOS/"
 cp Bundle/dev.tfdeck.mac.agent.plist "$APP/Contents/Library/LaunchAgents/"

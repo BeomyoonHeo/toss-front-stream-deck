@@ -6,6 +6,9 @@ import Transport
 /// 주소로 접속한 덱이 페어링한 덱이 아니다
 struct OtherDeck: Error {}
 
+/// 덱 앱과 통신 규격이 달라 연결하지 못했을 때 보이는 문장. 버전 앞자리가 규격 번호와 같다.
+let versionMismatch = "덱 앱과 Mac 프로그램의 앞자리 버전이 달라요. 덱 메뉴에 나온 덱 앱 버전을 보고 앞자리가 같게(이 Mac은 \(protocolVersion).x) 새로 설치해 주세요"
+
 /// 연결 기록에 남기는 실패·끊김의 까닭
 func reason(_ error: any Error) -> String {
     switch error {
@@ -14,7 +17,7 @@ func reason(_ error: any Error) -> String {
     case SessionError.refused(code: "not_paired", _), SessionError.refused(code: "auth_failed", _):
         "덱이 이 Mac과의 페어링을 모름 · 다시 페어링해야 함"
     case SessionError.refused(code: "unsupported_protocol", _), SessionError.unsupportedProtocol:
-        "덱 앱과 통신 규격이 다름 · 둘 다 새로 설치해야 함"
+        "덱 앱과 앞자리 버전이 다름 · 앞자리를 맞춰 새로 설치해야 함"
     case SessionError.refused(let code, _): "덱이 거절함 (\(code))"
     case SessionError.badMessage: "덱이 규격에 맞지 않는 메시지를 보냄"
     case TransportError.closed: "덱이 연결을 끊음"

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- TFDeck.app 의 Info.plist. scripts/bundle.sh 가 Contents/Info.plist 로 넣는다. -->
+<!-- TFDeck.app 의 Info.plist. scripts/bundle.sh 가 Contents/Info.plist 로 넣고, 버전(CFBundleShortVersionString·CFBundleVersion)은 macos/VERSION 에서 읽어 더한다. -->
 <plist version="1.0"><dict>
   <key>CFBundleIdentifier</key><string>dev.tfdeck.mac</string>
   <key>CFBundleName</key><string>TF Deck</string>
@@ -8,8 +8,6 @@
   <key>CFBundleExecutable</key><string>TFDeck</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>0.1.0</string>
-  <key>CFBundleVersion</key><string>1</string>
   <key>CFBundleDevelopmentRegion</key><string>ko</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>

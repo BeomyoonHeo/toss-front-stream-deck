@@ -1,4 +1,5 @@
 using System.IO;
+using System.Reflection;
 using System.Security.Cryptography;
 using System.Threading.Channels;
 using System.Windows.Threading;
@@ -19,6 +20,8 @@ namespace TFDeck.Agent;
 /// </summary>
 internal sealed class Agent
 {
+    /// <summary>이 에이전트의 버전 (windows/VERSION)</summary>
+    private static readonly string? Version = typeof(Agent).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
     private readonly Dispatcher thread;
     private readonly DeckStore store;
     private readonly HostIdentity host;
@@ -270,7 +273,8 @@ internal sealed class Agent
             Events: events.ToValueList(),
             Network: network,
             Discovery: discovery,
-            PrivateNetwork: privateNetwork));
+            PrivateNetwork: privateNetwork,
+            AgentVersion: Version));
     }
 
     /// <summary>설정 앱에서 바꾼 배치를 확인해 저장하고 덱에 보낸다. 대기 화면 파일은 <see cref="SetIdleFile"/> 로만 바꾼다.</summary>
@@ -435,7 +439,7 @@ internal sealed class Agent
     {
         SessionException { Error: SessionError.PairingRejected } => "덱에서 거절했거나 시간이 지났어요",
         SessionException { Error: SessionError.PairingCancelled } => "숫자가 다르다고 해서 그만뒀어요",
-        _ when LinkText.IsVersionMismatch(error) => "덱 앱과 PC 프로그램의 버전이 달라요. 둘 다 새로 설치해 주세요",
+        _ when LinkText.IsVersionMismatch(error) => LinkText.VersionMismatch,
         _ => "덱과 연결하지 못했어요",
     };
 
@@ -521,7 +525,7 @@ internal sealed class Agent
         }
         catch (Exception e) when (LinkText.IsVersionMismatch(e))
         {
-            return new ControlReply.Failed("덱 앱이 응답했지만 이 PC 프로그램과 버전이 달라요. 둘 다 새로 설치해 주세요");
+            return new ControlReply.Failed(LinkText.VersionMismatch);
         }
         catch (Exception e)
         {
@@ -636,7 +640,7 @@ internal sealed class Agent
         var address = connection?.RemoteAddress ?? "주소 모름";
         var manual = connection?.Endpoint.Discovered != true;
         info = new ConnectionInfo(address, manual, DateTimeOffset.Now, greeting.Device.ProtocolVersion,
-            greeting.Device.Screen.WidthPx, greeting.Device.Screen.HeightPx);
+            greeting.Device.Screen.WidthPx, greeting.Device.Screen.HeightPx, AppVersion: greeting.Device.AppVersion);
         dropAlert?.Cancel();
         Alerts.ClearDropped();
         Note(LinkEventKind.Connected, "연결됨", $"{address} · {(manual ? "입력한 주소" : "자동으로 찾음")}");

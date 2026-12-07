@@ -11,5 +11,9 @@
     <!-- Windows 에서 쓰는 API 의 최소 버전: Windows 10 2004 -->
     <WindowsTarget>net9.0-windows10.0.19041.0</WindowsTarget>
     <SatelliteResourceLanguages>ko</SatelliteResourceLanguages>
+    <!-- 버전은 windows/VERSION 한 곳에 적는다. 앞자리는 통신 규격 번호와 같다(시험이 확인한다). -->
+    <Version>$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)VERSION').Trim())</Version>
+    <!-- 화면에 4.0.0 으로만 보이게 커밋 해시를 붙이지 않는다 -->
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
   </PropertyGroup>
 </Project>

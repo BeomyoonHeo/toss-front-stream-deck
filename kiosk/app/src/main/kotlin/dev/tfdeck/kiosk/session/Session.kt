@@ -50,6 +50,8 @@ class Session(
     private val pairWaitMs: Long = 60_000,
     /** 덱 화면을 켜거나 끈다. 컴퓨터의 power 와 페어링 확인 화면이 부른다. */
     private val setScreenOn: (Boolean) -> Unit = {},
+    /** hello 로 알리는 덱 앱 버전 */
+    private val appVersion: String? = null,
 ) {
     private val current = AtomicReference<Connection?>()
     private val active = Mutex()
@@ -101,7 +103,7 @@ class Session(
 
         val nonce = newNonce()
         val paired = saved.host
-        c.send(DeviceHello(saved.deviceId, nonce, screen, themes, paired?.id, saved.layout?.hash))
+        c.send(DeviceHello(saved.deviceId, nonce, screen, themes, paired?.id, saved.layout?.hash, appVersion))
 
         if (c.isLoopback && paired?.id == hello.hostId) return paired
         return when (val next = inbox.receive()) {

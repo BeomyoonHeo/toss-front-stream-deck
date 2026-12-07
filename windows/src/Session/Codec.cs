@@ -85,7 +85,8 @@ public static class Codec
                         Screen: new Screen(screen.Int("width_px"), screen.Int("height_px"), screen.Double("density")),
                         Themes: themes,
                         PairedHostId: o.OptionalString("paired_host_id"),
-                        LayoutHash: o.OptionalString("layout_hash")));
+                        LayoutHash: o.OptionalString("layout_hash"),
+                        AppVersion: o.OptionalString("app_version")));
                 case "auth":
                     return new Incoming.Auth(o.Bytes("mac"));
                 case "pair_public":

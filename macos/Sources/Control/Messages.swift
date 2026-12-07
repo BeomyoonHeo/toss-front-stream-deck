@@ -68,11 +68,13 @@ public struct ControlState: Codable, Equatable, Sendable {
     public var network: String?
     /// 로컬 네트워크 권한. 아직 모르면 nil
     public var localNetwork: Bool?
+    /// 떠 있는 에이전트의 버전. 앱으로 묶지 않고 띄웠으면 nil
+    public var agentVersion: String?
 
     public init(profile: Profile, link: Link, decks: [NearbyDeck] = [], readings: Readings = Readings(), media: MediaInfo? = nil,
                 artwork: Data? = nil, pairing: PairingStep? = nil, preparingIdle: Bool = false, idlePath: String? = nil,
                 settings: ConnectionSettings = ConnectionSettings(), connection: ConnectionInfo? = nil, pairedAt: Date? = nil,
-                events: [LinkEvent] = [], network: String? = nil, localNetwork: Bool? = nil) {
+                events: [LinkEvent] = [], network: String? = nil, localNetwork: Bool? = nil, agentVersion: String? = nil) {
         self.profile = profile
         self.link = link
         self.decks = decks
@@ -88,6 +90,7 @@ public struct ControlState: Codable, Equatable, Sendable {
         self.events = events
         self.network = network
         self.localNetwork = localNetwork
+        self.agentVersion = agentVersion
     }
 }
 
@@ -103,18 +106,21 @@ public struct ConnectionInfo: Codable, Equatable, Sendable {
     /// 마지막 ping 의 응답 시간
     public var rttMs: Int?
     public var protocolVersion: Int
+    /// 덱 앱 버전. 알리지 않는 옛 덱 앱이면 nil
+    public var appVersion: String?
     /// 덱 화면 (회전하지 않은 상태)
     public var screenWidth: Int
     public var screenHeight: Int
 
     public init(address: String, manual: Bool, since: Date, until: Date? = nil, rttMs: Int? = nil,
-                protocolVersion: Int, screenWidth: Int, screenHeight: Int) {
+                protocolVersion: Int, appVersion: String? = nil, screenWidth: Int, screenHeight: Int) {
         self.address = address
         self.manual = manual
         self.since = since
         self.until = until
         self.rttMs = rttMs
         self.protocolVersion = protocolVersion
+        self.appVersion = appVersion
         self.screenWidth = screenWidth
         self.screenHeight = screenHeight
     }
