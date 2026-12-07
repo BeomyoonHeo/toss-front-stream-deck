@@ -137,7 +137,7 @@ struct DeckScreenView: View {
     }
 }
 
-/// 키 하나의 그림. 음악 위젯과 시스템 위젯이면 위젯을 그린다.
+/// 키 하나의 그림. 음악·시스템·볼륨 위젯이면 위젯을 그린다.
 struct KeyContent: View {
     let theme: DeckTheme
     let type: DeckType
@@ -151,6 +151,8 @@ struct KeyContent: View {
             MediaWidget(theme: theme, type: type, media: media, w: shown.key.w, h: shown.key.h, buttons: shown.key.buttons ?? .large, cell: geometry.cell)
         } else if shown.key.action == .system {
             SystemWidget(theme: theme, type: type, stats: stats, w: shown.key.w, h: shown.key.h, index: shown.index)
+        } else if shown.key.action == .volume {
+            VolumeWidget(theme: theme, type: type, look: shown.look, index: shown.index, compact: geometry.compact, w: shown.key.w, h: shown.key.h)
         } else {
             DeckKeyView(theme: theme, type: type, look: shown.look, icon: shown.icon, index: shown.index,
                         compact: geometry.compact, w: shown.key.w, h: shown.key.h)

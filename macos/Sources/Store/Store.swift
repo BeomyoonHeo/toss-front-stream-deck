@@ -111,9 +111,7 @@ public struct Store: Sendable {
 extension Profile {
     /// 처음 실행했을 때의 배치. 내가 정한 기본값이다.
     public static let starter = Profile(pages: [Page(keys: [
-        Key(id: "volume-down", action: .volumeDown, x: 0, y: 0),
-        Key(id: "volume", action: .volume, x: 1, y: 0),
-        Key(id: "volume-up", action: .volumeUp, x: 2, y: 0),
+        Key(id: "volume", action: .volume, x: 0, y: 0, w: 3),
         Key(id: "mic", action: .mic, x: 0, y: 1),
         Key(id: "system", action: .system, x: 1, y: 1, w: 2),
         Key(id: "safari", action: .app(path: "/Applications/Safari.app"), x: 0, y: 2),

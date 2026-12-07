@@ -612,6 +612,7 @@ final class Agent {
                     editing: { active in log(active ? "덱에서 편집을 시작함" : "덱에서 편집을 마침") },
                     edited: { pages in Task { @MainActor in self.applyEdit(pages) } },
                     rotate: { landscape in Task { @MainActor in self.applyRotation(landscape: landscape) } },
+                    volume: { level in Task { @MainActor in self.setVolume(level) } },
                     pong: { rtt in Task { @MainActor in self.info?.rttMs = rtt.milliseconds } },
                     mirror: { request in Task { @MainActor in self.mirrorRequested(request) } }
                 )
@@ -733,6 +734,13 @@ final class Agent {
         mirrorIconHashes[appPath] = hash
         mirrorIcons.withLock { $0[hash] = png }
         return hash
+    }
+
+    /// 볼륨 위젯 막대로 정한 소리 크기. 볼륨 위젯이 있는 배치에서만 따른다.
+    private func setVolume(_ level: Double) {
+        guard profile.keys.contains(where: { $0.action == .volume }) else { return log("볼륨 위젯이 없는데 소리 크기가 옴") }
+        computer.audio.set(volume: level)
+        statusChanged()
     }
 
     private func press(_ id: String) {

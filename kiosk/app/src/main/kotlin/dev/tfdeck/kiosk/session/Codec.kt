@@ -120,6 +120,7 @@ object Codec {
             is Press -> { put("type", "press"); put("id", message.id) }
             is Editing -> { put("type", "editing"); put("active", message.active) }
             is Rotate -> { put("type", "rotate"); put("landscape", message.landscape) }
+            is Volume -> { put("type", "volume"); put("level", message.level) }
             is Edit -> {
                 put("type", "edit")
                 put("base", message.base)

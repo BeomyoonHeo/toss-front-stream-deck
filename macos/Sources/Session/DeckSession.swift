@@ -65,6 +65,8 @@ public struct Handlers: Sendable {
     public var edited: @Sendable ([[Placement]]) -> Void
     /// 덱 메뉴에서 세로·가로를 바꿨다. 바꿨으면 outbound 의 [Outbound.content] 로 새 배치를 보낸다.
     public var rotate: @Sendable (_ landscape: Bool) -> Void
+    /// 볼륨 위젯 조절 창의 막대로 정한 소리 크기 (0...1). 끄는 동안 여러 번 온다.
+    public var volume: @Sendable (Double) -> Void
     /// ping 을 보내고 pong 을 받기까지 걸린 시간
     public var pong: @Sendable (Duration) -> Void
     /// 미러링 요청. 답은 outbound 의 [Outbound.mirror] 로 한다.
@@ -77,6 +79,7 @@ public struct Handlers: Sendable {
         editing: @escaping @Sendable (Bool) -> Void = { _ in },
         edited: @escaping @Sendable ([[Placement]]) -> Void = { _ in },
         rotate: @escaping @Sendable (Bool) -> Void = { _ in },
+        volume: @escaping @Sendable (Double) -> Void = { _ in },
         pong: @escaping @Sendable (Duration) -> Void = { _ in },
         mirror: @escaping @Sendable (MirrorRequest) -> Void = { _ in }
     ) {
@@ -86,6 +89,7 @@ public struct Handlers: Sendable {
         self.editing = editing
         self.edited = edited
         self.rotate = rotate
+        self.volume = volume
         self.pong = pong
         self.mirror = mirror
     }
@@ -316,6 +320,8 @@ public struct DeckSession: Sendable {
                         handlers.edited(pages)
                     case .rotate(let landscape):
                         handlers.rotate(landscape)
+                    case .volume(let level):
+                        handlers.volume(level)
                     case .mirror(let request):
                         handlers.mirror(request)
                     case .pong:

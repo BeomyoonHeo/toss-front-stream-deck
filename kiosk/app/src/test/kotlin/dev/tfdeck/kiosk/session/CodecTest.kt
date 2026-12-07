@@ -10,6 +10,7 @@ import dev.tfdeck.kiosk.deck.MEDIA
 import dev.tfdeck.kiosk.deck.Page
 import dev.tfdeck.kiosk.deck.SYSTEM
 import dev.tfdeck.kiosk.deck.Stat
+import dev.tfdeck.kiosk.deck.VOLUME
 import dev.tfdeck.kiosk.fixture
 import dev.tfdeck.kiosk.json
 import org.junit.Assert.assertArrayEquals
@@ -153,6 +154,9 @@ class CodecTest {
         val system = (decode("handler/layout_system.json") as LayoutMsg).layout
         assertEquals(Key("system", 0, 0, 3, 2, kind = SYSTEM), system.pages.single().keys.single())
         assertEquals("system", system.system?.id)
+        val volume = (decode("handler/layout_volume.json") as LayoutMsg).layout
+        val widget = Key("volume", 1, 1, 1, 1, kind = VOLUME, base = Appearance(label = "볼륨", value = "--", on = false, level = 0f))
+        assertEquals(widget, volume.pages.single().keys.single())
 
         val asset = decode("handler/asset.json") as Asset
         assertEquals(64, asset.hash.length)
@@ -191,6 +195,7 @@ class CodecTest {
         assertEquals(json(fixture("app/pair_public.json")), json(Codec.encode(PairPublic(bytes(appPublic)))))
         assertEquals(json(fixture("app/press.json")), json(Codec.encode(Press("browser"))))
         assertEquals(json(fixture("app/rotate.json")), json(Codec.encode(Rotate(true))))
+        assertEquals(json(fixture("app/volume.json")), json(Codec.encode(Volume(.52f))))
         assertEquals(json(fixture("app/pong.json")), json(Codec.encode(Pong)))
         assertEquals(json(fixture("error.json")), json(Codec.encode(ErrorMsg("auth_failed", "페어링된 컴퓨터가 아니다"))))
     }

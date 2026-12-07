@@ -41,19 +41,18 @@ public class DeckTests
         var keys = layout.Pages[0];
         Assert.Equal(new[] { "safari", "vol", "mic", "system", "music" }, keys.Select(k => k.Id));
         Assert.Equal(new LayoutKey("safari", 0, 0, 1, 1, false, new Appearance(Icon: "app-hash", Label: "Safari")), keys[0]);
-        Assert.Equal(new LayoutKey("vol", 1, 0, 2, 1, false, new Appearance(Tint: true, Label: "소리", Value: "--", On: false, Level: 0)), keys[1]);
+        Assert.Equal(new LayoutKey("vol", 1, 0, 2, 1, false, new Appearance(Label: "소리", Value: "--", On: false, Level: 0), Volume: true), keys[1]);
         Assert.Equal(false, keys[2].Appearance.On);
         Assert.Equal(new LayoutKey("system", 2, 1, system: true), keys[3]);
         Assert.Equal(new LayoutKey("music", 0, 3, 3, 2, media: true), keys[4]);
         Assert.Equal("볼륨 크게", layout.Pages[1][0].Appearance.Label);
     }
 
-    [Fact(DisplayName = "그려야 할 아이콘은 키마다 하나이고, 음악 위젯과 시스템 위젯은 아이콘이 없다")]
+    [Fact(DisplayName = "그려야 할 아이콘은 키마다 하나이고, 음악·시스템·볼륨 위젯은 아이콘이 없다")]
     public void IconSources()
     {
         Assert.True(Sample.IconSources().SetEquals([
             IconSource.App(Safari),
-            IconSource.Of("speaker.wave.2.fill"),
             IconSource.Of("mic.fill"),
             IconSource.Of("speaker.plus.fill"),
         ]));
@@ -66,6 +65,8 @@ public class DeckTests
         Assert.Equal(new Command(Action: KeyAction.VolumeUp), Sample.CommandFor("up"));
         Assert.Equal(new Command(Media: MediaCommand.Toggle), Sample.CommandFor("media.toggle"));
         Assert.Equal(new Command(Media: MediaCommand.Previous), Sample.CommandFor("media.prev"));
+        Assert.Equal(new Command(Action: KeyAction.VolumeUp), Sample.CommandFor("volume.up"));
+        Assert.Equal(new Command(Action: KeyAction.VolumeDown), Sample.CommandFor("volume.down"));
         Assert.Null(Sample.CommandFor("없는 키"));
     }
 
@@ -157,6 +158,7 @@ public class DeckTests
     [InlineData("쪽이 없다")]
     [InlineData("같은 id")]
     [InlineData("예약된 id")]
+    [InlineData("볼륨 예약 id")]
     [InlineData("음악 위젯 둘")]
     [InlineData("시스템 위젯 둘")]
     [InlineData("칸 밖")]
@@ -171,6 +173,7 @@ public class DeckTests
             "쪽이 없다" => Sample with { Pages = [] },
             "같은 id" => WithKey(Sample, 1, 0, k => k with { Id = "system" }),
             "예약된 id" => WithKey(Sample, 1, 0, k => k with { Id = "media.next" }),
+            "볼륨 예약 id" => WithKey(Sample, 1, 0, k => k with { Id = "volume.up" }),
             "음악 위젯 둘" => WithKey(Sample, 1, 0, k => k with { Action = KeyAction.Media }),
             "시스템 위젯 둘" => WithKey(Sample, 1, 0, k => k with { Action = KeyAction.System }),
             "칸 밖" => WithKey(Sample, 0, 2, k => k with { X = 3 }),

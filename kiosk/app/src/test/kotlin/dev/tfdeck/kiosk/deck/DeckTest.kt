@@ -99,6 +99,21 @@ class DeckTest {
     }
 
     @Test
+    fun `볼륨 막대의 값은 연결돼 있고 편집 중이 아닐 때만 0~1 로 보낸다`() {
+        deck.volume(.52f)
+        deck.volume(1.4f)
+        assertEquals(listOf(DeckEvent.Volume(.52f), DeckEvent.Volume(1f)), events())
+
+        val offline = Deck(layout)
+        offline.volume(.3f)
+        assertEquals(null, offline.events.tryReceive().getOrNull())
+
+        deck.startEdit()
+        deck.volume(.3f)
+        assertEquals(listOf(DeckEvent.Editing(true)), events())
+    }
+
+    @Test
     fun `편집 모드는 연결돼 있을 때만 들어가고 그동안의 누름은 보내지 않는다`() {
         val offline = Deck(layout)
         offline.startEdit()

@@ -22,6 +22,7 @@ func encodeMatchesFixtures() {
     same(.media(exampleMedia), "handler/media.json")
     same(.media(nil), "handler/media_none.json")
     same(.layout(systemLayout, hash: "c3d9"), "handler/layout_system.json")
+    same(.layout(volumeLayout, hash: "e5a1"), "handler/layout_volume.json")
     same(.stats(exampleStats), "handler/stats.json")
     same(.chunk(hash: Fixture.string("handler/chunk.json", "hash"), offset: 0, data: Fixture.bytes("handler/chunk.json", "data")), "handler/chunk.json")
     same(.chunk(hash: Fixture.string("handler/chunk_rest.json", "hash"), offset: 64, data: Fixture.bytes("handler/chunk_rest.json", "data")), "handler/chunk_rest.json")
@@ -63,6 +64,7 @@ func decodeFixtures() throws {
     #expect(try read("app/need_assets.json") == .needAssets(Fixture.object("app/need_assets.json")["hashes"] as! [String]))
     #expect(try read("app/press.json") == .press(id: "browser"))
     #expect(try read("app/rotate.json") == .rotate(landscape: true))
+    #expect(try read("app/volume.json") == .volume(level: 0.52))
     let file = exampleLayout.idle!.file!.hash
     #expect(try read("app/need_chunk.json") == .needChunk(hash: file, offset: 0))
     #expect(try read("app/need_chunk_rest.json") == .needChunk(hash: file, offset: 64))

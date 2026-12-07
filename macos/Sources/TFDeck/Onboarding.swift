@@ -238,7 +238,7 @@ struct OnboardingSheet: View {
             lead("키 배치는 이 창에서 바꾸는 게 편하지만, 덱에서도 바로 옮길 수 있어요.")
             Grid(horizontalSpacing: 12, verticalSpacing: 12) {
                 GridRow {
-                    gesture("hand.tap", "누르기", "키를 누르면 Mac에서 동작해요. 볼륨 키는 누르면 소리를 끄고 켜요.")
+                    gesture("hand.tap", "누르기", "키를 누르면 Mac에서 동작해요. 볼륨 위젯은 누르면 옆에 조절 창이 떠요.")
                     gesture("arrow.left.and.right", "옆으로 밀기", "쪽이 여러 개면 밀어서 넘겨요. 맨 윗줄 오른쪽 점이 지금 쪽이에요.")
                 }
                 GridRow {

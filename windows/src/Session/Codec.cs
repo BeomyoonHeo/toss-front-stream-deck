@@ -115,6 +115,8 @@ public static class Codec
                     return new Incoming.Edit(o.String("base"), pages);
                 case "rotate":
                     return new Incoming.Rotate(o.Bool("landscape"));
+                case "volume":
+                    return new Incoming.Volume(Math.Clamp(o.Double("level"), 0, 1));
                 case "mirror_sources":
                     return new Incoming.Mirror(new MirrorRequest.Sources());
                 case "mirror_start":
@@ -148,6 +150,7 @@ public static class Codec
                     if (key.Media) k["kind"] = "media";
                     if (key.Buttons is { } buttons && buttons != MediaButtons.Large) k["buttons"] = buttons.ToString().ToLowerInvariant();
                     if (key.System) k["kind"] = "system";
+                    if (key.Volume) k["kind"] = "volume";
                     return k;
                 }).ToList(),
             }).ToList(),

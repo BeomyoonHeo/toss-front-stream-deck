@@ -22,6 +22,9 @@ sealed interface DeckEvent {
 
     /** 덱 메뉴에서 세로·가로를 바꾼 것 */
     data class Rotate(val landscape: Boolean) : DeckEvent
+
+    /** 볼륨 위젯의 막대로 정한 소리 크기(0~1) */
+    data class Volume(val level: Float) : DeckEvent
 }
 
 /** 덱 상태를 쥐고 규칙을 지킨다. 화면도 통신도 모른다. */
@@ -74,6 +77,12 @@ class Deck(initial: Layout? = null, private val now: () -> Long = System::curren
     fun press(id: String) {
         val s = _state.value
         if (s.link is Link.Online && s.draft == null) _events.trySend(DeckEvent.Press(id))
+    }
+
+    /** 볼륨 위젯의 막대로 소리 크기를 정한다. 누름처럼 연결돼 있고 편집 중이 아닐 때만 보낸다. 얼마나 자주 보낼지는 부르는 쪽이 정한다. */
+    fun volume(level: Float) {
+        val s = _state.value
+        if (s.link is Link.Online && s.draft == null) _events.trySend(DeckEvent.Volume(level.coerceIn(0f, 1f)))
     }
 
     /** 가로나 세로로 바꿔 달라고 한다. 연결돼 있고 편집 중이 아닐 때만. 컴퓨터가 새 layout 으로 답한다. */

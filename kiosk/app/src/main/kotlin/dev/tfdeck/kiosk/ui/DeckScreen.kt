@@ -91,6 +91,9 @@ fun DeckScreen(
         // 보는 화면 위의 단추 줄. 새 화면을 고르면 다시 보인다.
         var controls by remember { mutableStateOf(true) }
         LaunchedEffect(watching?.source?.id) { controls = true }
+        // 볼륨 조절 창. [held] 는 닫히는 동안에도 그릴 수 있게 마지막으로 연 자리를 남겨 둔다.
+        var volume by remember { mutableStateOf<VolumeAnchor?>(null) }
+        var held by remember { mutableStateOf<VolumeAnchor?>(null) }
         Box(
             Modifier
                 .fillMaxSize()
@@ -123,7 +126,14 @@ fun DeckScreen(
                         }
                     }
                     else -> {
-                        Grid(state, layout, deck, Modifier.weight(1f).fillMaxWidth())
+                        Grid(
+                            state, layout, deck,
+                            onVolume = {
+                                volume = it
+                                held = it
+                            },
+                            Modifier.weight(1f).fillMaxWidth(),
+                        )
                         if (!online) Arrive(from = 16.dp) { Notice("컴퓨터와 연결이 끊겼어요", "컴퓨터가 켜져 있고 같은 Wi-Fi에 있으면 다시 이어져요.") }
                     }
                 }
@@ -143,6 +153,14 @@ fun DeckScreen(
                     onRotate = { deck.rotate(!landscape) },
                     onSettings = onSettings,
                 )
+            }
+            // 연결이 끊기거나, 편집·페어링·미러링 화면이 되거나, 배치나 쪽이 바뀌면 닫는다
+            held?.let { anchor ->
+                val key = layout?.key(anchor.key.id)
+                val open = volume != null && key != null && online && draft == null && prompt == null && view == null &&
+                    layout.hash == anchor.hash && state.page == anchor.page
+                LaunchedEffect(open) { if (!open) volume = null }
+                VolumeOverlay(open, anchor, key ?: anchor.key, key?.let(state::appearance) ?: anchor.key.base, deck) { volume = null }
             }
         }
     }

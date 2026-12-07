@@ -148,7 +148,7 @@ public sealed class DeckScreenView : Border
         canvas.Children.Add(view);
     }
 
-    /// <summary>키 하나의 그림. 음악 위젯과 시스템 위젯이면 위젯을 그린다.</summary>
+    /// <summary>키 하나의 그림. 음악·시스템·볼륨 위젯이면 위젯을 그린다.</summary>
     public static UIElement KeyContent(
         DeckTheme theme, DeckType type, ShownKey shown, MediaShown? media, IReadOnlyList<Stat>? stats, DeckGeometry geometry, Rect r)
     {
@@ -157,6 +157,7 @@ public sealed class DeckScreenView : Border
         {
             ActionKind.Media => MediaWidget(theme, type, media, shown.Key.W, shown.Key.H, shown.Key.Buttons ?? MediaButtons.Large, geometry.CellSize, frame),
             ActionKind.System => SystemWidget(theme, type, stats, shown.Key.W, shown.Key.H, shown.Index, frame),
+            ActionKind.Volume => DeckDraw.VolumeWidget(theme, type, shown.Look, shown.Index, geometry.Compact, shown.Key.W, shown.Key.H),
             _ => DeckDraw.KeyView(theme, type, shown.Look, shown.Icon, shown.Index, geometry.Compact, shown.Key.W, shown.Key.H),
         };
     }

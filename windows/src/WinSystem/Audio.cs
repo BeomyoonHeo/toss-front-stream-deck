@@ -83,6 +83,13 @@ public sealed class Audio : IDisposable
         o.SetMute(false, Guid.Empty);
     });
 
+    /// <summary>소리 크기를 level(0~1)로 맞춘다. 볼륨 키처럼 소리를 바꾸면 음소거가 풀린다.</summary>
+    public void Set(double level) => Change(output: true, o =>
+    {
+        o.SetMasterVolumeLevelScalar((float)Math.Clamp(level, 0, 1), Guid.Empty);
+        o.SetMute(false, Guid.Empty);
+    });
+
     /// <summary>마이크를 끄고 켠다. Windows 는 모든 입력 장치에 음소거가 있어(하드웨어에 없으면 소프트웨어로 한다) 음소거만 바꾼다.</summary>
     public void ToggleMic() => Change(output: false, i => i.SetMute(MicOn(i), Guid.Empty));
 

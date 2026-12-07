@@ -74,6 +74,15 @@ public final class Audio: @unchecked Sendable {
         }
     }
 
+    /// 소리 크기를 [level](0...1)로 맞춘다. 볼륨 키처럼 소리를 바꾸면 음소거가 풀린다.
+    public func set(volume level: Double) {
+        queue.sync {
+            guard let output = Self.defaultDevice(output: true) else { return }
+            _ = Self.set(output, kAudioHardwareServiceDeviceProperty_VirtualMainVolume, kAudioDevicePropertyScopeOutput, Float32(min(1, max(0, level))))
+            _ = Self.set(output, kAudioDevicePropertyMute, kAudioDevicePropertyScopeOutput, UInt32(0))
+        }
+    }
+
     /// 마이크를 끄고 켠다. 음소거를 지원하지 않는 장치는 입력 볼륨을 0으로 내렸다가 되돌린다.
     public func toggleMic() {
         queue.sync {

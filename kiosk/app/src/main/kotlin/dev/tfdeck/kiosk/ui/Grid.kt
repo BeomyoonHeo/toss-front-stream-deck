@@ -47,6 +47,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
@@ -62,6 +64,7 @@ import dev.tfdeck.kiosk.deck.Link
 import dev.tfdeck.kiosk.deck.MEDIA
 import dev.tfdeck.kiosk.deck.Page
 import dev.tfdeck.kiosk.deck.SYSTEM
+import dev.tfdeck.kiosk.deck.VOLUME
 import kotlinx.coroutines.launch
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -111,9 +114,10 @@ private class Drag(val key: Key, val resize: Boolean, val grab: Offset) {
  * 쪽 하나의 키. 키는 누르면 누름을 보내고, 길게 누르면 편집 모드가 된다. 옆으로 밀면 쪽을 넘긴다.
  * 편집 모드에서는 끌어서 옮기고, 고른 키의 모서리 손잡이로 크기를 바꾸고, 왼쪽 위의 − 로 뺀다.
  * 끄는 동안에는 놓으면 어떻게 될지 [Arrange] 로 미리 그린다.
+ * 볼륨 위젯을 누르면 [onVolume] 으로 조절 창을 띄울 자리를 알린다.
  */
 @Composable
-internal fun Grid(state: DeckState, layout: Layout, deck: Deck, modifier: Modifier) {
+internal fun Grid(state: DeckState, layout: Layout, deck: Deck, onVolume: (VolumeAnchor) -> Unit, modifier: Modifier) {
     val theme = LocalTheme.current
     val patterns = LocalPatterns.current
     val density = LocalDensity.current
@@ -134,9 +138,11 @@ internal fun Grid(state: DeckState, layout: Layout, deck: Deck, modifier: Modifi
     LaunchedEffect(page) {
         if (dragging == null && scroll.targetValue != page.toFloat()) scroll.animateTo(page.toFloat(), Motion.slide())
     }
+    // 그리드 왼쪽 위의 화면 좌표. 볼륨 조절 창 자리를 셀 때만 읽는다.
+    val origin = remember { arrayOf(Offset.Zero) }
 
     BoxWithConstraints(
-        modifier.drawWithContent {
+        modifier.onGloballyPositioned { origin[0] = it.positionInRoot() }.drawWithContent {
             drawContent()
             // 끊긴 동안에는 기본 모양을 흐리게 보여 준다
             if (dim > 0f) {
@@ -310,7 +316,9 @@ internal fun Grid(state: DeckState, layout: Layout, deck: Deck, modifier: Modifi
                                             alpha = if (placeholder) .28f else 1f
                                         },
                                     ) {
-                                        Item(state, layout, k, index, compact, cellWidth, cellHeight, enabled = online && !editing, deck::press)
+                                        Item(state, layout, k, index, compact, cellWidth, cellHeight, enabled = online && !editing, deck::press) {
+                                            onVolume(VolumeAnchor(k, index, compact, layout.hash, page, origin[0], g.cell, g.gap, columns, rows))
+                                        }
                                     }
                                 }
                             }
@@ -358,7 +366,7 @@ internal fun Grid(state: DeckState, layout: Layout, deck: Deck, modifier: Modifi
                         alpha = .95f
                     },
                 ) {
-                    Item(state, layout, d.key, colorIndex[d.key.id] ?: 0, compact, cellWidth, cellHeight, enabled = false) {}
+                    Item(state, layout, d.key, colorIndex[d.key.id] ?: 0, compact, cellWidth, cellHeight, enabled = false, {}) {}
                 }
             }
         }
@@ -372,13 +380,14 @@ internal fun edge(at: Float, last: Int): Float = when {
     else -> at
 }
 
-/** 키 하나의 그림. 음악 위젯과 시스템 위젯은 하나만 그리고, 모르는 종류는 자리만 차지한다. */
+/** 키 하나의 그림. 음악 위젯과 시스템 위젯은 하나만 그리고, 모르는 종류는 자리만 차지한다. 볼륨 위젯은 [onVolume] 으로 조절 창을 연다. */
 @Composable
-private fun Item(state: DeckState, layout: Layout, k: Key, index: Int, compact: Boolean, cellWidth: Dp, cellHeight: Dp, enabled: Boolean, onPress: (String) -> Unit) {
+private fun Item(state: DeckState, layout: Layout, k: Key, index: Int, compact: Boolean, cellWidth: Dp, cellHeight: Dp, enabled: Boolean, onPress: (String) -> Unit, onVolume: () -> Unit) {
     when {
         k.kind == null -> DeckKey(state.appearance(k), index, compact, k.w, k.h, enabled, state.assetRevision, { onPress(k.id) }, Modifier.fillMaxSize())
         k.kind == MEDIA && k.id == layout.media?.id -> MediaWidget(state.media, k.w, k.h, k.buttons, cellWidth, cellHeight, enabled, state.assetRevision, onPress, Modifier.fillMaxSize())
         k.kind == SYSTEM && k.id == layout.system?.id -> SystemWidget(state.stats, k.w, k.h, index, Modifier.fillMaxSize())
+        k.kind == VOLUME -> VolumeWidget(k.id, state.appearance(k), k.w, k.h, index, compact, enabled, onVolume, onPress, Modifier.fillMaxSize())
     }
 }
 
@@ -417,7 +426,7 @@ private fun handleCenter(key: Rect, density: Density) = with(density) { Offset(k
 private fun badge(center: Offset, size: Dp, density: Density) = Rect(center, with(density) { size.toPx() } / 2)
 
 /** 넓이를 [rect] 로 정하고 그 자리에 둔다. 위치를 그리기 단계에서 읽어서 움직일 때 다시 구성하지 않는다. */
-private fun Modifier.at(rect: () -> Rect) = layout { measurable, _ ->
+internal fun Modifier.at(rect: () -> Rect) = layout { measurable, _ ->
     val r = rect()
     val placeable = measurable.measure(Constraints.fixed(r.width.roundToInt().coerceAtLeast(0), r.height.roundToInt().coerceAtLeast(0)))
     layout(placeable.width, placeable.height) { placeable.place(r.left.roundToInt(), r.top.roundToInt()) }

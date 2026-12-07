@@ -154,7 +154,7 @@ public sealed class PickerPopover : Stack
     {
         list.Children.Clear();
         var q = search.Text.Trim();
-        var widgets = WidgetInfo.All.Where(w => q.Length == 0 || w.Action.DefaultLabel().Contains(q, StringComparison.CurrentCultureIgnoreCase))
+        var widgets = WidgetInfo.ListedOnes.Where(w => q.Length == 0 || w.Action.DefaultLabel().Contains(q, StringComparison.CurrentCultureIgnoreCase))
             .Select(w => (Item: (LibraryItem)new LibraryItem.Widget(w.Action), Name: w.Action.DefaultLabel(), Group: "위젯",
                 Icon: (Func<FrameworkElement>)(() => DeckDraw.SymbolView(w.Symbol, 16))));
         // 실행 중인 앱을 앞으로 (정렬은 안정적이라 이름 순서는 그대로다)

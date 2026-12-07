@@ -27,18 +27,17 @@ func layoutFromProfile() {
     let keys = layout.pages[0]
     #expect(keys.map(\.id) == ["safari", "vol", "mic", "system", "music"])
     #expect(keys[0] == LayoutKey(id: "safari", x: 0, y: 0, appearance: Appearance(icon: "app-hash", label: "Safari")))
-    #expect(keys[1] == LayoutKey(id: "vol", x: 1, y: 0, w: 2, appearance: Appearance(tint: true, label: "소리", value: "--", on: false, level: 0)))
+    #expect(keys[1] == LayoutKey(id: "vol", volume: true, x: 1, y: 0, w: 2, appearance: Appearance(label: "소리", value: "--", on: false, level: 0)))
     #expect(keys[2].appearance.on == false)
     #expect(keys[3] == LayoutKey(id: "system", system: true, x: 2, y: 1))
     #expect(keys[4] == LayoutKey(id: "music", media: true, x: 0, y: 3, w: 3, h: 2))
     #expect(layout.pages[1][0].appearance.label == "볼륨 크게")
 }
 
-@Test("그려야 할 아이콘은 키마다 하나이고, 음악 위젯과 시스템 위젯은 아이콘이 없다")
+@Test("그려야 할 아이콘은 키마다 하나이고, 음악·시스템·볼륨 위젯은 아이콘이 없다")
 func iconSources() {
     #expect(profile.iconSources == [
         .app(path: "/Applications/Safari.app"),
-        .symbol("speaker.wave.2.fill"),
         .symbol("mic.fill"),
         .symbol("speaker.plus.fill"),
     ])
@@ -50,6 +49,8 @@ func commands() {
     #expect(profile.command(for: "up") == .action(.volumeUp))
     #expect(profile.command(for: "media.toggle") == .media(.toggle))
     #expect(profile.command(for: "media.prev") == .media(.previous))
+    #expect(profile.command(for: "volume.up") == .action(.volumeUp))
+    #expect(profile.command(for: "volume.down") == .action(.volumeDown))
     #expect(profile.command(for: "없는 키") == nil)
 }
 
@@ -110,7 +111,7 @@ func idleOff() throws {
     #expect(try JSONDecoder().decode(Profile.self, from: JSONSerialization.data(withJSONObject: old)).idleOn)
 }
 
-@Test("덱에 보낼 수 있는 프로필만 맞다고 한다", arguments: ["방향", "칸 수", "쪽이 없다", "같은 id", "예약된 id", "음악 위젯 둘", "시스템 위젯 둘", "칸 밖", "겹친다"])
+@Test("덱에 보낼 수 있는 프로필만 맞다고 한다", arguments: ["방향", "칸 수", "쪽이 없다", "같은 id", "예약된 id", "볼륨 예약 id", "음악 위젯 둘", "시스템 위젯 둘", "칸 밖", "겹친다"])
 func invalidProfile(_ reason: String) {
     #expect(profile.isValid)
     var p = profile
@@ -120,6 +121,7 @@ func invalidProfile(_ reason: String) {
     case "쪽이 없다": p.pages = []
     case "같은 id": p.pages[1].keys[0].id = "system"
     case "예약된 id": p.pages[1].keys[0].id = "media.next"
+    case "볼륨 예약 id": p.pages[1].keys[0].id = "volume.up"
     case "음악 위젯 둘": p.pages[1].keys[0].action = .media
     case "시스템 위젯 둘": p.pages[1].keys[0].action = .system
     case "칸 밖": p.pages[0].keys[2].x = 3

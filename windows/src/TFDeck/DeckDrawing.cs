@@ -417,6 +417,125 @@ public static class DeckDraw
     }
 
     /// <summary>
+    /// 볼륨 위젯 (규격의 '볼륨 위젯'). 1×1 은 값 키처럼 이름·소리 크기·막대를 그리고,
+    /// 크면 −·+ 단추(넓으면 음소거도)를 함께 그린다. 음소거면 켜진 키에 꺼진 스피커다. 그림은 덱(ui/Volume.kt)과 같다.
+    /// </summary>
+    public static UIElement VolumeWidget(DeckTheme theme, DeckType type, Appearance look, int index, bool compact, int w, int h)
+    {
+        var muted = look.On == true;
+        var s = theme.Style;
+        var band = s.Accent == DeckTheme.Accent.Band ? 10 : 0;
+        // 한 줄짜리는 오른쪽 + 단추가 색 점 자리를 덮으므로 점을 그리지 않는다
+        var decorated = w == 1 || h > 1 || s.Accent != DeckTheme.Accent.Dot;
+        return KeyFrame(theme, ink =>
+        {
+            if (w == 1 && h == 1)
+            {
+                return VolumeValue(theme, type, look, ink, compact, big: false)
+                    .With(v => v.Margin = new Thickness(compact ? 11 : 12, (compact ? 8 : 11) + band, compact ? 11 : 12, compact ? 10 : 12));
+            }
+            var pad = new Thickness(8, 8 + band, 8, 8);
+            if (h == 1)
+            {
+                var columns = new List<(UIElement?, GridLength)>();
+                if (w >= 3) columns.Add(Ui.Fixed(VolumeButton(theme, VolumeGlyph.Muted, ink, muted, look), 56));
+                columns.Add(Ui.Fixed(VolumeButton(theme, VolumeGlyph.Minus, ink, false, look), 56));
+                columns.Add(Ui.Fill(VolumeValue(theme, type, look, ink, compact, big: false).With(v => v.Margin = new Thickness(4, 3, 4, 4))));
+                columns.Add(Ui.Fixed(VolumeButton(theme, VolumeGlyph.Plus, ink, false, look), 56));
+                return Ui.Row(8, columns.ToArray()).With(g => g.Margin = pad);
+            }
+            var big = w >= 2;
+            var buttons = new List<(UIElement?, GridLength)>();
+            if (big) buttons.Add(Ui.Fill(VolumeButton(theme, VolumeGlyph.Muted, ink, muted, look)));
+            buttons.Add(Ui.Fill(VolumeButton(theme, VolumeGlyph.Minus, ink, false, look)));
+            buttons.Add(Ui.Fill(VolumeButton(theme, VolumeGlyph.Plus, ink, false, look)));
+            var value = VolumeValue(theme, type, look, ink, compact, big).With(v => v.Margin = new Thickness(4, 3, 4, 2));
+            return Ui.Column(8, (value, new GridLength(1, GridUnitType.Star)), (Ui.Row(8, buttons.ToArray()), new GridLength(big ? 60 : 52)))
+                .With(g => g.Margin = pad);
+        }, muted, index, decorated);
+    }
+
+    /// <summary>볼륨 위젯의 이름 줄(스피커와 이름), 소리 크기, 막대. 값 키(KeyView)와 같은 배치다.</summary>
+    private static FrameworkElement VolumeValue(DeckTheme theme, DeckType type, Appearance look, Ink ink, bool compact, bool big)
+    {
+        var muted = look.On == true;
+        var end = theme.Style.LabelAlign == DeckTheme.LabelAlign.End;
+        var head = new DockPanel { Margin = new Thickness(0, 0, theme.Style.Accent == DeckTheme.Accent.Dot ? 14 : 0, 0) };
+        head.Children.Add(VolumeIcon(muted ? VolumeGlyph.Muted : VolumeGlyph.Speaker, ink.Color, ink.Glow, 16 * (big ? 1.3 : 1)).With(i => i.Margin = new Thickness(0, 0, 6, 0)));
+        var label = LabelText(look.Label ?? "볼륨", type.Label(big ? 1.2 : 1), ink, theme);
+        if (end) label.HorizontalAlignment = HorizontalAlignment.Right;
+        head.Children.Add(label);
+        var number = NumberText(look.Value ?? "--", theme, type, ink, compact, ghost: !(muted && theme.Style.Lit == DeckTheme.Lit.Fill), big ? 1.6 : 1).With(n =>
+        {
+            n.VerticalAlignment = VerticalAlignment.Center;
+            n.HorizontalAlignment = end ? HorizontalAlignment.Right : HorizontalAlignment.Left;
+        });
+        var level = LevelBar(theme, look.Level ?? 0, ink.Color, muted, tall: big);
+        return Ui.Column(0, (head, GridLength.Auto), (number, new GridLength(1, GridUnitType.Star)), (level, GridLength.Auto));
+    }
+
+    /// <summary>
+    /// 볼륨 위젯 안의 단추. 음소거 중인 음소거 단추는 켜진 색으로 칠하고, 키 면이 이미 켜진 색이면 색을 서로 바꾼다.
+    /// 켜짐을 테두리로 나타내는 테마는 칠하지 않고 테두리와 그림만 켠다.
+    /// </summary>
+    private static FrameworkElement VolumeButton(DeckTheme theme, VolumeGlyph glyph, Ink ink, bool on, Appearance look)
+    {
+        var c = theme.Colors;
+        var s = theme.Style;
+        var outlined = s.Depth is Depth.Flat or Depth.Offset or Depth.Bevel;
+        var caption = s.Lit == DeckTheme.Lit.Caption;
+        var litFace = look.On == true && s.Lit == DeckTheme.Lit.Fill;
+        static Color Alpha(Color color, double a) => Color.FromArgb((byte)Math.Round(color.A * a), color.R, color.G, color.B);
+        var (fill, color) = (on, litFace, caption) switch
+        {
+            (true, true, _) => (c.LitInk.ToColor(), c.Lit.ToColor()),
+            (true, false, true) => (Alpha(c.Lit.ToColor(), 0.14), c.Lit.ToColor()),
+            (true, false, false) => (c.Lit.ToColor(), c.LitInk.ToColor()),
+            _ => (Alpha(ink.Color, outlined ? 0.05 : 0.08), ink.Color),
+        };
+        Color? edge = on && caption ? c.Lit.ToColor() : outlined && !on ? Alpha(ink.Color, 0.35) : null;
+        var icon = VolumeIcon(glyph, color, on && !caption ? null : ink.Glow, 22);
+        icon.HorizontalAlignment = HorizontalAlignment.Center;
+        icon.VerticalAlignment = VerticalAlignment.Center;
+        return new Border
+        {
+            Background = Ui.Brush(fill),
+            BorderBrush = edge is { } e ? Ui.Brush(e) : null,
+            BorderThickness = new Thickness(edge is null ? 0 : on ? 1.5 : 1),
+            CornerRadius = new CornerRadius(Math.Max(4, theme.Shape.KeyRadius - 4)),
+            Child = icon,
+        };
+    }
+
+    private enum VolumeGlyph { Speaker, Muted, Minus, Plus }
+
+    /// <summary>볼륨 위젯의 그림 (24×24 칸). 몸통은 칠하고 나머지는 둥근 선으로 그린다. 덱의 VolumeGlyph 와 같다.</summary>
+    private static FrameworkElement VolumeIcon(VolumeGlyph glyph, Color color, Color? glow, double size)
+    {
+        const string body = "M3.5 9.2h3.3l4.7-3.9v13.4l-4.7-3.9H3.5z";
+        var (fill, lines, width) = glyph switch
+        {
+            VolumeGlyph.Speaker => (body, "M15 9.2a3.8 3.8 0 0 1 0 5.6M17.6 6.6a7.5 7.5 0 0 1 0 10.8", 2.0),
+            VolumeGlyph.Muted => (body, "M15.5 9.5l5 5M20.5 9.5l-5 5", 2.0),
+            VolumeGlyph.Minus => ((string?)null, "M5.5 12h13", 2.4),
+            _ => (null, "M12 5.5v13M5.5 12h13", 2.4),
+        };
+        var brush = Ui.Brush(color);
+        var canvas = new Canvas { Width = 24, Height = 24 };
+        if (fill is not null) canvas.Children.Add(new Path { Data = Geometry.Parse(fill), Fill = brush });
+        canvas.Children.Add(new Path
+        {
+            Data = Geometry.Parse(lines),
+            Stroke = brush,
+            StrokeThickness = width,
+            StrokeStartLineCap = PenLineCap.Round,
+            StrokeEndLineCap = PenLineCap.Round,
+            StrokeLineJoin = PenLineJoin.Round,
+        });
+        return new Viewbox { Width = size, Height = size, Child = canvas }.Glow(glow, 1.4);
+    }
+
+    /// <summary>
     /// 시스템 위젯의 칸 하나 (StatTile). 계기 키처럼 이름, 숫자, 막대(level 이 있을 때)를 그린다.
     /// 낮은 칸은 이름과 숫자를 한 줄에 놓는다. 좁은 칸에서는 숫자를 줄여 넣는다.
     /// </summary>

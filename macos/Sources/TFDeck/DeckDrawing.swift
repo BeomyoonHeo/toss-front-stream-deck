@@ -384,6 +384,96 @@ struct DeckKeyView: View {
     }
 }
 
+/// 볼륨 위젯 (규격의 '볼륨 위젯'). 1×1 은 값 키처럼 이름·소리 크기·막대를 그리고,
+/// 크면 −·+ 단추(넓으면 음소거도)를 함께 그린다. 음소거면 켜진 키에 꺼진 스피커다. 스피커는 배지 없이 그린다(덱과 같다).
+struct VolumeWidget: View {
+    let theme: DeckTheme
+    let type: DeckType
+    let look: Appearance
+    let index: Int
+    let compact: Bool
+    let w: Int
+    let h: Int
+
+    var body: some View {
+        let muted = look.on == true
+        let band: CGFloat = theme.style.accent == .band ? 10 : 0
+        // 한 줄짜리는 오른쪽 + 단추가 색 점 자리를 덮으므로 점을 그리지 않는다
+        KeyFrame(theme: theme, on: muted, index: index, decorated: w == 1 || h > 1 || theme.style.accent != .dot) { ink in
+            if w == 1 && h == 1 {
+                value(ink, big: false)
+                    .padding(EdgeInsets(top: (compact ? 8 : 11) + band, leading: compact ? 11 : 12, bottom: compact ? 10 : 12, trailing: compact ? 11 : 12))
+            } else if h == 1 {
+                HStack(spacing: 8) {
+                    if w >= 3 { button("speaker.slash.fill", ink, on: muted).frame(width: 56) }
+                    button("minus", ink).frame(width: 56)
+                    value(ink, big: false).padding(EdgeInsets(top: 3, leading: 4, bottom: 4, trailing: 4))
+                    button("plus", ink).frame(width: 56)
+                }
+                .padding(EdgeInsets(top: 8 + band, leading: 8, bottom: 8, trailing: 8))
+            } else {
+                let big = w >= 2
+                VStack(spacing: 8) {
+                    value(ink, big: big).padding(EdgeInsets(top: 3, leading: 4, bottom: 2, trailing: 4))
+                    HStack(spacing: 8) {
+                        if big { button("speaker.slash.fill", ink, on: muted) }
+                        button("minus", ink)
+                        button("plus", ink)
+                    }
+                    .frame(height: big ? 60 : 52)
+                }
+                .padding(EdgeInsets(top: 8 + band, leading: 8, bottom: 8, trailing: 8))
+            }
+        }
+        .animation(.tfFade, value: muted)
+    }
+
+    /// 이름 줄(스피커와 이름), 소리 크기, 막대
+    private func value(_ ink: Ink, big: Bool) -> some View {
+        let end = theme.style.labelAlign == .end
+        let muted = look.on == true
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 6) {
+                IconView(theme: theme, icon: .symbol(muted ? "speaker.slash.fill" : "speaker.wave.2.fill"), size: 16 * (big ? 1.3 : 1) / 0.75, ink: ink)
+                    .frame(width: 16 * (big ? 1.3 : 1), height: 16 * (big ? 1.3 : 1))
+                if end { Spacer(minLength: 0) }
+                LabelText(text: look.label ?? "볼륨", look: type.label(big ? 1.2 : 1), ink: ink, theme: theme)
+            }
+            .padding(.trailing, theme.style.accent == .dot ? 14 : 0)
+            ZStack(alignment: end ? .trailing : .leading) {
+                Color.clear
+                NumberText(value: look.value ?? "--", theme: theme, type: type, ink: ink, compact: compact,
+                           ghost: !(muted && theme.style.lit == .fill), scale: big ? 1.6 : 1)
+            }
+            LevelBar(theme: theme, level: look.level ?? 0, ink: ink.color, on: muted, tall: big)
+        }
+    }
+
+    /// 위젯 안의 단추. 음소거 중인 음소거 단추는 켜진 색으로 칠하고, 키 면이 이미 켜진 색이면 색을 서로 바꾼다.
+    /// 켜짐을 테두리로 나타내는 테마는 칠하지 않고 테두리와 그림만 켠다.
+    private func button(_ symbol: String, _ ink: Ink, on: Bool = false) -> some View {
+        let c = theme.colors
+        let s = theme.style
+        let outlined = s.depth == .flat || s.depth == .offset || s.depth == .bevel
+        let litFace = look.on == true && s.lit == .fill
+        let (fill, color): (Color, Color) = switch (on, litFace, s.lit) {
+        case (true, true, _): (c.litInk.color, c.lit.color)
+        case (true, false, .caption): (c.lit.color.opacity(0.14), c.lit.color)
+        case (true, false, _): (c.lit.color, c.litInk.color)
+        default: (ink.color.opacity(outlined ? 0.05 : 0.08), ink.color)
+        }
+        let edge: Color? = on && s.lit == .caption ? c.lit.color : (outlined && !on ? ink.color.opacity(0.35) : nil)
+        let shape = RoundedRectangle(cornerRadius: max(4, theme.shape.keyRadius - 4))
+        return Image(systemName: symbol)
+            .font(.system(size: 15, weight: .bold))
+            .foregroundStyle(color)
+            .glow(on && s.lit != .caption ? nil : ink.glow, radius: theme.glowRadius)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(shape.fill(fill))
+            .overlay { if let edge { shape.strokeBorder(edge, lineWidth: on ? 1.5 : 1) } }
+    }
+}
+
 /// 시스템 위젯의 칸 하나. 계기 키처럼 이름, 숫자, 막대(`level` 이 있을 때)를 그린다.
 /// 낮은 칸은 이름과 숫자를 한 줄에 놓는다. 좁은 칸에서는 숫자를 줄여 넣는다.
 struct StatTile: View {

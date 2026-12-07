@@ -90,7 +90,7 @@ private struct ThemeCard: View {
         ShownKey(key: Key(id: "c", action: .app(path: "/Applications/Safari.app"), x: 0, y: 1), look: Appearance(label: "Safari"),
                  icon: .app(path: "/Applications/Safari.app"), index: 2),
         // 계기 모양을 보이려는 견본이라 동작은 상관없다
-        ShownKey(key: Key(id: "d", action: .volume, x: 1, y: 1), look: Appearance(tint: true, label: "메모리", value: "78%", level: 0.78),
+        ShownKey(key: Key(id: "d", action: .mic, x: 1, y: 1), look: Appearance(tint: true, label: "메모리", value: "78%", level: 0.78),
                  icon: .symbol("memorychip"), index: 3),
     ]
 

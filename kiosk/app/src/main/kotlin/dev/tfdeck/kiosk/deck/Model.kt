@@ -39,6 +39,11 @@ data class Patch(val set: Appearance = Appearance(), val reset: Set<Field> = emp
 
 const val MEDIA = "media"
 const val SYSTEM = "system"
+const val VOLUME = "volume"
+
+/** 볼륨 위젯의 −·+ 단추가 보내는 예약된 id */
+const val VOLUME_DOWN = "volume.down"
+const val VOLUME_UP = "volume.up"
 
 /** 키 하나. 자리 ([x], [y])와 크기 ([w], [h])는 칸 단위다. */
 @Serializable
@@ -48,7 +53,7 @@ data class Key(
     val y: Int,
     val w: Int,
     val h: Int,
-    /** null 은 보통 키, [MEDIA] 는 음악 위젯, [SYSTEM] 은 시스템 위젯. 모르는 값이면 그리지 않고 자리만 차지한다. */
+    /** null 은 보통 키, [MEDIA] 는 음악 위젯, [SYSTEM] 은 시스템 위젯, [VOLUME] 은 볼륨 위젯. 모르는 값이면 그리지 않고 자리만 차지한다. */
     val kind: String? = null,
     val base: Appearance = Appearance(),
     /** 음악 위젯의 재생 버튼 크기. 다른 키에서는 쓰지 않는다. */

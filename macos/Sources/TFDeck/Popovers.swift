@@ -158,7 +158,7 @@ struct PickerPopover: View {
 
     private var items: [Row] {
         let q = query.trimmingCharacters(in: .whitespaces)
-        let widgets = WidgetInfo.all.filter { q.isEmpty || $0.action.defaultLabel.localizedCaseInsensitiveContains(q) }.map { w in
+        let widgets = WidgetInfo.listed.filter { q.isEmpty || $0.action.defaultLabel.localizedCaseInsensitiveContains(q) }.map { w in
             Row(id: "w:" + w.id, item: .widget(w.action), name: w.action.defaultLabel, group: "위젯",
                 icon: AnyView(Image(systemName: w.symbol).foregroundStyle(.secondary)))
         }

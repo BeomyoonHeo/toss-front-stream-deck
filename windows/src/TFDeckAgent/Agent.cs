@@ -650,6 +650,7 @@ internal sealed class Agent
                 Editing = active => Log.Write(active ? "덱에서 편집을 시작함" : "덱에서 편집을 마침"),
                 Edited = pages => Post(() => ApplyEdit(pages)),
                 Rotate = landscape => Post(() => ApplyRotation(landscape)),
+                Volume = level => Post(() => SetVolume(level)),
                 Pong = rtt => Post(() =>
                 {
                     if (info is not null) info = info with { RttMs = (int)rtt.TotalMilliseconds };
@@ -800,6 +801,18 @@ internal sealed class Agent
     private async Task HandlePresses()
     {
         await foreach (var id in presses.Reader.ReadAllAsync()) await Press(id);
+    }
+
+    /// <summary>볼륨 위젯 막대로 정한 소리 크기. 볼륨 위젯이 있는 배치에서만 따른다.</summary>
+    private void SetVolume(double level)
+    {
+        if (!profile.AllKeys().Any(k => k.Action.Kind == ActionKind.Volume))
+        {
+            Log.Write("볼륨 위젯이 없는데 소리 크기가 옴");
+            return;
+        }
+        computer.Audio.Set(level);
+        StatusChanged();
     }
 
     private async Task Press(string id)

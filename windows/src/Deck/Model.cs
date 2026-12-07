@@ -40,8 +40,15 @@ public enum ActionKind
 {
     /// <summary>앱 실행. Path 는 셸로 여는 대상(<c>shell:AppsFolder\…</c>, exe·lnk 경로)이다.</summary>
     App,
-    /// <summary>볼륨 값을 보여 주고, 누르면 음소거를 전환한다.</summary>
+    /// <summary>
+    /// 볼륨 위젯 (규격의 '볼륨 위젯'). 소리 크기를 보여 주고, 음소거·−·+ 단추와 조절 창의 막대로 바꾼다.
+    /// 위젯 id 로 누르면 음소거를 전환한다.
+    /// </summary>
     Volume,
+    /// <summary>
+    /// 예전 볼륨 작게·크게 키. 새로 놓지는 않지만 이미 놓인 키는 그대로 쓴다.
+    /// 볼륨 위젯의 −·+ 단추(<see cref="VolumeButtons"/>)도 이 동작이다.
+    /// </summary>
     VolumeUp,
     VolumeDown,
     /// <summary>마이크가 켜져 있는지 보여 주고, 누르면 입력 음소거를 전환한다.</summary>
@@ -105,6 +112,13 @@ public static class MediaCommands
     };
 }
 
+/// <summary>볼륨 위젯의 −·+ 단추. 규격의 예약된 id 다.</summary>
+public static class VolumeButtons
+{
+    public const string Down = "volume.down";
+    public const string Up = "volume.up";
+}
+
 /// <summary>누름이 뜻하는 것. 둘 중 하나만 있다.</summary>
 public sealed record Command(KeyAction? Action = null, MediaCommand? Media = null);
 
@@ -136,7 +150,8 @@ public sealed record Layout(int Rotation, int Columns, int Rows, string? Theme, 
 /// <param name="Media">음악 위젯이면 true. 모양 값을 넣지 않는다.</param>
 /// <param name="System">시스템 위젯이면 true. 모양 값을 넣지 않는다.</param>
 /// <param name="Buttons">음악 위젯의 재생 버튼 크기. null 이면 크게다.</param>
-public sealed record LayoutKey(string Id, int X, int Y, int W, int H, bool Media, Appearance Appearance, bool System = false, MediaButtons? Buttons = null)
+/// <param name="Volume">볼륨 위젯이면 true. 모양 값은 보통 키처럼 넣는다.</param>
+public sealed record LayoutKey(string Id, int X, int Y, int W, int H, bool Media, Appearance Appearance, bool System = false, MediaButtons? Buttons = null, bool Volume = false)
 {
     public LayoutKey(string id, int x, int y, int w = 1, int h = 1, bool media = false, bool system = false, MediaButtons? buttons = null)
         : this(id, x, y, w, h, media, new Appearance(), system, buttons) { }

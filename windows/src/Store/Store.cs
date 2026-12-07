@@ -154,9 +154,7 @@ public static class StarterProfile
 {
     /// <summary>처음 실행했을 때의 배치. 내가 정한 기본값이다 (Mac 의 Profile.starter 와 같은 자리, 셋째 줄은 Windows 앱).</summary>
     public static Profile Value { get; } = new([new Page([
-        new Key("volume-down", KeyAction.VolumeDown, 0, 0),
-        new Key("volume", KeyAction.Volume, 1, 0),
-        new Key("volume-up", KeyAction.VolumeUp, 2, 0),
+        new Key("volume", KeyAction.Volume, 0, 0, W: 3),
         new Key("mic", KeyAction.Mic, 0, 1),
         new Key("system", KeyAction.System, 1, 1, W: 2),
         new Key("edge", KeyAction.App(@"shell:AppsFolder\MSEdge"), 0, 2, Label: "Edge"),

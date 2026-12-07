@@ -89,6 +89,8 @@ internal abstract record Incoming
     public sealed record Editing(bool Active) : Incoming;
     public sealed record Edit(string Base, ValueList<ValueList<Placement>> Pages) : Incoming;
     public sealed record Rotate(bool Landscape) : Incoming;
+    /// <summary>볼륨 위젯 조절 창의 막대 값 (0~1)</summary>
+    public sealed record Volume(double Level) : Incoming;
     public sealed record Mirror(MirrorRequest Request) : Incoming;
     public sealed record Pong : Incoming;
     public sealed record Error(string Code, string Message) : Incoming;

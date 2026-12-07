@@ -32,11 +32,11 @@ public static class Actions
     /// <summary>layout 에 넣는 기본 모양. 연결 직후와 끊긴 동안 이 모양으로 보인다.</summary>
     public static Appearance Base(this KeyAction action, string? label, string? icon)
     {
-        // 앱 아이콘만 원래 색으로 그린다. 기호 아이콘은 테마 글자색으로 칠한다.
+        // 앱 아이콘만 원래 색으로 그린다. 기호 아이콘은 테마 글자색으로 칠한다. 볼륨 위젯은 스피커를 덱이 그린다.
         var look = new Appearance(Icon: icon, Label: label ?? action.DefaultLabel(), Tint: action.Kind == ActionKind.App ? null : true);
         return action.Kind switch
         {
-            ActionKind.Volume => look with { Value = "--", Level = 0, On = false },
+            ActionKind.Volume => look with { Icon = null, Tint = null, Value = "--", Level = 0, On = false },
             ActionKind.Mic => look with { On = false },
             _ => look,
         };
@@ -86,9 +86,9 @@ public static class Profiles
 {
     public static IEnumerable<Key> AllKeys(this Profile profile) => profile.Pages.SelectMany(p => p.Keys);
 
-    /// <summary>아이콘으로 그려야 하는 것 전부</summary>
+    /// <summary>아이콘으로 그려야 하는 것 전부. 볼륨 위젯은 스피커를 덱이 그리므로 빠진다.</summary>
     public static HashSet<IconSource> IconSources(this Profile profile) =>
-        profile.AllKeys().Select(k => k.Action.Icon()).OfType<IconSource>().ToHashSet();
+        profile.AllKeys().Where(k => k.Action.Kind != ActionKind.Volume).Select(k => k.Action.Icon()).OfType<IconSource>().ToHashSet();
 
     /// <summary>덱에 보낼 layout. iconHash 는 아이콘 이미지의 해시를 돌려주고, 아직 없으면 null 이다.</summary>
     public static Layout ToLayout(this Profile profile, Func<IconSource, string?> iconHash) => new(
@@ -100,6 +100,7 @@ public static class Profiles
         {
             if (key.Action.Kind == ActionKind.Media) return new LayoutKey(key.Id, key.X, key.Y, key.W, key.H, media: true, buttons: key.Buttons);
             if (key.Action.Kind == ActionKind.System) return new LayoutKey(key.Id, key.X, key.Y, key.W, key.H, system: true);
+            if (key.Action.Kind == ActionKind.Volume) return new LayoutKey(key.Id, key.X, key.Y, key.W, key.H, false, key.Action.Base(key.Label, null), Volume: true);
             var icon = key.Action.Icon() is { } source ? iconHash(source) : null;
             return new LayoutKey(key.Id, key.X, key.Y, key.W, key.H, false, key.Action.Base(key.Label, icon));
         }).ToValueList()).ToValueList(),
@@ -107,14 +108,14 @@ public static class Profiles
 
     /// <summary>
     /// 덱에 보낼 수 있는 프로필인가. 규격의 layout 조건과 같다: 방향은 0·90·180·270, 칸 수와 쪽은 하나 이상,
-    /// id 는 비지 않고 하나뿐이며 <c>media.</c> 로 시작하지 않는다. 음악 위젯과 시스템 위젯은 하나까지, 키는 칸 안에 있고 같은 쪽에서 겹치지 않는다.
+    /// id 는 비지 않고 하나뿐이며 <c>media.</c>·<c>volume.</c> 로 시작하지 않는다. 음악 위젯과 시스템 위젯은 하나까지, 키는 칸 안에 있고 같은 쪽에서 겹치지 않는다.
     /// </summary>
     public static bool IsValid(this Profile profile)
     {
         if (profile.Rotation is not (0 or 90 or 180 or 270) || profile.Columns < 1 || profile.Rows < 1 || profile.Pages.Count == 0) return false;
         var keys = profile.AllKeys().ToList();
         var ids = keys.Select(k => k.Id).ToList();
-        if (ids.Distinct().Count() != ids.Count || ids.Any(id => id.Length == 0 || id.StartsWith("media.", StringComparison.Ordinal))) return false;
+        if (ids.Distinct().Count() != ids.Count || ids.Any(id => id.Length == 0 || id.StartsWith("media.", StringComparison.Ordinal) || id.StartsWith("volume.", StringComparison.Ordinal))) return false;
         if (keys.Count(k => k.Action.Kind == ActionKind.Media) > 1 || keys.Count(k => k.Action.Kind == ActionKind.System) > 1) return false;
         return profile.Pages.All(page => page.Keys.Select((key, i) =>
             key.Inside(profile.Columns, profile.Rows) && !page.Keys.Take(i).Any(other => other.Overlaps(key))).All(ok => ok));
@@ -166,6 +167,8 @@ public static class Profiles
     public static Command? CommandFor(this Profile profile, string id)
     {
         if (MediaCommands.FromId(id) is { } media) return new Command(Media: media);
+        if (id == VolumeButtons.Up) return new Command(Action: KeyAction.VolumeUp);
+        if (id == VolumeButtons.Down) return new Command(Action: KeyAction.VolumeDown);
         return profile.AllKeys().FirstOrDefault(k => k.Id == id) is { } key ? new Command(Action: key.Action) : null;
     }
 

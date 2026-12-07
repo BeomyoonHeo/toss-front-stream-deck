@@ -33,6 +33,9 @@ public class CodecTests
         Same(new Outgoing.EditResult(true, null), "handler/edit_result.json");
         Same(new Outgoing.EditResult(false, "stale"), "handler/edit_result_stale.json");
         Same(new Outgoing.LayoutMessage(new Layout(0, 3, 5, "vfd", [[new LayoutKey("system", 0, 0, 3, 2, system: true)]]), "c3d9"), "handler/layout_system.json");
+        Same(new Outgoing.LayoutMessage(new Layout(0, 3, 5, "vfd", [[
+            new LayoutKey("volume", 1, 1, 1, 1, false, new Appearance(Label: "볼륨", Value: "--", On: false, Level: 0), Volume: true),
+        ]]), "e5a1"), "handler/layout_volume.json");
         Same(new Outgoing.StatsMessage([
             new Stat("cpu", "CPU", "12%", 0.12),
             new Stat("temperature", "온도", "51°C", 0.51),
@@ -80,6 +83,7 @@ public class CodecTests
             [new Placement("memory", 0, 0)],
         ]), Read("app/edit.json"));
         Assert.Equal<Incoming?>(new Incoming.Rotate(true), Read("app/rotate.json"));
+        Assert.Equal<Incoming?>(new Incoming.Volume(0.52), Read("app/volume.json"));
         Assert.Equal<Incoming?>(new Incoming.Mirror(new MirrorRequest.Sources()), Read("app/mirror_sources.json"));
         Assert.Equal<Incoming?>(new Incoming.Mirror(new MirrorRequest.Start(1, "display:1", 1280)), Read("app/mirror_start.json"));
         Assert.Equal<Incoming?>(new Incoming.Mirror(new MirrorRequest.Ack(1, 0)), Read("app/mirror_ack.json"));

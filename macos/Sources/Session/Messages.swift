@@ -109,6 +109,8 @@ enum Incoming: Equatable, Sendable {
     case editing(active: Bool)
     case edit(base: String, pages: [[Placement]])
     case rotate(landscape: Bool)
+    /// 볼륨 위젯 조절 창의 막대 값 (0...1)
+    case volume(level: Double)
     case mirror(MirrorRequest)
     case pong
     case error(code: String, message: String)

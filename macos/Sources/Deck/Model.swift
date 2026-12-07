@@ -69,8 +69,11 @@ public enum MediaButtons: String, Codable, Sendable, CaseIterable {
 public enum Action: Codable, Equatable, Sendable {
     /// 앱 번들 경로
     case app(path: String)
-    /// 볼륨 값을 보여 주고, 누르면 음소거를 전환한다.
+    /// 볼륨 위젯 (규격의 '볼륨 위젯'). 소리 크기를 보여 주고, 음소거·−·+ 단추와 조절 창의 막대로 바꾼다.
+    /// 위젯 id 로 누르면 음소거를 전환한다.
     case volume
+    /// 예전 볼륨 작게·크게 키. 새로 놓지는 않지만 이미 놓인 키는 그대로 쓴다.
+    /// 볼륨 위젯의 −·+ 단추([VolumeButton])도 이 동작이다.
     case volumeUp
     case volumeDown
     /// 마이크가 켜져 있는지 보여 주고, 누르면 입력 음소거를 전환한다.
@@ -121,6 +124,12 @@ public enum MediaCommand: String, Sendable, CaseIterable {
     case previous = "media.prev"
     case toggle = "media.toggle"
     case next = "media.next"
+}
+
+/// 볼륨 위젯의 −·+ 단추. 규격의 예약된 id 다.
+public enum VolumeButton: String, Sendable, CaseIterable {
+    case down = "volume.down"
+    case up = "volume.up"
 }
 
 /// 누름이 뜻하는 것
@@ -185,6 +194,8 @@ public struct LayoutKey: Equatable, Sendable {
     public var media: Bool
     /// 시스템 위젯이면 true. 모양 값을 넣지 않는다.
     public var system: Bool
+    /// 볼륨 위젯이면 true. 모양 값은 보통 키처럼 넣는다.
+    public var volume: Bool
     public var x: Int
     public var y: Int
     public var w: Int
@@ -193,10 +204,11 @@ public struct LayoutKey: Equatable, Sendable {
     /// 음악 위젯의 재생 버튼 크기. nil 이면 크게다.
     public var buttons: MediaButtons?
 
-    public init(id: String, media: Bool = false, system: Bool = false, x: Int, y: Int, w: Int = 1, h: Int = 1, appearance: Appearance = Appearance(), buttons: MediaButtons? = nil) {
+    public init(id: String, media: Bool = false, system: Bool = false, volume: Bool = false, x: Int, y: Int, w: Int = 1, h: Int = 1, appearance: Appearance = Appearance(), buttons: MediaButtons? = nil) {
         self.id = id
         self.media = media
         self.system = system
+        self.volume = volume
         self.x = x
         self.y = y
         self.w = w

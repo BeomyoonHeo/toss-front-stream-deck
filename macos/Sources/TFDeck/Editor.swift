@@ -21,12 +21,15 @@ struct WidgetInfo: Identifiable {
     let action: Action
     let does: String
     let short: String
+    /// 목록에 보이는지. 볼륨 작게·크게는 볼륨 위젯에 합쳐져 새로 놓지 않지만, 이미 놓인 키의 설명은 보여 준다.
+    var listed = true
     var id: String { action.defaultLabel }
 
     static let all: [WidgetInfo] = [
-        WidgetInfo(action: .volume, does: "누르면 소리를 끄고 켜요. 꺼져 있으면 불이 들어와요.", short: "지금 볼륨을 보여 주고, 누르면 소리를 꺼요"),
-        WidgetInfo(action: .volumeDown, does: "누를 때마다 볼륨이 한 칸씩 작아져요.", short: "누를 때마다 한 칸씩"),
-        WidgetInfo(action: .volumeUp, does: "누를 때마다 볼륨이 한 칸씩 커져요.", short: "누를 때마다 한 칸씩"),
+        WidgetInfo(action: .volume, does: "Mac 소리 크기를 보여 주고 바꿔요. 1×1 은 누르면 옆에 조절 창이 떠서 막대와 −·+ 로 바꿔요. 크게 놓으면 위젯 안에 −·+ 단추가 생기고, 넓으면 음소거 단추도 생겨요. 소리가 꺼져 있으면 불이 들어와요.",
+                   short: "소리 크기를 보여 주고, 막대와 −·+ 로 바꿔요"),
+        WidgetInfo(action: .volumeDown, does: "누를 때마다 볼륨이 한 칸씩 작아져요. 새로 놓을 수 없는 예전 키예요. 볼륨 위젯의 − 단추가 같은 일을 해요.", short: "누를 때마다 한 칸씩", listed: false),
+        WidgetInfo(action: .volumeUp, does: "누를 때마다 볼륨이 한 칸씩 커져요. 새로 놓을 수 없는 예전 키예요. 볼륨 위젯의 + 단추가 같은 일을 해요.", short: "누를 때마다 한 칸씩", listed: false),
         WidgetInfo(action: .mic, does: "누르면 마이크를 끄고 켜요. 켜져 있으면 불이 들어와요.", short: "누르면 마이크를 끄고 켜요"),
         WidgetInfo(action: .system, does: "CPU·메모리·GPU·온도·프레임·팬·전력·네트워크·디스크·배터리 가운데 이 Mac에서 읽을 수 있는 것을 1초마다 작은 칸으로 보여 줘요. 클수록 많이 보여요. 눌러도 아무 일도 없어요. 하나만 놓을 수 있어요.",
                    short: "CPU·메모리·온도 같은 Mac 상태를 칸으로 보여 줘요"),
@@ -34,6 +37,9 @@ struct WidgetInfo: Identifiable {
     ]
 
     static func of(_ action: Action) -> WidgetInfo? { all.first { $0.action == action } }
+
+    /// 왼쪽 목록과 빈칸 고르기에 보이는 위젯
+    static var listed: [WidgetInfo] { all.filter(\.listed) }
 
     /// 목록과 키 정보에 쓰는 기호. 음악 위젯과 시스템 위젯은 덱에서 아이콘이 없어 따로 정한다.
     var symbol: String {

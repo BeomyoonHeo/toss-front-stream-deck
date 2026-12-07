@@ -115,6 +115,9 @@ public sealed class Handlers
     /// <summary>덱 메뉴에서 세로·가로를 바꿨다. 바꿨으면 outbound 의 <see cref="Outbound.ContentOut"/> 로 새 배치를 보낸다.</summary>
     public Action<bool> Rotate { get; set; } = _ => { };
 
+    /// <summary>볼륨 위젯 조절 창의 막대로 정한 소리 크기 (0~1). 끄는 동안 여러 번 온다.</summary>
+    public Action<double> Volume { get; set; } = _ => { };
+
     /// <summary>ping 을 보내고 pong 을 받기까지 걸린 시간</summary>
     public Action<TimeSpan> Pong { get; set; } = _ => { };
 
@@ -338,6 +341,9 @@ public sealed class DeckSession
                     }
                     case Incoming.Rotate { Landscape: var landscape }:
                         handlers.Rotate(landscape);
+                        break;
+                    case Incoming.Volume { Level: var level }:
+                        handlers.Volume(level);
                         break;
                     case Incoming.Mirror { Request: var request }:
                         handlers.Mirror(request);

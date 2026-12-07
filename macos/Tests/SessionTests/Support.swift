@@ -53,6 +53,11 @@ let exampleMedia = MediaInfo(
     playing: true, positionMs: 63000, durationMs: 215000
 )
 
+/// handler/layout_volume.json 과 같은 값
+let volumeLayout = Layout(rotation: 0, columns: 3, rows: 5, theme: "vfd", pages: [[
+    LayoutKey(id: "volume", volume: true, x: 1, y: 1, appearance: Appearance(label: "볼륨", value: "--", on: false, level: 0)),
+]])
+
 /// handler/layout_system.json, handler/stats.json 과 같은 값
 let systemLayout = Layout(rotation: 0, columns: 3, rows: 5, theme: "vfd", pages: [[LayoutKey(id: "system", system: true, x: 0, y: 0, w: 3, h: 2)]])
 let exampleStats = [

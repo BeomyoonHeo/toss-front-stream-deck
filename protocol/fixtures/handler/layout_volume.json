@@ -1,0 +1,26 @@
+{
+  "type": "layout",
+  "hash": "e5a1",
+  "rotation": 0,
+  "columns": 3,
+  "rows": 5,
+  "theme": "vfd",
+  "pages": [
+    {
+      "keys": [
+        {
+          "id": "volume",
+          "kind": "volume",
+          "x": 1,
+          "y": 1,
+          "w": 1,
+          "h": 1,
+          "label": "볼륨",
+          "value": "--",
+          "on": false,
+          "level": 0
+        }
+      ]
+    }
+  ]
+}

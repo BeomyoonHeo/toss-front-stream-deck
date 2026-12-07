@@ -94,6 +94,8 @@ enum Codec {
             return .edit(base: try o.string("base"), pages: pages)
         case "rotate":
             return .rotate(landscape: try o.bool("landscape"))
+        case "volume":
+            return .volume(level: min(1, max(0, try o.double("level"))))
         case "mirror_sources":
             return .mirror(.sources)
         case "mirror_start":
@@ -128,6 +130,7 @@ enum Codec {
                     if key.media { k["kind"] = "media" }
                     if let buttons = key.buttons, buttons != .large { k["buttons"] = buttons.rawValue }
                     if key.system { k["kind"] = "system" }
+                    if key.volume { k["kind"] = "volume" }
                     return k
                 }]
             },

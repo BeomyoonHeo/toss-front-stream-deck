@@ -37,8 +37,12 @@ extension Action {
     /// layout 에 넣는 기본 모양. 연결 직후와 끊긴 동안 이 모양으로 보인다.
     func base(label: String?, icon hash: String?) -> Appearance {
         var look = Appearance(icon: hash, label: label ?? defaultLabel)
-        // 앱 아이콘만 원래 색으로 그린다. 기호 아이콘은 테마 글자색으로 칠한다.
-        if case .app = self {} else { look.tint = true }
+        // 앱 아이콘만 원래 색으로 그린다. 기호 아이콘은 테마 글자색으로 칠한다. 볼륨 위젯은 스피커를 덱이 그린다.
+        switch self {
+        case .app: break
+        case .volume: look.icon = nil
+        default: look.tint = true
+        }
         switch self {
         case .volume:
             look.value = "--"
@@ -82,8 +86,8 @@ private func percent(_ fraction: Double) -> String {
 extension Profile {
     public var keys: [Key] { pages.flatMap(\.keys) }
 
-    /// 아이콘으로 그려야 하는 것 전부
-    public var iconSources: Set<IconSource> { Set(keys.compactMap(\.action.icon)) }
+    /// 아이콘으로 그려야 하는 것 전부. 볼륨 위젯은 스피커를 덱이 그리므로 빠진다.
+    public var iconSources: Set<IconSource> { Set(keys.filter { $0.action != .volume }.compactMap(\.action.icon)) }
 
     /// 덱에 보낼 layout. [iconHash] 는 아이콘 이미지의 해시를 돌려주고, 아직 없으면 nil 이다.
     public func layout(iconHash: (IconSource) -> String?) -> Layout {
@@ -100,6 +104,9 @@ extension Profile {
                     if key.action == .system {
                         return LayoutKey(id: key.id, system: true, x: key.x, y: key.y, w: key.w, h: key.h)
                     }
+                    if key.action == .volume {
+                        return LayoutKey(id: key.id, volume: true, x: key.x, y: key.y, w: key.w, h: key.h, appearance: key.action.base(label: key.label, icon: nil))
+                    }
                     let look = key.action.base(label: key.label, icon: key.action.icon.flatMap(iconHash))
                     return LayoutKey(id: key.id, x: key.x, y: key.y, w: key.w, h: key.h, appearance: look)
                 }
@@ -109,11 +116,11 @@ extension Profile {
     }
 
     /// 덱에 보낼 수 있는 프로필인가. 규격의 layout 조건과 같다: 방향은 0·90·180·270, 칸 수와 쪽은 하나 이상,
-    /// id 는 비지 않고 하나뿐이며 `media.` 로 시작하지 않는다. 음악 위젯과 시스템 위젯은 하나까지, 키는 칸 안에 있고 같은 쪽에서 겹치지 않는다.
+    /// id 는 비지 않고 하나뿐이며 `media.`·`volume.` 로 시작하지 않는다. 음악 위젯과 시스템 위젯은 하나까지, 키는 칸 안에 있고 같은 쪽에서 겹치지 않는다.
     public var isValid: Bool {
         guard [0, 90, 180, 270].contains(rotation), columns >= 1, rows >= 1, !pages.isEmpty else { return false }
         let ids = keys.map(\.id)
-        guard Set(ids).count == ids.count, !ids.contains(where: { $0.isEmpty || $0.hasPrefix("media.") }),
+        guard Set(ids).count == ids.count, !ids.contains(where: { $0.isEmpty || $0.hasPrefix("media.") || $0.hasPrefix("volume.") }),
               keys.filter({ $0.action == .media }).count <= 1, keys.filter({ $0.action == .system }).count <= 1
         else { return false }
         return pages.allSatisfy { page in
@@ -126,6 +133,7 @@ extension Profile {
     /// 덱에서 누른 id 가 뜻하는 것. 모르는 id 면 nil 이다.
     public func command(for id: String) -> Command? {
         if let media = MediaCommand(rawValue: id) { return .media(media) }
+        if let button = VolumeButton(rawValue: id) { return .action(button == .up ? .volumeUp : .volumeDown) }
         return keys.first { $0.id == id }.map { .action($0.action) }
     }
 

@@ -202,7 +202,7 @@ public sealed class LibraryView : DockPanel
     private void Widgets(string query)
     {
         list.Children.Add(Section("PC 상태와 조작"));
-        foreach (var widget in WidgetInfo.All.Where(w => query.Length == 0 || w.Action.DefaultLabel().Contains(query, StringComparison.CurrentCultureIgnoreCase)))
+        foreach (var widget in WidgetInfo.ListedOnes.Where(w => query.Length == 0 || w.Action.DefaultLabel().Contains(query, StringComparison.CurrentCultureIgnoreCase)))
         {
             var size = WidgetInfo.Size(widget.Action);
             var name = Ui.HStack(4, Ui.Text(widget.Action.DefaultLabel()), size != (1, 1) ? Ui.Text($"{size.W}×{size.H}", 11).Secondary() : null);

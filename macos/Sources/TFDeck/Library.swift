@@ -108,7 +108,7 @@ struct LibraryView: View {
     private var widgets: some View {
         let q = query.trimmingCharacters(in: .whitespaces)
         Section("Mac 상태와 조작") {
-            ForEach(WidgetInfo.all.filter { q.isEmpty || $0.action.defaultLabel.localizedCaseInsensitiveContains(q) }) { widget in
+            ForEach(WidgetInfo.listed.filter { q.isEmpty || $0.action.defaultLabel.localizedCaseInsensitiveContains(q) }) { widget in
                 WidgetRow(widget: widget, onDeck: editor.keys.contains { $0.action == widget.action })
             }
         }
