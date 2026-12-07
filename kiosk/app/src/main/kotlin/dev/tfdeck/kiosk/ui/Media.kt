@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.min
+import dev.tfdeck.kiosk.deck.Buttons
 import dev.tfdeck.kiosk.deck.MediaSession
 import dev.tfdeck.kiosk.ui.theme.Depth
 import dev.tfdeck.kiosk.ui.theme.Glow
@@ -55,52 +56,65 @@ import kotlin.math.min
 private val Gap = 10.dp
 
 /**
+ * 재생 버튼 크기 (규격의 음악 위젯 `buttons` 표). 두 줄 이상이면 버튼 줄 높이가 [row] 이고 칸 높이의 [rowShare] 를 넘지 않는다.
+ * 한 줄이면 버튼 너비가 칸 너비의 [width] 배다.
+ */
+private class ButtonSize(val row: Dp, val rowShare: Float, val width: Float, val icon: Dp)
+
+private fun Buttons.size() = when (this) {
+    Buttons.LARGE -> ButtonSize(56.dp, .55f, 1f, 26.dp)
+    Buttons.MEDIUM -> ButtonSize(44.dp, .42f, .72f, 22.dp)
+    Buttons.SMALL -> ButtonSize(32.dp, .3f, .5f, 18.dp)
+}
+
+/**
  * 음악 위젯. 크기에 따라 보이는 것이 다르다 (규격의 '음악 위젯').
  * 1×1 은 재생/정지 키, 한 줄이면 표시창 옆에 재생 키(너비 5 이상이면 이전·다음도),
- * 두 줄 이상이면 표시창 아래에 재생 키 줄(너비 2 이상이면 이전·다음도)이다.
+ * 두 줄 이상이면 표시창 아래에 재생 키 줄(너비 2 이상이면 이전·다음도)이다. 재생 키 크기는 [buttons] 로 정한다.
  * 재생 중인 음악이 없으면 키를 흐리게 그리지만 누를 수는 있다.
  */
 @Composable
-internal fun MediaWidget(media: MediaSession?, w: Int, h: Int, cellWidth: Dp, cellHeight: Dp, enabled: Boolean, revision: Int, onPress: (String) -> Unit, modifier: Modifier) {
+internal fun MediaWidget(media: MediaSession?, w: Int, h: Int, buttons: Buttons, cellWidth: Dp, cellHeight: Dp, enabled: Boolean, revision: Int, onPress: (String) -> Unit, modifier: Modifier) {
     val dim = media == null
+    val size = buttons.size()
     if (w == 1 && h == 1) {
-        Box(modifier) { Toggle(media, enabled, dim, onPress, Modifier.fillMaxSize()) }
+        Box(modifier) { Toggle(media, size.icon, enabled, dim, onPress, Modifier.fillMaxSize()) }
     } else if (h >= 2) {
         Column(modifier, Arrangement.spacedBy(12.dp)) {
             MediaWindow(media, revision, Modifier.fillMaxWidth().weight(1f))
-            Row(Modifier.fillMaxWidth().height(min(56.dp, cellHeight * .55f)), Arrangement.spacedBy(Gap)) {
-                TransportKeys(media, all = w >= 2, enabled, dim, onPress, Modifier.weight(1f).fillMaxHeight())
+            Row(Modifier.fillMaxWidth().height(min(size.row, cellHeight * size.rowShare)), Arrangement.spacedBy(Gap)) {
+                TransportKeys(media, all = w >= 2, size.icon, enabled, dim, onPress, Modifier.weight(1f).fillMaxHeight())
             }
         }
     } else {
         Row(modifier, Arrangement.spacedBy(Gap)) {
             MediaWindow(media, revision, Modifier.weight(1f).fillMaxHeight())
-            TransportKeys(media, all = w >= 5, enabled, dim, onPress, Modifier.width(cellWidth).fillMaxHeight())
+            TransportKeys(media, all = w >= 5, size.icon, enabled, dim, onPress, Modifier.width(cellWidth * size.width).fillMaxHeight())
         }
     }
 }
 
 @Composable
-private fun TransportKeys(media: MediaSession?, all: Boolean, enabled: Boolean, dim: Boolean, onPress: (String) -> Unit, modifier: Modifier) {
+private fun TransportKeys(media: MediaSession?, all: Boolean, icon: Dp, enabled: Boolean, dim: Boolean, onPress: (String) -> Unit, modifier: Modifier) {
     // 음악이 생기면 흐렸던 키가 서서히 밝아진다
     val alpha by animateFloatAsState(if (dim) .4f else 1f, Motion.fade(), label = "dim")
     if (all) {
-        KeyFrame(modifier.alpha(alpha), { onPress("media.prev") }, enabled = enabled, description = "이전 곡") { TransportIcon(TransportGlyph.PREVIOUS, it.color, it.iconGlow) }
+        KeyFrame(modifier.alpha(alpha), { onPress("media.prev") }, enabled = enabled, description = "이전 곡") { TransportIcon(TransportGlyph.PREVIOUS, it.color, it.iconGlow, icon) }
     }
-    Toggle(media, enabled, dim, onPress, modifier)
+    Toggle(media, icon, enabled, dim, onPress, modifier)
     if (all) {
-        KeyFrame(modifier.alpha(alpha), { onPress("media.next") }, enabled = enabled, description = "다음 곡") { TransportIcon(TransportGlyph.NEXT, it.color, it.iconGlow) }
+        KeyFrame(modifier.alpha(alpha), { onPress("media.next") }, enabled = enabled, description = "다음 곡") { TransportIcon(TransportGlyph.NEXT, it.color, it.iconGlow, icon) }
     }
 }
 
 @Composable
-private fun Toggle(media: MediaSession?, enabled: Boolean, dim: Boolean, onPress: (String) -> Unit, modifier: Modifier) {
+private fun Toggle(media: MediaSession?, icon: Dp, enabled: Boolean, dim: Boolean, onPress: (String) -> Unit, modifier: Modifier) {
     val playing = media?.playing == true
     val alpha by animateFloatAsState(if (dim) .4f else 1f, Motion.fade(), label = "dim")
     KeyFrame(modifier.alpha(alpha), { onPress("media.toggle") }, enabled = enabled, description = if (playing) "일시정지" else "재생") { ink ->
         // 재생과 일시정지 모양이 작아졌다 커지며 바뀐다
         AnimatedContent(playing, transitionSpec = { swap() }, label = "toggle") {
-            TransportIcon(if (it) TransportGlyph.PAUSE else TransportGlyph.PLAY, ink.color, ink.iconGlow)
+            TransportIcon(if (it) TransportGlyph.PAUSE else TransportGlyph.PLAY, ink.color, ink.iconGlow, icon)
         }
     }
 }

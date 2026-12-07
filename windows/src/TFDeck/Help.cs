@@ -149,6 +149,7 @@ public sealed record HelpArticle(string Id, HelpGroup Group, string Glyph, strin
             ]),
             new HelpBlock.Bullets(
                 "시스템 위젯은 너비가 1칸이면 키 한 칸에 두 개씩 위아래로, 2칸 이상이면 한 줄에 여러 개(2칸 3개, 3칸 5개)를 보여 줘요.",
+                "음악 위젯을 누르면 뜨는 창에서 재생 버튼 크기(크게·보통·작게)를 골라요. 줄이면 곡 정보 창이 커져요.",
                 "예전의 CPU·메모리 키는 시스템 위젯 하나로 바뀌었어요. 둘이 나란히 있었으면 두 칸을 차지해요.",
                 "온도·팬·전력·프레임은 Windows에서는 보여 주지 않아요. 관리자 권한 없이 읽을 방법이 없어서예요."),
         ], ["keys", "t-music"]),

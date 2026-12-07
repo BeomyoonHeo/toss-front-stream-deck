@@ -88,8 +88,9 @@ private struct StoredKey: Decodable {
     var y: Int
     var w: Int
     var h: Int
+    var buttons: MediaButtons?
 
-    var key: Key { Key(id: id, label: label, action: action.action, x: x, y: y, w: w, h: h) }
+    var key: Key { Key(id: id, label: label, action: action.action, x: x, y: y, w: w, h: h, buttons: buttons) }
 }
 
 /// 키의 동작. 예전 CPU·메모리 키(`{"cpu":{}}`, `{"memory":{}}`)는 시스템 위젯으로 읽는다.

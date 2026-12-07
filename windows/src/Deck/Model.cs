@@ -27,10 +27,14 @@ public sealed record Page(ValueList<Key> Keys);
 
 /// <param name="Id">덱이 누름을 알릴 때 쓰는 id. <c>media.</c> 로 시작하면 안 된다.</param>
 /// <param name="Label">null 이면 동작에 맞는 기본 이름을 쓴다.</param>
-public sealed record Key(string Id, KeyAction Action, int X, int Y, int W = 1, int H = 1, string? Label = null) : IPlaced
+/// <param name="Buttons">음악 위젯의 재생 버튼 크기. null 이면 크게다.</param>
+public sealed record Key(string Id, KeyAction Action, int X, int Y, int W = 1, int H = 1, string? Label = null, MediaButtons? Buttons = null) : IPlaced
 {
     IPlaced IPlaced.At(int x, int y, int w, int h) => this with { X = x, Y = y, W = w, H = h };
 }
+
+/// <summary>음악 위젯의 재생 버튼 크기 (규격의 <c>buttons</c>). JSON 으로는 <c>"large"</c>, <c>"medium"</c>, <c>"small"</c> 이다.</summary>
+public enum MediaButtons { Large, Medium, Small }
 
 public enum ActionKind
 {
@@ -131,10 +135,11 @@ public sealed record Layout(int Rotation, int Columns, int Rows, string? Theme, 
 
 /// <param name="Media">음악 위젯이면 true. 모양 값을 넣지 않는다.</param>
 /// <param name="System">시스템 위젯이면 true. 모양 값을 넣지 않는다.</param>
-public sealed record LayoutKey(string Id, int X, int Y, int W, int H, bool Media, Appearance Appearance, bool System = false)
+/// <param name="Buttons">음악 위젯의 재생 버튼 크기. null 이면 크게다.</param>
+public sealed record LayoutKey(string Id, int X, int Y, int W, int H, bool Media, Appearance Appearance, bool System = false, MediaButtons? Buttons = null)
 {
-    public LayoutKey(string id, int x, int y, int w = 1, int h = 1, bool media = false, bool system = false)
-        : this(id, x, y, w, h, media, new Appearance(), system) { }
+    public LayoutKey(string id, int x, int y, int w = 1, int h = 1, bool media = false, bool system = false, MediaButtons? buttons = null)
+        : this(id, x, y, w, h, media, new Appearance(), system, buttons) { }
 }
 
 /// <summary>덱에서 편집한 키 하나의 자리와 크기 (규격의 <c>edit</c>)</summary>

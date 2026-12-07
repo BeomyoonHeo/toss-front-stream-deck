@@ -95,7 +95,7 @@ extension Profile {
             pages: pages.map { page in
                 page.keys.sorted(by: readingOrder).map { key in
                     if key.action == .media {
-                        return LayoutKey(id: key.id, media: true, x: key.x, y: key.y, w: key.w, h: key.h)
+                        return LayoutKey(id: key.id, media: true, x: key.x, y: key.y, w: key.w, h: key.h, buttons: key.buttons)
                     }
                     if key.action == .system {
                         return LayoutKey(id: key.id, system: true, x: key.x, y: key.y, w: key.w, h: key.h)

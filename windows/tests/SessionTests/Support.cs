@@ -107,7 +107,7 @@ internal static class Examples
                 new LayoutKey("volume", 1, 0, 2, 1, false, new Appearance(Icon: Icon(1), Tint: true, Label: "볼륨", Value: "--", Level: 0)),
                 new LayoutKey("mute", 0, 1, 1, 1, false, new Appearance(Label: "음소거", On: false)),
                 new LayoutKey("cpu", 1, 1, 1, 1, false, new Appearance(Label: "CPU")),
-                new LayoutKey("music", 0, 3, 3, 2, media: true),
+                new LayoutKey("music", 0, 3, 3, 2, media: true, buttons: MediaButtons.Small),
             ],
             [new LayoutKey("memory", 0, 0, 1, 1, false, new Appearance(Label: "메모리"))],
         ], new IdleSetting(300, new IdleFile((string)file["hash"]!, IdleKind.Image, (int)file["size"]!)));

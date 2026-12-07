@@ -51,11 +51,16 @@ data class Key(
     /** null 은 보통 키, [MEDIA] 는 음악 위젯, [SYSTEM] 은 시스템 위젯. 모르는 값이면 그리지 않고 자리만 차지한다. */
     val kind: String? = null,
     val base: Appearance = Appearance(),
+    /** 음악 위젯의 재생 버튼 크기. 다른 키에서는 쓰지 않는다. */
+    val buttons: Buttons = Buttons.LARGE,
 ) {
     infix fun overlaps(o: Key) = x < o.x + o.w && o.x < x + w && y < o.y + o.h && o.y < y + h
 
     fun inside(columns: Int, rows: Int) = x >= 0 && y >= 0 && w >= 1 && h >= 1 && x + w <= columns && y + h <= rows
 }
+
+/** 음악 위젯의 재생 버튼 크기 (규격의 `buttons`) */
+enum class Buttons { LARGE, MEDIUM, SMALL }
 
 /** 읽는 순서: 위에서 아래로, 같은 줄이면 왼쪽에서 오른쪽으로 */
 val Reading: Comparator<Key> = compareBy({ it.y }, { it.x })

@@ -465,6 +465,10 @@ public sealed class Editor : Observable
         if (first) Commit(Change); else Apply(Change(Profile));
     }
 
+    /// <summary>음악 위젯의 재생 버튼 크기. 크게는 저장하지 않는다(기본값).</summary>
+    public void SetButtons(string id, MediaButtons buttons) =>
+        Commit(p => Updating(p, id, k => k with { Buttons = buttons == MediaButtons.Large ? null : buttons }));
+
     public void ReplaceApp(string id, string path, string name)
     {
         Commit("다른 앱으로 바꿨어요", p => Updating(p, id, k => k with { Action = KeyAction.App(path), Label = name }));

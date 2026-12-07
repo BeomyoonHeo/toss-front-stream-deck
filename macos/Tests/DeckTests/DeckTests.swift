@@ -205,6 +205,14 @@ func systemLayout() {
     #expect(p.layout { _ in "hash" }.pages == [[LayoutKey(id: "system", system: true, x: 0, y: 0, w: 3, h: 2)]])
 }
 
+@Test("음악 위젯의 재생 버튼 크기는 저장한 뒤 그대로 읽고, layout 에 들어가며, 덱에서 옮겨도 남는다")
+func mediaButtons() throws {
+    let p = Profile(pages: [Page(keys: [Key(id: "music", action: .media, x: 0, y: 0, w: 3, h: 2, buttons: .medium)])])
+    #expect(try JSONDecoder().decode(Profile.self, from: JSONEncoder().encode(p)) == p)
+    #expect(p.layout { _ in nil }.pages == [[LayoutKey(id: "music", media: true, x: 0, y: 0, w: 3, h: 2, buttons: .medium)]])
+    #expect(p.applying([[Placement(id: "music", x: 0, y: 1, w: 2, h: 1)]])?.keys.single?.buttons == .medium)
+}
+
 private extension Array {
     var single: Element? { count == 1 ? first : nil }
 }

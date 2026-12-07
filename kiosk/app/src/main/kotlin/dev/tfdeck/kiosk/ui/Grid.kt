@@ -377,7 +377,7 @@ internal fun edge(at: Float, last: Int): Float = when {
 private fun Item(state: DeckState, layout: Layout, k: Key, index: Int, compact: Boolean, cellWidth: Dp, cellHeight: Dp, enabled: Boolean, onPress: (String) -> Unit) {
     when {
         k.kind == null -> DeckKey(state.appearance(k), index, compact, k.w, k.h, enabled, state.assetRevision, { onPress(k.id) }, Modifier.fillMaxSize())
-        k.kind == MEDIA && k.id == layout.media?.id -> MediaWidget(state.media, k.w, k.h, cellWidth, cellHeight, enabled, state.assetRevision, onPress, Modifier.fillMaxSize())
+        k.kind == MEDIA && k.id == layout.media?.id -> MediaWidget(state.media, k.w, k.h, k.buttons, cellWidth, cellHeight, enabled, state.assetRevision, onPress, Modifier.fillMaxSize())
         k.kind == SYSTEM && k.id == layout.system?.id -> SystemWidget(state.stats, k.w, k.h, index, Modifier.fillMaxSize())
     }
 }

@@ -148,7 +148,7 @@ struct KeyContent: View {
 
     var body: some View {
         if shown.key.action == .media {
-            MediaWidget(theme: theme, type: type, media: media, w: shown.key.w, h: shown.key.h, cell: geometry.cell)
+            MediaWidget(theme: theme, type: type, media: media, w: shown.key.w, h: shown.key.h, buttons: shown.key.buttons ?? .large, cell: geometry.cell)
         } else if shown.key.action == .system {
             SystemWidget(theme: theme, type: type, stats: stats, w: shown.key.w, h: shown.key.h, index: shown.index)
         } else {
@@ -287,7 +287,17 @@ private struct MediaWidget: View {
     let media: MediaShown?
     let w: Int
     let h: Int
+    let buttons: MediaButtons
     let cell: CGSize
+
+    /// 재생 버튼 크기 (규격의 음악 위젯 `buttons` 표): 두 줄 이상일 때 버튼 줄 높이와 칸 높이에 대한 한도, 한 줄일 때 칸 너비에 대한 버튼 너비, 그림 크기
+    private var size: (row: CGFloat, rowShare: CGFloat, width: CGFloat, icon: CGFloat) {
+        switch buttons {
+        case .large: (56, 0.55, 1, 26)
+        case .medium: (44, 0.42, 0.72, 22)
+        case .small: (32, 0.3, 0.5, 18)
+        }
+    }
 
     var body: some View {
         if w == 1 && h == 1 {
@@ -295,12 +305,12 @@ private struct MediaWidget: View {
         } else if h >= 2 {
             VStack(spacing: 12) {
                 MediaWindow(theme: theme, type: type, media: media)
-                HStack(spacing: DeckSize.gap) { keys(all: w >= 2) }.frame(height: min(56, cell.height * 0.55))
+                HStack(spacing: DeckSize.gap) { keys(all: w >= 2) }.frame(height: min(size.row, cell.height * size.rowShare))
             }
         } else {
             HStack(spacing: DeckSize.gap) {
                 MediaWindow(theme: theme, type: type, media: media)
-                keys(all: w >= 5).frame(width: cell.width)
+                keys(all: w >= 5).frame(width: cell.width * size.width)
             }
         }
     }
@@ -322,7 +332,7 @@ private struct MediaWidget: View {
         }
         // 재생 중인 음악이 없으면 흐리게 그린다. 재생과 멈춤이 바뀌면 그림을 바꿔 보인다.
         return KeyFrame(theme: theme) { ink in
-            ZStack { TransportIcon(glyph: glyph, ink: ink).id(glyph) }
+            ZStack { TransportIcon(glyph: glyph, ink: ink, size: size.icon).id(glyph) }
         }
         .opacity(media == nil ? 0.4 : 1)
         .animation(.tfFade, value: glyph)

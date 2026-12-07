@@ -127,6 +127,17 @@ public class DeckTests
         Assert.Equal(Sample, JsonSerializer.Deserialize<Profile>(data, DeckJson.Options));
     }
 
+    [Fact(DisplayName = "음악 위젯의 재생 버튼 크기는 저장한 뒤 그대로 읽고, layout 에 들어가며, 덱에서 옮겨도 남는다")]
+    public void MediaButtonsKept()
+    {
+        var p = new Profile([new Page([new Key("music", KeyAction.Media, 0, 0, W: 3, H: 2, Buttons: MediaButtons.Medium)])]);
+        var data = JsonSerializer.SerializeToUtf8Bytes(p, DeckJson.Options);
+        Assert.Equal("medium", (string)JsonNode.Parse(data)!["pages"]![0]!["keys"]![0]!["buttons"]!);
+        Assert.Equal(p, JsonSerializer.Deserialize<Profile>(data, DeckJson.Options));
+        Assert.Equal(new LayoutKey("music", 0, 0, 3, 2, media: true, buttons: MediaButtons.Medium), p.ToLayout(_ => null).Pages[0][0]);
+        Assert.Equal(MediaButtons.Medium, p.Applying([[new Placement("music", 0, 1, 2, 1)]])!.AllKeys().Single().Buttons);
+    }
+
     [Fact(DisplayName = "대기 화면을 꺼도 설정은 남고, layout 에는 넣지 않는다. 켜짐 값이 없던 파일은 켜진 것으로 읽는다")]
     public void IdleOff()
     {

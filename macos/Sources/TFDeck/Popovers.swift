@@ -49,6 +49,17 @@ struct KeyPopover: View {
                         Text("세로 \(key.h)").monospacedDigit().rollingNumber(Double(key.h))
                     }
                 }
+                if key.action == .media {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("재생 버튼").font(.caption).foregroundStyle(.secondary)
+                        Picker("재생 버튼", selection: Binding(get: { key.buttons ?? .large }, set: { editor.setButtons(id, $0) })) {
+                            ForEach(MediaButtons.allCases, id: \.self) { Text($0.name).tag($0) }
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        Text("버튼을 줄이면 곡 정보 창이 커져요.").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
                 VStack(alignment: .leading, spacing: 8) {
                     if case .app = key.action {
                         let shown = editor.name(of: key)
@@ -168,4 +179,14 @@ struct PickerPopover: View {
 func objectParticle(_ word: String) -> String {
     guard let last = word.unicodeScalars.last, (0xAC00...0xD7A3).contains(last.value) else { return "을(를)" }
     return (last.value - 0xAC00) % 28 == 0 ? "를" : "을"
+}
+
+private extension MediaButtons {
+    var name: String {
+        switch self {
+        case .large: "크게"
+        case .medium: "보통"
+        case .small: "작게"
+        }
+    }
 }

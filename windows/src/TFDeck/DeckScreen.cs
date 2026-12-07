@@ -155,7 +155,7 @@ public sealed class DeckScreenView : Border
         var frame = new Size(r.Width, Math.Max(0, r.Height - 2));
         return shown.Key.Action.Kind switch
         {
-            ActionKind.Media => MediaWidget(theme, type, media, shown.Key.W, shown.Key.H, geometry.CellSize, frame),
+            ActionKind.Media => MediaWidget(theme, type, media, shown.Key.W, shown.Key.H, shown.Key.Buttons ?? MediaButtons.Large, geometry.CellSize, frame),
             ActionKind.System => SystemWidget(theme, type, stats, shown.Key.W, shown.Key.H, shown.Index, frame),
             _ => DeckDraw.KeyView(theme, type, shown.Look, shown.Icon, shown.Index, geometry.Compact, shown.Key.W, shown.Key.H),
         };
@@ -266,12 +266,19 @@ public sealed class DeckScreenView : Border
     /// <summary>
     /// 크기에 따라 보이는 것이 다르다 (규격의 '음악 위젯').
     /// 1×1 은 재생/정지 키, 한 줄이면 표시창 옆에 재생 키(너비 5 이상이면 이전·다음도),
-    /// 두 줄 이상이면 표시창 아래에 재생 키 줄(너비 2 이상이면 이전·다음도)이다.
+    /// 두 줄 이상이면 표시창 아래에 재생 키 줄(너비 2 이상이면 이전·다음도)이다. 재생 키 크기는 buttons 로 정한다.
     /// </summary>
-    private static UIElement MediaWidget(DeckTheme theme, DeckType type, MediaShown? media, int w, int h, Size cell, Size frame)
+    private static UIElement MediaWidget(DeckTheme theme, DeckType type, MediaShown? media, int w, int h, MediaButtons buttons, Size cell, Size frame)
     {
+        // 규격의 음악 위젯 buttons 표: 두 줄 이상일 때 버튼 줄 높이와 칸 높이에 대한 한도, 한 줄일 때 칸 너비에 대한 버튼 너비, 그림 크기
+        var (rowHeight, rowShare, widthShare, icon) = buttons switch
+        {
+            MediaButtons.Medium => (44.0, 0.42, 0.72, 22.0),
+            MediaButtons.Small => (32.0, 0.3, 0.5, 18.0),
+            _ => (56.0, 0.55, 1.0, 26.0),
+        };
         UIElement Transport(TransportGlyph glyph) =>
-            DeckDraw.KeyFrame(theme, ink => DeckDraw.Transport(glyph, ink)).With(k => k.Opacity = media is null ? 0.4 : 1);
+            DeckDraw.KeyFrame(theme, ink => DeckDraw.Transport(glyph, ink, icon)).With(k => k.Opacity = media is null ? 0.4 : 1);
         var toggle = media?.Info.Playing == true ? TransportGlyph.Pause : TransportGlyph.Play;
         UIElement[] Keys(bool all) => all
             ? [Transport(TransportGlyph.Previous), Transport(toggle), Transport(TransportGlyph.Next)]
@@ -280,14 +287,15 @@ public sealed class DeckScreenView : Border
         if (w == 1 && h == 1) return Transport(toggle);
         if (h >= 2)
         {
-            var keysHeight = Math.Min(56, cell.Height * 0.55);
+            var keysHeight = Math.Min(rowHeight, cell.Height * rowShare);
             var window = MediaWindow(theme, type, media, new Size(frame.Width, frame.Height - 12 - keysHeight));
             var row = Ui.Row(DeckSize.Gap, Keys(w >= 2).Select(k => Ui.Fill(k)).ToArray());
             return Ui.Column(12, Ui.Fill(window), (row, new GridLength(keysHeight)));
         }
         var keys = Keys(w >= 5);
-        var side = MediaWindow(theme, type, media, new Size(frame.Width - keys.Length * (DeckSize.Gap + cell.Width), frame.Height));
-        return Ui.Row(DeckSize.Gap, [Ui.Fill(side), .. keys.Select(k => Ui.Fixed(k, cell.Width))]);
+        var keyWidth = cell.Width * widthShare;
+        var side = MediaWindow(theme, type, media, new Size(frame.Width - keys.Length * (DeckSize.Gap + keyWidth), frame.Height));
+        return Ui.Row(DeckSize.Gap, [Ui.Fill(side), .. keys.Select(k => Ui.Fixed(k, keyWidth))]);
     }
 
     private static UIElement MediaWindow(DeckTheme theme, DeckType type, MediaShown? media, Size size)

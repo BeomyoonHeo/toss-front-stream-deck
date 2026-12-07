@@ -124,6 +124,7 @@ enum Codec {
                 ["keys": keys.map { key in
                     var k = fields(key.appearance).merging(["id": key.id, "x": key.x, "y": key.y, "w": key.w, "h": key.h]) { $1 }
                     if key.media { k["kind"] = "media" }
+                    if let buttons = key.buttons, buttons != .large { k["buttons"] = buttons.rawValue }
                     if key.system { k["kind"] = "system" }
                     return k
                 }]

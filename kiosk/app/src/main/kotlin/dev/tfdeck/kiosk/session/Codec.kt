@@ -1,6 +1,7 @@
 package dev.tfdeck.kiosk.session
 
 import dev.tfdeck.kiosk.deck.Appearance
+import dev.tfdeck.kiosk.deck.Buttons
 import dev.tfdeck.kiosk.deck.Field
 import dev.tfdeck.kiosk.deck.Idle
 import dev.tfdeck.kiosk.deck.IdleFile
@@ -163,6 +164,7 @@ object Codec {
                     key.need("x") { it.intOrNull }, key.need("y") { it.intOrNull },
                     key.need("w") { it.intOrNull }, key.need("h") { it.intOrNull },
                     key.string("kind"), appearance(key),
+                    Buttons.entries.firstOrNull { it.name.lowercase() == key.string("buttons") } ?: Buttons.LARGE,
                 )
                 // 칸을 벗어나거나, 앞에 나온 키와 겹치거나, id 가 이미 나온 키는 그리지 않는다
                 if (item.inside(columns, rows) && placed.none { it overlaps item } && ids.add(id)) placed += item

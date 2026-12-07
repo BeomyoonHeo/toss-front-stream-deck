@@ -37,7 +37,7 @@ let exampleLayout: Layout = {
             LayoutKey(id: "volume", x: 1, y: 0, w: 2, appearance: Appearance(icon: icon(1), tint: true, label: "볼륨", value: "--", level: 0)),
             LayoutKey(id: "mute", x: 0, y: 1, appearance: Appearance(label: "음소거", on: false)),
             LayoutKey(id: "cpu", x: 1, y: 1, appearance: Appearance(label: "CPU")),
-            LayoutKey(id: "music", media: true, x: 0, y: 3, w: 3, h: 2),
+            LayoutKey(id: "music", media: true, x: 0, y: 3, w: 3, h: 2, buttons: .small),
         ],
         [LayoutKey(id: "memory", x: 0, y: 0, appearance: Appearance(label: "메모리"))],
     ], idle: IdleSetting(afterS: 300, file: IdleFile(hash: file["hash"] as! String, kind: .image, size: file["size"] as! Int)))

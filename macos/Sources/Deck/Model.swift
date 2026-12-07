@@ -46,8 +46,10 @@ public struct Key: Codable, Equatable, Sendable, Identifiable, Placed {
     public var y: Int
     public var w: Int
     public var h: Int
+    /// 음악 위젯의 재생 버튼 크기. nil 이면 크게다.
+    public var buttons: MediaButtons?
 
-    public init(id: String, label: String? = nil, action: Action, x: Int, y: Int, w: Int = 1, h: Int = 1) {
+    public init(id: String, label: String? = nil, action: Action, x: Int, y: Int, w: Int = 1, h: Int = 1, buttons: MediaButtons? = nil) {
         self.id = id
         self.label = label
         self.action = action
@@ -55,7 +57,13 @@ public struct Key: Codable, Equatable, Sendable, Identifiable, Placed {
         self.y = y
         self.w = w
         self.h = h
+        self.buttons = buttons
     }
+}
+
+/// 음악 위젯의 재생 버튼 크기 (규격의 `buttons`)
+public enum MediaButtons: String, Codable, Sendable, CaseIterable {
+    case large, medium, small
 }
 
 public enum Action: Codable, Equatable, Sendable {
@@ -182,8 +190,10 @@ public struct LayoutKey: Equatable, Sendable {
     public var w: Int
     public var h: Int
     public var appearance: Appearance
+    /// 음악 위젯의 재생 버튼 크기. nil 이면 크게다.
+    public var buttons: MediaButtons?
 
-    public init(id: String, media: Bool = false, system: Bool = false, x: Int, y: Int, w: Int = 1, h: Int = 1, appearance: Appearance = Appearance()) {
+    public init(id: String, media: Bool = false, system: Bool = false, x: Int, y: Int, w: Int = 1, h: Int = 1, appearance: Appearance = Appearance(), buttons: MediaButtons? = nil) {
         self.id = id
         self.media = media
         self.system = system
@@ -192,6 +202,7 @@ public struct LayoutKey: Equatable, Sendable {
         self.w = w
         self.h = h
         self.appearance = appearance
+        self.buttons = buttons
     }
 }
 

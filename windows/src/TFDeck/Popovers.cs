@@ -23,6 +23,8 @@ public sealed class KeyPopover : Stack
     private readonly Button reset;
     private readonly Stepper width;
     private readonly Stepper height;
+    private readonly Segmented<MediaButtons> buttons;
+    private readonly Stack buttonsRow;
     private readonly TextBlock does = Ui.Note("");
     private readonly Button replace;
     private bool renamed;
@@ -50,11 +52,14 @@ public sealed class KeyPopover : Stack
         naming = Ui.VStack(4, Ui.Caption("덱에 보이는 이름"), Ui.Row(8, Ui.Fill(name), Ui.Auto(reset)));
         width = new Stepper(w => Resize(w, null));
         height = new Stepper(h => Resize(null, h));
+        buttons = new Segmented<MediaButtons>([(MediaButtons.Large, "크게"), (MediaButtons.Medium, "보통"), (MediaButtons.Small, "작게")], b => editor.SetButtons(id, b));
+        buttonsRow = Ui.VStack(6, Ui.Caption("재생 버튼"), buttons, Ui.Caption("버튼을 줄이면 곡 정보 창이 커져요."));
         replace = Ui.Button("다른 앱으로 바꾸기…", ChooseApp).With(b => b.FontSize = 13);
 
         Children.Add(Ui.Row(10, Ui.Auto(head), Ui.Fill(Ui.VStack(1, title, kind).With(s => s.VerticalAlignment = VerticalAlignment.Center))));
         Children.Add(naming);
         Children.Add(Ui.VStack(6, Ui.Caption("크기 (칸)"), width, height));
+        Children.Add(buttonsRow);
         Children.Add(Ui.VStack(8, does, replace));
         Children.Add(Ui.Divider());
         Children.Add(Ui.Row(8,
@@ -89,6 +94,8 @@ public sealed class KeyPopover : Stack
         reset.Visibility = key.Label is { } label && label != original ? Visibility.Visible : Visibility.Collapsed;
         width.Update($"가로 {key.W}", null, key.W, 1, Math.Max(1, p.Columns - key.X));
         height.Update($"세로 {key.H}", null, key.H, 1, Math.Max(1, p.Rows - key.Y));
+        buttonsRow.Visibility = key.Action.Kind == ActionKind.Media ? Visibility.Visible : Visibility.Collapsed;
+        buttons.Selected = key.Buttons ?? MediaButtons.Large;
         var shown = editor.Name(key);
         does.Text = app ? $"누르면 {shown}{Korean.ObjectParticle(shown)} 열어요. 이미 열려 있으면 앞으로 가져와요." : widget?.Does ?? "";
         replace.Visibility = app ? Visibility.Visible : Visibility.Collapsed;

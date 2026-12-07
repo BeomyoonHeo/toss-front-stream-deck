@@ -145,6 +145,7 @@ public static class Codec
                 {
                     var k = With(Fields(key.Appearance), ("id", key.Id), ("x", key.X), ("y", key.Y), ("w", key.W), ("h", key.H));
                     if (key.Media) k["kind"] = "media";
+                    if (key.Buttons is { } buttons && buttons != MediaButtons.Large) k["buttons"] = buttons.ToString().ToLowerInvariant();
                     if (key.System) k["kind"] = "system";
                     return k;
                 }).ToList(),

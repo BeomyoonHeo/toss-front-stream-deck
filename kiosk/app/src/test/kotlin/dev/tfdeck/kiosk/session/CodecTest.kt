@@ -1,6 +1,7 @@
 package dev.tfdeck.kiosk.session
 
 import dev.tfdeck.kiosk.deck.Appearance
+import dev.tfdeck.kiosk.deck.Buttons
 import dev.tfdeck.kiosk.deck.Field
 import dev.tfdeck.kiosk.deck.Idle
 import dev.tfdeck.kiosk.deck.IdleFile
@@ -59,7 +60,7 @@ class CodecTest {
         assertEquals(listOf("browser", "volume", "mute", "cpu", "music"), keys.map { it.id })
         assertEquals(Key("volume", 1, 0, 2, 1, base = Appearance(icon = keys[1].base.icon, tint = true, label = "볼륨", value = "--", level = 0f)), keys[1])
         assertEquals(false, keys[2].base.on)
-        assertEquals(Key("music", 0, 3, 3, 2, kind = MEDIA), keys[4])
+        assertEquals(Key("music", 0, 3, 3, 2, kind = MEDIA, buttons = Buttons.SMALL), keys[4])
         assertEquals(keys[4], layout.media)
         assertEquals(listOf("memory"), layout.pages[1].keys.map { it.id })
         assertEquals(2, layout.icons.size)
@@ -89,6 +90,17 @@ class CodecTest {
 
         assertEquals(listOf("a", "future", "b"), layout.pages.single().keys.map { it.id })
         assertNull(layout.idle)
+    }
+
+    @Test
+    fun `재생 버튼 크기가 없거나 모르는 값이면 크게로 읽는다`() {
+        fun buttons(field: String) = (
+            Codec.decode("""{"type":"layout","hash":"h","columns":3,"rows":2,"pages":[{"keys":[{"id":"m","kind":"media","x":0,"y":0,"w":3,"h":2$field}]}]}""".encodeToByteArray()) as LayoutMsg
+            ).layout.media!!.buttons
+
+        assertEquals(Buttons.LARGE, buttons(""))
+        assertEquals(Buttons.LARGE, buttons(",\"buttons\":\"huge\""))
+        assertEquals(Buttons.MEDIUM, buttons(",\"buttons\":\"medium\""))
     }
 
     @Test

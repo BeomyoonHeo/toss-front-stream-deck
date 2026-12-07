@@ -98,7 +98,7 @@ public static class Profiles
         profile.Theme,
         profile.Pages.Select(page => page.Keys.InReadingOrder().Select(key =>
         {
-            if (key.Action.Kind == ActionKind.Media) return new LayoutKey(key.Id, key.X, key.Y, key.W, key.H, media: true);
+            if (key.Action.Kind == ActionKind.Media) return new LayoutKey(key.Id, key.X, key.Y, key.W, key.H, media: true, buttons: key.Buttons);
             if (key.Action.Kind == ActionKind.System) return new LayoutKey(key.Id, key.X, key.Y, key.W, key.H, system: true);
             var icon = key.Action.Icon() is { } source ? iconHash(source) : null;
             return new LayoutKey(key.Id, key.X, key.Y, key.W, key.H, false, key.Action.Base(key.Label, icon));

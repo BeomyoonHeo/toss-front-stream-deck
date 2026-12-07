@@ -401,6 +401,17 @@ final class Editor {
         }
     }
 
+    /// 음악 위젯의 재생 버튼 크기. 크게는 저장하지 않는다(기본값).
+    func setButtons(_ id: String, _ buttons: MediaButtons) {
+        commit { p in
+            for i in p.pages.indices {
+                for j in p.pages[i].keys.indices where p.pages[i].keys[j].id == id {
+                    p.pages[i].keys[j].buttons = buttons == .large ? nil : buttons
+                }
+            }
+        }
+    }
+
     func replaceApp(_ id: String, with path: String) {
         commit("다른 앱으로 바꿨어요") { p in
             for i in p.pages.indices {
