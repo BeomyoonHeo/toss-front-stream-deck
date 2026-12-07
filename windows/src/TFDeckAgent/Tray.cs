@@ -1,16 +1,11 @@
-using System.IO;
 using System.Runtime.InteropServices;
-using System.Windows;
 using System.Windows.Interop;
-using System.Windows.Media;
-using System.Windows.Media.Imaging;
-using Microsoft.Win32;
 
 namespace TFDeck.Agent;
 
 /// <summary>
 /// 알림 영역(작업 표시줄 오른쪽)의 TF Deck 아이콘. 누르면 설정 앱을 열고, 오른쪽 클릭 메뉴에서 TF Deck 을 끝낸다.
-/// 일하는 쪽이 띄우므로 백그라운드가 떠 있는 동안만 보인다. 작업 표시줄이 밝으면 검게, 어두우면 희게 그린다.
+/// 일하는 쪽이 띄우므로 백그라운드가 떠 있는 동안만 보인다. 그림은 실행 파일의 앱 아이콘(windows/TFDeck.ico)이다.
 /// 일하는 쪽의 Dispatcher 스레드에서 만든다.
 /// </summary>
 internal sealed class Tray
@@ -24,7 +19,7 @@ internal sealed class Tray
     private readonly int taskbarCreated = RegisterWindowMessage("TaskbarCreated");
     private readonly Action open;
     private readonly Action quit;
-    private IntPtr icon;
+    private readonly IntPtr icon = LoadIcon();
 
     public Tray(Action open, Action quit)
     {
@@ -46,19 +41,11 @@ internal sealed class Tray
 
     private void Add()
     {
-        Redraw();
         var data = Data(NifMessage | NifIcon | NifTip | NifShowTip);
         Shell_NotifyIcon(NimAdd, ref data);
         // 클릭은 NIN_SELECT, 오른쪽 클릭은 WM_CONTEXTMENU 로 받는다
         data.uVersion = 4;
         Shell_NotifyIcon(NimSetVersion, ref data);
-    }
-
-    private void Redraw()
-    {
-        var old = icon;
-        icon = DrawIcon();
-        if (old != IntPtr.Zero) DestroyIcon(old);
     }
 
     private NotifyIconData Data(int flags) => new()
@@ -93,13 +80,6 @@ internal sealed class Tray
             // 탐색기가 다시 뜨면 아이콘이 사라진다
             Add();
         }
-        else if (msg == WmSettingChange && lParam != IntPtr.Zero && Marshal.PtrToStringUni(lParam) == "ImmersiveColorSet")
-        {
-            // 밝게·어둡게가 바뀌었다
-            Redraw();
-            var data = Data(NifIcon);
-            Shell_NotifyIcon(NimModify, ref data);
-        }
         return IntPtr.Zero;
     }
 
@@ -133,38 +113,19 @@ internal sealed class Tray
         open();
     }
 
-    /// <summary>덱 모양: 둥근 틀 안에 키 3×2. 16px 에서 화소에 맞고, 더 크면 그만큼 키운다.</summary>
-    private static IntPtr DrawIcon()
-    {
-        var size = GetSystemMetrics(SmCxSmIcon);
-        var light = Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "SystemUsesLightTheme", 0) is 1;
-        var ink = light ? Brushes.Black : Brushes.White;
-        var u = size / 16.0;
-        var visual = new DrawingVisual();
-        using (var dc = visual.RenderOpen())
-        {
-            dc.DrawRoundedRectangle(null, new Pen(ink, u), new Rect(1.5 * u, 2.5 * u, 13 * u, 10 * u), 2 * u, 2 * u);
-            for (var row = 0; row < 2; row++)
-                for (var column = 0; column < 3; column++)
-                    dc.DrawRoundedRectangle(ink, null, new Rect((4 + 3 * column) * u, (5 + 3 * row) * u, 2 * u, 2 * u), 0.4 * u, 0.4 * u);
-        }
-        var bitmap = new RenderTargetBitmap(size, size, 96, 96, PixelFormats.Pbgra32);
-        bitmap.Render(visual);
-        var encoder = new PngBitmapEncoder();
-        encoder.Frames.Add(BitmapFrame.Create(bitmap));
-        using var stream = new MemoryStream();
-        encoder.Save(stream);
-        var png = stream.ToArray();
-        // 아이콘 리소스로 PNG 를 그대로 받는다
-        return CreateIconFromResourceEx(png, png.Length, true, 0x00030000, size, size, 0);
-    }
+    /// <summary>실행 파일의 앱 아이콘(ApplicationIcon)에서 알림 영역 크기에 맞는 그림을 꺼낸다. 작은 크기용 그림은 icon/make.py 가 따로 그렸다.</summary>
+    private static IntPtr LoadIcon() =>
+        LoadImage(GetModuleHandle(null), AppIconId, ImageIcon, GetSystemMetrics(SmCxSmIcon), GetSystemMetrics(SmCySmIcon), 0);
 
-    private const int NimAdd = 0, NimModify = 1, NimDelete = 2, NimSetVersion = 4;
+    private const int NimAdd = 0, NimDelete = 2, NimSetVersion = 4;
     private const int NifMessage = 0x1, NifIcon = 0x2, NifTip = 0x4, NifShowTip = 0x80;
-    private const int NinSelect = 0x400, NinKeySelect = 0x401, WmContextMenu = 0x7B, WmSettingChange = 0x1A;
+    private const int NinSelect = 0x400, NinKeySelect = 0x401, WmContextMenu = 0x7B;
     private const int MfString = 0, MfSeparator = 0x800;
     private const int TpmRightButton = 0x2, TpmRightAlign = 0x8, TpmBottomAlign = 0x20, TpmReturnCmd = 0x100;
-    private const int SmCxSmIcon = 49, SmMenuDropAlignment = 40;
+    private const int SmCxSmIcon = 49, SmCySmIcon = 50, SmMenuDropAlignment = 40;
+    /// <summary>SDK 가 ApplicationIcon 을 넣는 아이콘 묶음 번호</summary>
+    private static readonly IntPtr AppIconId = 32512;
+    private const int ImageIcon = 1;
 
     /// <summary>NOTIFYICONDATAW</summary>
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
@@ -220,9 +181,9 @@ internal sealed class Tray
     [DllImport("user32.dll")]
     private static extern int GetSystemMetrics(int index);
 
-    [DllImport("user32.dll")]
-    private static extern IntPtr CreateIconFromResourceEx(byte[] bits, int size, bool icon, int version, int width, int height, int flags);
+    [DllImport("kernel32.dll", EntryPoint = "GetModuleHandleW", CharSet = CharSet.Unicode)]
+    private static extern IntPtr GetModuleHandle(string? name);
 
-    [DllImport("user32.dll")]
-    private static extern bool DestroyIcon(IntPtr icon);
+    [DllImport("user32.dll", EntryPoint = "LoadImageW")]
+    private static extern IntPtr LoadImage(IntPtr instance, IntPtr name, int type, int width, int height, int flags);
 }

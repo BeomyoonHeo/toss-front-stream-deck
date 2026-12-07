@@ -36,6 +36,7 @@ APP=.build/TFDeck.app
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/MediaRemoteAdapter" "$APP/Contents/Resources/Fonts" "$APP/Contents/Library/LaunchAgents"
 cp Bundle/App-Info.plist "$APP/Contents/Info.plist"
+cp Bundle/AppIcon.icns "$APP/Contents/Resources/"
 cp "$BIN/TFDeck" "$BIN/TFDeckAgent" "$APP/Contents/MacOS/"
 cp Bundle/dev.tfdeck.mac.agent.plist "$APP/Contents/Library/LaunchAgents/"
 cp "$ADAPTER/src/bin/mediaremote-adapter.pl" "$ADAPTER/src/LICENSE" "$APP/Contents/Resources/MediaRemoteAdapter/"

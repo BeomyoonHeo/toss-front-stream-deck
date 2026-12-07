@@ -17,6 +17,7 @@
     <Prefer32Bit>false</Prefer32Bit>
     <!-- 관리자 권한을 묻지 않게 한다 (이름에 Setup 이 들어가면 Windows 가 관리자 권한으로 띄우려 한다) -->
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>..\..\TFDeck.ico</ApplicationIcon>
     <!-- 설정 앱과 백그라운드 프로그램을 64비트 Windows 용으로 묶는다. ARM 기기는 에뮬레이션으로 돈다. -->
     <AppRuntime>win-x64</AppRuntime>
     <PayloadDir>$(BaseIntermediateOutputPath)payload/app/</PayloadDir>

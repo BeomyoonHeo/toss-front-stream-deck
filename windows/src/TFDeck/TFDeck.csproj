@@ -6,6 +6,8 @@
     <AssemblyName>TFDeck</AssemblyName>
     <RootNamespace>TFDeck.App</RootNamespace>
     <UseWPF>true</UseWPF>
+    <!-- 창·작업 표시줄·바로가기 아이콘. 그림은 icon/make.py 가 만든다 -->
+    <ApplicationIcon>..\..\TFDeck.ico</ApplicationIcon>
     <!-- Application.ThemeMode(Windows 11 Fluent 테마)는 .NET 9 에서 실험 기능으로 표시된다 -->
     <NoWarn>$(NoWarn);WPF0001</NoWarn>
   </PropertyGroup>
