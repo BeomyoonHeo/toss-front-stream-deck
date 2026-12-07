@@ -7,9 +7,17 @@ import dev.tfdeck.kiosk.deck.IdleFile
 import dev.tfdeck.kiosk.deck.Key
 import dev.tfdeck.kiosk.deck.Layout
 import dev.tfdeck.kiosk.deck.MediaSession
+import dev.tfdeck.kiosk.deck.MirrorSource
 import dev.tfdeck.kiosk.deck.Page
 import dev.tfdeck.kiosk.deck.Patch
 import dev.tfdeck.kiosk.deck.Reading
+import dev.tfdeck.kiosk.deck.Stat
+import java.io.DataInputStream
+import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
+import java.nio.ByteBuffer
+import java.util.Base64
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
@@ -24,12 +32,6 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
-import java.io.DataInputStream
-import java.io.IOException
-import java.io.InputStream
-import java.io.OutputStream
-import java.nio.ByteBuffer
-import java.util.Base64
 
 const val MAX_FRAME = 1 shl 20
 const val MAX_IDLE_FILE = 64L shl 20
@@ -70,8 +72,21 @@ object Codec {
             "asset" -> Asset(o.needString("hash"), o.needBytes("data"))
             "update" -> Update(o.needString("id"), patch(o))
             "media" -> Media((o["session"] as? JsonObject)?.let(::media))
+            "stats" -> Stats((o["items"] as? JsonArray ?: throw BadMessage("items")).map { stat(it as? JsonObject ?: throw BadMessage("item")) })
             "chunk" -> Chunk(o.needString("hash"), o.need("offset") { it.longOrNull }, o.needBytes("data"))
             "edit_result" -> EditResult(o.need("accepted") { it.booleanOrNull }, o.string("reason"))
+            "mirror_sources" -> MirrorSources(
+                o.need("allowed") { it.booleanOrNull },
+                (o["sources"] as? JsonArray ?: throw BadMessage("sources")).mapNotNull { mirrorSource(it as? JsonObject ?: throw BadMessage("source")) },
+            )
+            "mirror_state" -> MirrorState(
+                o.need("stream") { it.intOrNull }, o.needString("state"),
+                o["width"].primitive()?.intOrNull, o["height"].primitive()?.intOrNull,
+            )
+            "mirror_frame" -> MirrorFrame(
+                o.need("stream") { it.intOrNull }, o.need("seq") { it.longOrNull },
+                o["key"].primitive()?.booleanOrNull ?: false, o.needBytes("data"),
+            )
             "ping" -> Ping
             "error" -> ErrorMsg(o.string("code") ?: "", o.string("message") ?: "")
             else -> null
@@ -102,6 +117,7 @@ object Codec {
             is NeedChunk -> { put("type", "need_chunk"); put("hash", message.hash); put("offset", message.offset) }
             is Press -> { put("type", "press"); put("id", message.id) }
             is Editing -> { put("type", "editing"); put("active", message.active) }
+            is Rotate -> { put("type", "rotate"); put("landscape", message.landscape) }
             is Edit -> {
                 put("type", "edit")
                 put("base", message.base)
@@ -118,6 +134,10 @@ object Codec {
                 })
             }
             is Pong -> put("type", "pong")
+            is MirrorSourcesAsk -> put("type", "mirror_sources")
+            is MirrorStart -> { put("type", "mirror_start"); put("stream", message.stream); put("source", message.source); put("max_px", message.maxPx) }
+            is MirrorAck -> { put("type", "mirror_ack"); put("stream", message.stream); put("seq", message.seq) }
+            is MirrorStop -> { put("type", "mirror_stop"); put("stream", message.stream) }
             is Auth -> { put("type", "auth"); put("mac", message.mac.base64()) }
             is ErrorMsg -> { put("type", "error"); put("code", message.code); put("message", message.message) }
             else -> throw IllegalArgumentException("app 이 보내는 메시지가 아니다: $message")
@@ -162,6 +182,22 @@ object Codec {
         return Idle(o.need("after_s") { it.intOrNull }.coerceAtLeast(10), file)
     }
 
+    /** 모르는 종류는 건너뛴다. 미리보기를 읽지 못하면 미리보기 없이 둔다. */
+    private fun mirrorSource(o: JsonObject): MirrorSource? {
+        val kind = o.needString("kind")
+        if (kind != "display" && kind != "window") return null
+        return MirrorSource(
+            id = o.needString("id"),
+            display = kind == "display",
+            name = o.string("name") ?: "",
+            app = o.string("app"),
+            icon = o.string("icon"),
+            width = o["width"].primitive()?.intOrNull ?: 0,
+            height = o["height"].primitive()?.intOrNull ?: 0,
+            thumb = o.string("thumb")?.let { runCatching { Base64.getDecoder().decode(it) }.getOrNull() },
+        )
+    }
+
     private fun appearance(o: JsonObject) = Appearance(
         icon = o.string("icon"),
         tint = o["tint"].primitive()?.booleanOrNull,
@@ -190,6 +226,8 @@ object Codec {
         positionMs = o["position_ms"].primitive()?.longOrNull,
         durationMs = o["duration_ms"].primitive()?.longOrNull,
     )
+
+    private fun stat(o: JsonObject) = Stat(o.needString("label"), o.needString("value"), o["level"].primitive()?.floatOrNull?.coerceIn(0f, 1f))
 
     private fun Any?.primitive(): JsonPrimitive? = (this as? JsonPrimitive)?.takeUnless { it is JsonNull }
 

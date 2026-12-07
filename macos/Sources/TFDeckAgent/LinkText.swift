@@ -19,7 +19,7 @@ func reason(_ error: any Error) -> String {
     case SessionError.badMessage: "덱이 규격에 맞지 않는 메시지를 보냄"
     case TransportError.closed: "덱이 연결을 끊음"
     case TransportError.timeout: "5초 안에 연결되지 않음"
-    case TransportError.badSignature: "서명이 맞지 않는 메시지가 옴"
+    case TransportError.badTag: "풀 수 없는 메시지가 옴"
     case TransportError.failed: "네트워크 오류"
     case is OtherDeck: "이 주소의 덱은 페어링한 덱이 아님"
     default: "\(error)"

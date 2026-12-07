@@ -3,7 +3,7 @@ import Foundation
 import Testing
 @testable import Control
 
-private let profile = Profile(pages: [Page(keys: [Key(id: "cpu", action: .cpu, x: 0, y: 0)])])
+private let profile = Profile(pages: [Page(keys: [Key(id: "system", action: .system, x: 0, y: 0, w: 2)])])
 
 /// 같은 프로세스 안에서 이름 없는 XPC 리스너로 서버와 클라이언트를 잇는다.
 private func connected(
@@ -56,9 +56,16 @@ struct ControlLink {
         var iterator = states.makeAsyncIterator()
         #expect(await iterator.next() == ControlState(profile: profile, link: .notPaired))
 
-        server.publish(ControlState(profile: profile, link: .connected(deck: "tfdeck-1"), readings: Readings(cpu: 0.5)))
+        let stats = [Stat(id: "cpu", label: "CPU", value: "50%", level: 0.5)]
+        server.publish(ControlState(profile: profile, link: .connected(deck: "tfdeck-1"), readings: Readings(stats: stats)))
         let state = await iterator.next()
-        #expect(state?.link == .connected(deck: "tfdeck-1") && state?.readings.cpu == 0.5)
+        #expect(state?.link == .connected(deck: "tfdeck-1") && state?.readings.stats == stats)
+    }
+
+    @Test("시스템 위젯 값이 없던 예전 에이전트의 readings 도 읽는다")
+    func oldReadings() throws {
+        let old = try JSONDecoder().decode(Readings.self, from: Data(#"{"volume":0.5,"muted":false,"cpu":0.2,"memory":0.4}"#.utf8))
+        #expect(old == Readings(volume: 0.5))
     }
 
     @Test("서명되지 않은 개발 빌드에는 서명 조건을 걸지 않는다")

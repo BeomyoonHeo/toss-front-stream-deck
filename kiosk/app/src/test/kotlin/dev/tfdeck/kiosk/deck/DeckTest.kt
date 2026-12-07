@@ -44,15 +44,18 @@ class DeckTest {
     @Test
     fun `새 레이아웃을 받으면 이전 상태를 버린다`() {
         deck.update("volume", Patch(Appearance(value = "45%")))
+        deck.setStats(listOf(Stat("CPU", "12%", .12f)))
         deck.setLayout(layout.copy(hash = "h2"))
 
         assertEquals("--", shown().value)
+        assertEquals(emptyList<Stat>(), deck.state.value.stats)
     }
 
     @Test
     fun `끊기면 상태는 버리고 레이아웃은 남긴다`() {
         deck.update("volume", Patch(Appearance(value = "45%")))
         deck.setMedia(MediaSession(playing = true))
+        deck.setStats(listOf(Stat("CPU", "12%", .12f)))
         deck.disconnected()
 
         val state = deck.state.value
@@ -60,6 +63,7 @@ class DeckTest {
         assertEquals(layout, state.layout)
         assertEquals("--", shown().value)
         assertNull(state.media)
+        assertEquals(emptyList<Stat>(), state.stats)
     }
 
     @Test
@@ -78,6 +82,20 @@ class DeckTest {
         deck.connected("Mac", usb = true)
 
         assertEquals(emptyList<DeckEvent>(), events())
+    }
+
+    @Test
+    fun `방향 바꾸기는 연결돼 있고 편집 중이 아닐 때만 보낸다`() {
+        val offline = Deck(layout)
+        offline.rotate(landscape = true)
+        assertNull(offline.events.tryReceive().getOrNull())
+
+        deck.startEdit()
+        deck.rotate(landscape = true)
+        deck.finishEdit()
+        deck.rotate(landscape = true)
+
+        assertEquals(listOf(DeckEvent.Editing(true), DeckEvent.Editing(false), DeckEvent.Rotate(true)), events())
     }
 
     @Test

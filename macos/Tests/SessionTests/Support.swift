@@ -53,6 +53,14 @@ let exampleMedia = MediaInfo(
     playing: true, positionMs: 63000, durationMs: 215000
 )
 
+/// handler/layout_system.json, handler/stats.json 과 같은 값
+let systemLayout = Layout(rotation: 0, columns: 3, rows: 5, theme: "vfd", pages: [[LayoutKey(id: "system", system: true, x: 0, y: 0, w: 3, h: 2)]])
+let exampleStats = [
+    Stat(id: "cpu", label: "CPU", value: "12%", level: 0.12),
+    Stat(id: "temperature", label: "온도", value: "51°C", level: 0.51),
+    Stat(id: "power", label: "전력", value: "6W"),
+]
+
 /// handler/pair.json 의 키. 예제의 auth 값이 이 키로 계산돼 있다.
 let exampleKey = Fixture.bytes("handler/pair.json", "key")
 
@@ -93,12 +101,12 @@ final class FakeDeck: @unchecked Sendable {
         try await connection.open()
     }
 
-    /// auth 를 주고받은 뒤처럼 서명을 켠다. [key] 는 페어링 키다.
-    func sign(key: Data = exampleKey) {
+    /// auth 를 주고받은 뒤처럼 암호화를 켠다. [key] 는 페어링 키다.
+    func encrypt(key: Data = exampleKey) {
         let keys = PairingMath.frameKeys(
             key: key, handlerNonce: Fixture.bytes("handler/hello.json", "nonce"), appNonce: Fixture.bytes("app/hello.json", "nonce")
         )
-        connection.startSigning(send: keys.app, receive: keys.handler)
+        connection.startEncrypting(send: keys.app, receive: keys.handler)
     }
 
     func send(_ fixture: String) async throws { try await connection.send(Fixture.data(fixture)) }

@@ -1,5 +1,13 @@
 package dev.tfdeck.kiosk.ui
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -74,7 +82,8 @@ internal fun MediaWidget(media: MediaSession?, w: Int, h: Int, cellWidth: Dp, ce
 
 @Composable
 private fun TransportKeys(media: MediaSession?, all: Boolean, enabled: Boolean, dim: Boolean, onPress: (String) -> Unit, modifier: Modifier) {
-    val alpha = if (dim) .4f else 1f
+    // 음악이 생기면 흐렸던 키가 서서히 밝아진다
+    val alpha by animateFloatAsState(if (dim) .4f else 1f, Motion.fade(), label = "dim")
     if (all) {
         KeyFrame(modifier.alpha(alpha), { onPress("media.prev") }, enabled = enabled, description = "이전 곡") { TransportIcon(TransportGlyph.PREVIOUS, it.color, it.iconGlow) }
     }
@@ -87,8 +96,12 @@ private fun TransportKeys(media: MediaSession?, all: Boolean, enabled: Boolean, 
 @Composable
 private fun Toggle(media: MediaSession?, enabled: Boolean, dim: Boolean, onPress: (String) -> Unit, modifier: Modifier) {
     val playing = media?.playing == true
-    KeyFrame(modifier.alpha(if (dim) .4f else 1f), { onPress("media.toggle") }, enabled = enabled, description = if (playing) "일시정지" else "재생") {
-        TransportIcon(if (playing) TransportGlyph.PAUSE else TransportGlyph.PLAY, it.color, it.iconGlow)
+    val alpha by animateFloatAsState(if (dim) .4f else 1f, Motion.fade(), label = "dim")
+    KeyFrame(modifier.alpha(alpha), { onPress("media.toggle") }, enabled = enabled, description = if (playing) "일시정지" else "재생") { ink ->
+        // 재생과 일시정지 모양이 작아졌다 커지며 바뀐다
+        AnimatedContent(playing, transitionSpec = { swap() }, label = "toggle") {
+            TransportIcon(if (it) TransportGlyph.PAUSE else TransportGlyph.PLAY, ink.color, ink.iconGlow)
+        }
     }
 }
 
@@ -106,34 +119,45 @@ private fun MediaWindow(media: MediaSession?, revision: Int, modifier: Modifier)
             delay(500)
         }
     }
-    val position = media?.positionMs?.let {
-        val elapsed = if (media.playing) max(0, now - media.receivedAt) else 0
-        min(it + elapsed, media.durationMs ?: Long.MAX_VALUE)
+    fun position(m: MediaSession?) = m?.positionMs?.let {
+        val elapsed = if (m.playing) max(0, now - m.receivedAt) else 0
+        min(it + elapsed, m.durationMs ?: Long.MAX_VALUE)
     }
+    val position = position(media)
     Window(modifier) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val art = (min(maxHeight - 20.dp, maxWidth * .42f)).coerceIn(30.dp, 132.dp)
             val showMeta = maxWidth - art > 250.dp
-            Row(Modifier.fillMaxSize().padding(start = 10.dp, end = 14.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-                if (media == null) {
-                    NoteIcon(c.glassInk2, Modifier.size(art * .6f))
-                    BasicText(
-                        "재생 중인 음악이 없어요",
-                        Modifier.weight(1f),
-                        style = type.small.copy(color = c.glassInk2, shadow = shadow, lineHeight = 1.4.em),
-                    )
-                    return@Row
+            // 곡이 바뀔 때만 곡 정보가 바뀌며 떠오른다. 재생 위치나 재생 상태만 바뀔 때는 그대로 둔다.
+            AnimatedContent(
+                media,
+                Modifier.fillMaxSize(),
+                transitionSpec = { nextTrack() },
+                contentKey = { it?.let { m -> listOf(m.title, m.artist, m.app, m.art) } },
+                label = "track",
+            ) { media ->
+                Row(Modifier.fillMaxSize().padding(start = 10.dp, end = 14.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                    if (media == null) {
+                        NoteIcon(c.glassInk2, Modifier.size(art * .6f))
+                        BasicText(
+                            "재생 중인 음악이 없어요",
+                            Modifier.weight(1f),
+                            style = type.small.copy(color = c.glassInk2, shadow = shadow, lineHeight = 1.4.em),
+                        )
+                        return@Row
+                    }
+                    media.art?.let {
+                        val corner = min(6f, theme.shape.windowRadius).dp
+                        DeckIcon(it, tint = false, art, c.glassInk, null, revision, Modifier.clip(RoundedCornerShape(corner)))
+                    }
+                    MediaText(media, position(media), showMeta, big = art > 80.dp, Modifier.weight(1f))
                 }
-                media.art?.let {
-                    val corner = min(6f, theme.shape.windowRadius).dp
-                    DeckIcon(it, tint = false, art, c.glassInk, null, revision, Modifier.clip(RoundedCornerShape(corner)))
-                }
-                MediaText(media, position, showMeta, big = art > 80.dp, Modifier.weight(1f))
             }
         }
         val duration = media?.durationMs
         if (position != null && duration != null && duration > 0) {
-            val fraction = position.toFloat() / duration
+            // 0.5초마다 받는 위치 사이를 이어 그려 막대가 끊기지 않고 흐른다
+            val fraction by animateFloatAsState(position.toFloat() / duration, Motion.value(), label = "progress")
             if (theme.style.depth == Depth.OFFSET) {
                 Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(8.dp).background(c.glass).drawBehind {
                     drawRect(c.progress, size = Size(size.width * fraction, size.height))
@@ -177,6 +201,16 @@ private fun MediaText(media: MediaSession, position: Long?, showMeta: Boolean, b
         }
     }
 }
+
+private fun swap() = ContentTransform(
+    fadeIn(Motion.fade()) + scaleIn(Motion.appear(), initialScale = .6f),
+    fadeOut(Motion.leave()) + scaleOut(Motion.leave(), targetScale = .6f),
+)
+
+private fun nextTrack() = ContentTransform(
+    fadeIn(Motion.fade()) + slideInVertically(Motion.appear()) { it / 6 },
+    fadeOut(Motion.leave()),
+)
 
 /** 음표. 24×24 칸에 그린 것이다. */
 private val Note = Path().apply {

@@ -21,12 +21,26 @@ func encodeMatchesFixtures() {
     same(.update(Update(id: "volume", set: Appearance(), reset: [.value])), "handler/update_reset.json")
     same(.media(exampleMedia), "handler/media.json")
     same(.media(nil), "handler/media_none.json")
+    same(.layout(systemLayout, hash: "c3d9"), "handler/layout_system.json")
+    same(.stats(exampleStats), "handler/stats.json")
     same(.chunk(hash: Fixture.string("handler/chunk.json", "hash"), offset: 0, data: Fixture.bytes("handler/chunk.json", "data")), "handler/chunk.json")
     same(.chunk(hash: Fixture.string("handler/chunk_rest.json", "hash"), offset: 64, data: Fixture.bytes("handler/chunk_rest.json", "data")), "handler/chunk_rest.json")
     same(.editResult(accepted: true, reason: nil), "handler/edit_result.json")
     same(.editResult(accepted: false, reason: "stale"), "handler/edit_result_stale.json")
     same(.ping, "handler/ping.json")
     same(.error(code: "auth_failed", message: "페어링된 컴퓨터가 아니다"), "error.json")
+
+    same(.mirror(.sources(allowed: true, [
+        MirrorSource(
+            id: "display:1", kind: .display, name: "내장 디스플레이", app: nil, icon: nil, width: 1512, height: 982,
+            thumb: Data(base64Encoded: (Fixture.object("handler/mirror_sources.json")["sources"] as! [NSDictionary])[0]["thumb"] as! String)
+        ),
+        MirrorSource(id: "window:4021", kind: .window, name: "회의록", app: "메모", icon: Fixture.string("handler/asset.json", "hash"), width: 1100, height: 820, thumb: nil),
+    ])), "handler/mirror_sources.json")
+    same(.mirror(.sources(allowed: false, [])), "handler/mirror_sources_denied.json")
+    same(.mirror(.playing(stream: 1, width: 1280, height: 832)), "handler/mirror_state.json")
+    same(.mirror(.ended(stream: 1)), "handler/mirror_state_ended.json")
+    same(.mirror(.frame(stream: 1, seq: 0, key: true, data: Fixture.bytes("handler/mirror_frame.json", "data"))), "handler/mirror_frame.json")
 }
 
 @Test("덱이 보내는 메시지를 읽는다")
@@ -34,7 +48,7 @@ func decodeFixtures() throws {
     func read(_ fixture: String) throws -> Incoming? { try Codec.decode(Fixture.data(fixture)) }
 
     #expect(try read("app/hello.json") == .hello(DeviceHello(
-        protocolVersion: 3,
+        protocolVersion: 4,
         deviceId: "3a90c5e2-6f0b-4d7e-9a41-2b8c1d5e7f30",
         nonce: Fixture.bytes("app/hello.json", "nonce"),
         screen: Screen(widthPx: 800, heightPx: 1280, density: 1.75),
@@ -47,6 +61,7 @@ func decodeFixtures() throws {
     #expect(try read("app/pair_result.json") == .pairResult(accepted: true))
     #expect(try read("app/need_assets.json") == .needAssets(Fixture.object("app/need_assets.json")["hashes"] as! [String]))
     #expect(try read("app/press.json") == .press(id: "browser"))
+    #expect(try read("app/rotate.json") == .rotate(landscape: true))
     let file = exampleLayout.idle!.file!.hash
     #expect(try read("app/need_chunk.json") == .needChunk(hash: file, offset: 0))
     #expect(try read("app/need_chunk_rest.json") == .needChunk(hash: file, offset: 64))
@@ -55,6 +70,10 @@ func decodeFixtures() throws {
         [Placement(id: "volume", x: 1, y: 0, w: 2), Placement(id: "cpu", x: 0, y: 1), Placement(id: "browser", x: 1, y: 1), Placement(id: "music", x: 0, y: 3, w: 3, h: 2)],
         [Placement(id: "memory", x: 0, y: 0)],
     ]))
+    #expect(try read("app/mirror_sources.json") == .mirror(.sources))
+    #expect(try read("app/mirror_start.json") == .mirror(.start(stream: 1, source: "display:1", maxPx: 1280)))
+    #expect(try read("app/mirror_ack.json") == .mirror(.ack(stream: 1, seq: 0)))
+    #expect(try read("app/mirror_stop.json") == .mirror(.stop(stream: 1)))
     #expect(try read("app/pong.json") == .pong)
     #expect(try read("error.json") == .error(code: "auth_failed", message: "페어링된 컴퓨터가 아니다"))
 }

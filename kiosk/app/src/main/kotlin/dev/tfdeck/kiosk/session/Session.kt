@@ -5,8 +5,12 @@ import dev.tfdeck.kiosk.deck.Deck
 import dev.tfdeck.kiosk.deck.DeckEvent
 import dev.tfdeck.kiosk.deck.Host
 import dev.tfdeck.kiosk.deck.IdleFiles
+import dev.tfdeck.kiosk.deck.Mirror
+import dev.tfdeck.kiosk.deck.MirrorEvent
 import dev.tfdeck.kiosk.deck.Persisted
 import dev.tfdeck.kiosk.deck.Prompt
+import dev.tfdeck.kiosk.deck.VideoFrame
+import dev.tfdeck.kiosk.deck.VideoSize
 import dev.tfdeck.kiosk.transport.Connection
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -39,6 +43,7 @@ class Session(
     private val idle: IdleFiles,
     private val screen: Screen,
     private val themes: List<ThemeInfo>,
+    private val mirror: Mirror = Mirror(maxOf(screen.widthPx, screen.heightPx)),
     private val newNonce: () -> ByteArray = { ByteArray(16).also(SecureRandom()::nextBytes) },
     private val newKeyPair: () -> KeyPair = Pairing::newKeyPair,
     /** 코드 페어링에서 양쪽 승인을 기다리는 시간 */
@@ -52,7 +57,7 @@ class Session(
         connection.readTimeoutMs = SILENCE_MS
         val wire = Wire(connection)
         // 읽기는 여기 한 곳에서만 한다. 사람의 답을 기다리는 동안에도 ping 을 받을 수 있다.
-        // 읽다가 난 예외(끊김, 해석 실패, 틀린 서명)는 받는 쪽에서 다시 던져진다.
+        // 읽다가 난 예외(끊김, 해석 실패, 틀린 태그)는 받는 쪽에서 다시 던져진다.
         val inbox = Channel<Message>()
         launch {
             try {
@@ -67,10 +72,12 @@ class Session(
             current.getAndSet(connection)?.close()
             active.withLock {
                 deck.connected(host.name, usb = connection.isLoopback)
+                mirror.connected()
                 try {
                     converse(wire, inbox, host)
                 } finally {
                     deck.disconnected()
+                    mirror.disconnected()
                 }
             }
         } catch (e: BadMessage) {
@@ -107,13 +114,13 @@ class Session(
         }
     }
 
-    /** handler 의 auth 를 확인하고 답한다. 이 뒤로 오가는 프레임에는 서명이 붙는다. */
+    /** handler 의 auth 를 확인하고 답한다. 이 뒤로 오가는 프레임은 암호화한다. */
     private fun authenticate(c: Wire, auth: Auth, hello: HostHello, nonce: ByteArray, host: Host): Host? {
         val expected = hmac(host.key, "handler", nonce, hello.nonce)
         if (host.id != hello.hostId || !MessageDigest.isEqual(expected, auth.mac)) {
             return c.refuse("auth_failed", "페어링된 컴퓨터가 아니다")
         }
-        c.sendThenSign(Auth(hmac(host.key, "app", hello.nonce, nonce)), FrameKeys.of(host.key, hello.nonce, nonce))
+        c.sendThenEncrypt(Auth(hmac(host.key, "app", hello.nonce, nonce)), FrameKeys.of(host.key, hello.nonce, nonce))
         return host
     }
 
@@ -212,6 +219,23 @@ class Session(
                             is DeckEvent.Press -> Press(event.id)
                             is DeckEvent.Editing -> Editing(event.active)
                             is DeckEvent.Edit -> Edit(event.base, event.pages)
+                            is DeckEvent.Rotate -> Rotate(event.landscape)
+                        },
+                    )
+                }
+            } catch (e: IOException) {
+                c.close()
+            }
+        }
+        val mirroring = launch {
+            try {
+                for (event in mirror.events) {
+                    c.send(
+                        when (event) {
+                            MirrorEvent.Sources -> MirrorSourcesAsk
+                            is MirrorEvent.Start -> MirrorStart(event.stream, event.source, event.maxPx)
+                            is MirrorEvent.Ack -> MirrorAck(event.stream, event.seq)
+                            is MirrorEvent.Stop -> MirrorStop(event.stream)
                         },
                     )
                 }
@@ -250,7 +274,17 @@ class Session(
                         deck.setMedia(m.session)
                         need(listOf(m.session?.art))
                     }
+                    is Stats -> deck.setStats(m.items)
                     is EditResult -> deck.editResult(m.accepted)
+                    is MirrorSources -> {
+                        mirror.sourcesArrived(m.allowed, m.sources)
+                        need(m.sources.map { it.icon })
+                    }
+                    is MirrorState -> mirror.stateArrived(
+                        m.stream, m.state,
+                        if (m.width != null && m.height != null && m.width > 0 && m.height > 0) VideoSize(m.width, m.height) else null,
+                    )
+                    is MirrorFrame -> mirror.frameArrived(VideoFrame(m.stream, m.seq, m.key, m.data))
                     is Ping -> c.send(Pong)
                     is PairKey -> pair(c, host.id, host.name, m.key)
                     is ErrorMsg -> break
@@ -259,6 +293,7 @@ class Session(
             }
         } finally {
             outgoing.cancel()
+            mirroring.cancel()
         }
     }
 
@@ -299,22 +334,22 @@ class Session(
         }
     }
 
-    /** 연결 하나의 프레임. [sendThenSign] 뒤로는 보내는 프레임에 서명을 붙이고 받는 프레임의 서명을 확인한다. */
+    /** 연결 하나의 프레임. [sendThenEncrypt] 뒤로는 보내는 프레임을 암호화하고 받는 프레임을 푼다. */
     private class Wire(private val connection: Connection) {
         val isLoopback get() = connection.isLoopback
 
-        /** 읽는 쪽(한 곳)만 쓴다. 바꾸는 쪽은 [sendThenSign] 이다. */
+        /** 읽는 쪽(한 곳)만 쓴다. 바꾸는 쪽은 [sendThenEncrypt] 이다. */
         @Volatile
-        private var incoming: FrameSigner? = null
+        private var incoming: FrameCipher? = null
 
         /** 보내는 잠금 안에서만 쓴다 */
-        private var outgoing: FrameSigner? = null
+        private var outgoing: FrameCipher? = null
 
-        /** 모르는 type 은 건너뛴다. 서명이 틀리면 끊긴 것으로 보고 아무것도 보내지 않는다. */
+        /** 모르는 type 은 건너뛴다. 태그가 틀리면 끊긴 것으로 보고 아무것도 보내지 않는다. */
         fun receive(): Message {
             while (true) {
                 val frame = connection.input.readFrame()
-                val body = incoming?.let { it.open(frame) ?: throw IOException("서명이 맞지 않는다") } ?: frame
+                val body = incoming?.let { it.open(frame) ?: throw IOException("태그가 맞지 않는다") } ?: frame
                 Codec.decode(body)?.let { return it }
             }
         }
@@ -322,13 +357,13 @@ class Session(
         fun send(message: Message) = synchronized(this) { write(message) }
 
         /**
-         * [message] 는 서명 없이 보내고, 그 뒤로 오가는 프레임에 서명한다.
-         * 상대는 이 메시지를 받기 전에는 아무것도 보내지 않으므로, 확인은 보내기 전에 켠다.
+         * [message] 는 그대로 보내고, 그 뒤로 오가는 프레임을 암호화한다.
+         * 상대는 이 메시지를 받기 전에는 아무것도 보내지 않으므로, 푸는 쪽은 보내기 전에 켠다.
          */
-        fun sendThenSign(message: Message, keys: FrameKeys) = synchronized(this) {
-            incoming = FrameSigner(keys.handler)
+        fun sendThenEncrypt(message: Message, keys: FrameKeys) = synchronized(this) {
+            incoming = FrameCipher(keys.handler)
             write(message)
-            outgoing = FrameSigner(keys.app)
+            outgoing = FrameCipher(keys.app)
         }
 
         /** error 를 보낸 쪽이 바로 끊는다. 닫는 일은 [serve] 가 한다. */

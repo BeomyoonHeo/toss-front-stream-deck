@@ -67,10 +67,10 @@ public enum Action: Codable, Equatable, Sendable {
     case volumeDown
     /// 마이크가 켜져 있는지 보여 주고, 누르면 입력 음소거를 전환한다.
     case mic
-    case cpu
-    case memory
     /// 음악 위젯. 곡 정보와 재생 버튼을 덱이 그린다. 프로필에 하나까지다.
     case media
+    /// 시스템 위젯. Mac 상태를 덱이 작은 칸으로 나눠 그린다. 프로필에 하나까지다.
+    case system
 }
 
 /// 대기 화면 설정
@@ -175,15 +175,18 @@ public struct LayoutKey: Equatable, Sendable {
     public var id: String
     /// 음악 위젯이면 true. 모양 값을 넣지 않는다.
     public var media: Bool
+    /// 시스템 위젯이면 true. 모양 값을 넣지 않는다.
+    public var system: Bool
     public var x: Int
     public var y: Int
     public var w: Int
     public var h: Int
     public var appearance: Appearance
 
-    public init(id: String, media: Bool = false, x: Int, y: Int, w: Int = 1, h: Int = 1, appearance: Appearance = Appearance()) {
+    public init(id: String, media: Bool = false, system: Bool = false, x: Int, y: Int, w: Int = 1, h: Int = 1, appearance: Appearance = Appearance()) {
         self.id = id
         self.media = media
+        self.system = system
         self.x = x
         self.y = y
         self.w = w
@@ -251,16 +254,14 @@ public struct Readings: Codable, Equatable, Sendable {
     public var muted: Bool
     /// 입력 장치가 없으면 nil
     public var micOn: Bool?
-    /// 0...1
-    public var cpu: Double?
-    /// 0...1
-    public var memory: Double?
+    /// 시스템 위젯의 칸. 프로필에 시스템 위젯이 없거나 아직 읽지 않았으면 nil 이다.
+    /// 예전 에이전트가 보낸 상태에도 없어서 nil 로 읽는다.
+    public var stats: [Stat]?
 
-    public init(volume: Double? = nil, muted: Bool = false, micOn: Bool? = nil, cpu: Double? = nil, memory: Double? = nil) {
+    public init(volume: Double? = nil, muted: Bool = false, micOn: Bool? = nil, stats: [Stat]? = nil) {
         self.volume = volume
         self.muted = muted
         self.micOn = micOn
-        self.cpu = cpu
-        self.memory = memory
+        self.stats = stats
     }
 }

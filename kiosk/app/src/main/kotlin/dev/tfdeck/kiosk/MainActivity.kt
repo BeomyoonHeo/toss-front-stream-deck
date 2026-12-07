@@ -15,8 +15,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import dev.tfdeck.kiosk.deck.Link
 import dev.tfdeck.kiosk.lockdown.Lockdown
+import dev.tfdeck.kiosk.ui.Arrive
 import dev.tfdeck.kiosk.ui.DeckScreen
 import dev.tfdeck.kiosk.ui.IdleScreen
 import kotlinx.coroutines.delay
@@ -47,6 +49,7 @@ class MainActivity : ComponentActivity() {
         }
         setContent {
             val state by app.deck.state.collectAsState()
+            val mirroring by app.mirror.view.collectAsState()
             val online = state.link is Link.Online
             LaunchedEffect(state.layout?.rotation) { lockdown.rotate(state.layout?.rotation ?: 0) }
             // 컴퓨터가 꺼져 있는 동안 밤새 밝게 켜져 있지 않게 한다. 만지거나 다시 연결되면 밝아진다.
@@ -57,10 +60,10 @@ class MainActivity : ComponentActivity() {
                     lockdown.dim(true)
                 }
             }
-            // 대기 화면: 마지막으로 만진 뒤 정한 시간이 지나면 띄운다. 편집 중이거나 묻는 화면이 있으면 띄우지 않는다.
+            // 대기 화면: 마지막으로 만진 뒤 정한 시간이 지나면 띄운다. 편집 중이거나 묻는 화면, 미러링 화면이 있으면 띄우지 않는다.
             // 새 배치를 받으면 설정 화면에서 바꾼 것을 바로 볼 수 있게 닫고 처음부터 다시 센다.
             val setting = state.layout?.idle
-            val busy = state.draft != null || state.prompt != null
+            val busy = state.draft != null || state.prompt != null || mirroring != null
             LaunchedEffect(touches, state.layout?.hash, setting, busy) {
                 idle = false
                 if (setting == null || busy) return@LaunchedEffect
@@ -68,8 +71,9 @@ class MainActivity : ComponentActivity() {
                 idle = true
             }
             Box(Modifier.fillMaxSize()) {
-                DeckScreen(state, app.themes, app.icons, app.deck, app.name, handle, moveHandle, lockdown::openSettings)
-                if (idle) IdleScreen(remember(setting?.file, state.assetRevision) { app.idleFiles.shown(setting?.file) })
+                DeckScreen(state, app.themes, app.icons, app.deck, app.mirror, app.name, handle, moveHandle, lockdown::openSettings)
+                // 대기 화면은 서서히 떠오르고, 만지면 바로 사라진다
+                if (idle) Arrive(from = 0.dp) { IdleScreen(remember(setting?.file, state.assetRevision) { app.idleFiles.shown(setting?.file) }) }
             }
         }
     }

@@ -27,10 +27,14 @@ enum Codec {
                 .merging(["type": "update", "id": update.id]) { $1 }
         case .media(let info):
             ["type": "media", "session": info.map(mediaObject) ?? NSNull()]
+        case .stats(let items):
+            ["type": "stats", "items": items.map(statObject)]
         case .chunk(let hash, let offset, let data):
             ["type": "chunk", "hash": hash, "offset": offset, "data": data.base64EncodedString()]
         case .editResult(let accepted, let reason):
             ["type": "edit_result", "accepted": accepted].merging(reason.map { ["reason": $0] } ?? [:]) { $1 }
+        case .mirror(let message):
+            mirrorObject(message)
         case .ping:
             ["type": "ping"]
         case .error(let code, let message):
@@ -86,6 +90,16 @@ enum Codec {
                 }
             }
             return .edit(base: try o.string("base"), pages: pages)
+        case "rotate":
+            return .rotate(landscape: try o.bool("landscape"))
+        case "mirror_sources":
+            return .mirror(.sources)
+        case "mirror_start":
+            return .mirror(.start(stream: try o.int("stream"), source: try o.string("source"), maxPx: try o.int("max_px")))
+        case "mirror_ack":
+            return .mirror(.ack(stream: try o.int("stream"), seq: try o.int("seq")))
+        case "mirror_stop":
+            return .mirror(.stop(stream: try o.int("stream")))
         case "pong":
             return .pong
         case "error":
@@ -110,6 +124,7 @@ enum Codec {
                 ["keys": keys.map { key in
                     var k = fields(key.appearance).merging(["id": key.id, "x": key.x, "y": key.y, "w": key.w, "h": key.h]) { $1 }
                     if key.media { k["kind"] = "media" }
+                    if key.system { k["kind"] = "system" }
                     return k
                 }]
             },
@@ -134,6 +149,27 @@ enum Codec {
         return o
     }
 
+    private static func mirrorObject(_ message: MirrorMessage) -> [String: Any] {
+        switch message {
+        case .sources(let allowed, let sources):
+            return ["type": "mirror_sources", "allowed": allowed, "sources": sources.map { s in
+                var o: [String: Any] = ["id": s.id, "kind": s.kind.rawValue, "name": s.name, "width": s.width, "height": s.height]
+                if let v = s.app { o["app"] = v }
+                if let v = s.icon { o["icon"] = v }
+                if let v = s.thumb { o["thumb"] = v.base64EncodedString() }
+                return o
+            }]
+        case .playing(let stream, let width, let height):
+            return ["type": "mirror_state", "stream": stream, "state": "playing", "width": width, "height": height]
+        case .denied(let stream):
+            return ["type": "mirror_state", "stream": stream, "state": "denied"]
+        case .ended(let stream):
+            return ["type": "mirror_state", "stream": stream, "state": "ended"]
+        case .frame(let stream, let seq, let key, let data):
+            return ["type": "mirror_frame", "stream": stream, "seq": seq, "key": key, "data": data.base64EncodedString()]
+        }
+    }
+
     private static func mediaObject(_ m: MediaInfo) -> [String: Any] {
         var o: [String: Any] = ["playing": m.playing]
         if let v = m.app { o["app"] = v }
@@ -142,6 +178,12 @@ enum Codec {
         if let v = m.art { o["art"] = v }
         if let v = m.positionMs { o["position_ms"] = v }
         if let v = m.durationMs { o["duration_ms"] = v }
+        return o
+    }
+
+    private static func statObject(_ s: Stat) -> [String: Any] {
+        var o: [String: Any] = ["id": s.id, "label": s.label, "value": s.value]
+        if let v = s.level { o["level"] = v }
         return o
     }
 }

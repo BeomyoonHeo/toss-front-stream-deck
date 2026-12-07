@@ -9,9 +9,9 @@ public protocol FrameConnection: Sendable {
     /// 다음 프레임 본문. 받는 쪽은 한 번에 하나만 기다린다.
     /// 기다리다 취소되면 CancellationError 를 던지고, 그 뒤에 온 프레임은 다음 호출이 받는다.
     func receive() async throws -> Data
-    /// 이 뒤로 보내는 프레임에 서명을 붙이고, 이 뒤로 꺼내는 프레임의 서명을 확인한다.
-    /// 서명이 틀린 프레임을 꺼내면 연결을 끊고 [TransportError.badSignature] 를 던진다.
-    func startSigning(send: SymmetricKey, receive: SymmetricKey)
+    /// 이 뒤로 보내는 프레임을 암호화하고, 이 뒤로 꺼내는 프레임을 푼다.
+    /// 태그가 틀린 프레임을 꺼내면 연결을 끊고 [TransportError.badTag] 를 던진다.
+    func startEncrypting(send: SymmetricKey, receive: SymmetricKey)
     func close()
 }
 
@@ -26,10 +26,10 @@ public final class DeckConnection: FrameConnection, @unchecked Sendable {
     private var opening: CheckedContinuation<Void, Error>?
     private var waiter: (id: UUID, continuation: CheckedContinuation<Data, Error>)?
     private var cancelled: Set<UUID> = []
-    /// 서명한 순서대로 나가야 하므로 서명과 보내기를 이 잠금 안에서 한 번에 한다
-    private let signer = OSAllocatedUnfairLock<FrameSigner?>(initialState: nil)
+    /// 암호화한 순서대로 나가야 하므로 암호화와 보내기를 이 잠금 안에서 한 번에 한다
+    private let sealer = OSAllocatedUnfairLock<FrameCipher?>(initialState: nil)
     /// 꺼내는 쪽(queue)에서 쓴다
-    private let verifier = OSAllocatedUnfairLock<FrameSigner?>(initialState: nil)
+    private let opener = OSAllocatedUnfairLock<FrameCipher?>(initialState: nil)
 
     public init(_ connection: NWConnection) {
         self.connection = connection
@@ -66,10 +66,10 @@ public final class DeckConnection: FrameConnection, @unchecked Sendable {
 
     public func send(_ body: Data) async throws {
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            signer.withLock { signer in
+            sealer.withLock { sealer in
                 let frame: Data
                 do {
-                    frame = try Frame.encode(signer?.seal(body) ?? body)
+                    frame = try Frame.encode(sealer?.seal(body) ?? body)
                 } catch {
                     continuation.resume(throwing: error)
                     return
@@ -81,9 +81,9 @@ public final class DeckConnection: FrameConnection, @unchecked Sendable {
         }
     }
 
-    public func startSigning(send: SymmetricKey, receive: SymmetricKey) {
-        signer.withLock { $0 = FrameSigner(key: send) }
-        verifier.withLock { $0 = FrameSigner(key: receive) }
+    public func startEncrypting(send: SymmetricKey, receive: SymmetricKey) {
+        sealer.withLock { $0 = FrameCipher(key: send) }
+        opener.withLock { $0 = FrameCipher(key: receive) }
     }
 
     public func receive() async throws -> Data {
@@ -186,15 +186,15 @@ public final class DeckConnection: FrameConnection, @unchecked Sendable {
         waiting.continuation.resume(with: take())
     }
 
-    /// 쌓인 프레임 하나를 꺼낸다. 서명을 확인하는 중이면 서명을 떼고, 틀리면 끊는다.
+    /// 쌓인 프레임 하나를 꺼낸다. 암호화를 켰으면 풀고, 태그가 틀리면 끊는다.
     private func take() -> Result<Data, Error> {
         let frame = frames.removeFirst()
-        let body = verifier.withLock { verifier in verifier == nil ? frame : verifier!.open(frame) }
+        let body = opener.withLock { opener in opener == nil ? frame : opener!.open(frame) }
         guard let body else {
             frames.removeAll()
-            fail(TransportError.badSignature)
+            fail(TransportError.badTag)
             connection.cancel()
-            return .failure(TransportError.badSignature)
+            return .failure(TransportError.badTag)
         }
         return .success(body)
     }

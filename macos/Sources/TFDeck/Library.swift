@@ -137,6 +137,7 @@ private struct AppRow: View {
                 Text("덱에 있음").font(.caption).foregroundStyle(.secondary)
             }
         }
+        .animation(.tfFade, value: hovering)
         .libraryItem(.app(path: app.path), editor: editor)
         .onHover { hovering = $0 }
     }
@@ -156,17 +157,19 @@ private struct WidgetRow: View {
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 4) {
                     Text(widget.action.defaultLabel)
-                    if widget.action == .media { Text("2×2").font(.caption2).foregroundStyle(.secondary) }
+                    let size = WidgetInfo.size(widget.action)
+                    if size != (1, 1) { Text("\(size.w)×\(size.h)").font(.caption2).foregroundStyle(.secondary) }
                 }
                 Text(widget.short).font(.caption).foregroundStyle(.secondary).lineLimit(2)
             }
             Spacer(minLength: 4)
             if hovering {
                 AddButton { editor.quickAdd(.widget(widget.action)) }
-            } else if onDeck && widget.action == .media {
+            } else if onDeck && widget.single {
                 Text("덱에 있음").font(.caption).foregroundStyle(.secondary)
             }
         }
+        .animation(.tfFade, value: hovering)
         .libraryItem(.widget(widget.action), editor: editor)
         .onHover { hovering = $0 }
     }

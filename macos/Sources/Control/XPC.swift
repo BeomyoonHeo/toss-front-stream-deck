@@ -48,10 +48,10 @@ public final class ControlServer: NSObject, NSXPCListenerDelegate, @unchecked Se
         listener.resume()
     }
 
-    /// 구독한 설정 앱 모두에 상태를 보낸다.
+    /// 구독한 설정 앱 모두에 상태를 보낸다. 설정 앱이 닫혀 있으면 만들지도 않는다.
     public func publish(_ state: ControlState) {
-        guard let data = try? JSONEncoder().encode(state) else { return }
         queue.async { [self] in
+            guard !subscribers.isEmpty, let data = try? JSONEncoder().encode(state) else { return }
             for connection in subscribers.values {
                 (connection.remoteObjectProxy as? AppControlXPC)?.stateChanged(data)
             }

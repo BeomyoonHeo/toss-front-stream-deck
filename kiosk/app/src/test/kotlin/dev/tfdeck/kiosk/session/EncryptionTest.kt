@@ -11,9 +11,9 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 import java.util.Base64
 
-/** 예제 값은 protocol/tools/signing.py 로 따로 계산한 것이다. */
-class SigningTest {
-    private val example = json(fixture("signing.json"))
+/** 예제 값은 protocol/tools/encryption.py 로 따로 계산한 것이다. */
+class EncryptionTest {
+    private val example = json(fixture("encryption.json"))
     private fun bytes(text: String) = Base64.getDecoder().decode(text)
     private fun field(file: String, name: String) = bytes(json(fixture(file))[name]!!.jsonPrimitive.content)
 
@@ -26,26 +26,30 @@ class SigningTest {
     }
 
     @Test
-    fun `순번대로 붙인 서명이 예제와 같고 확인하면 본문이 나온다`() {
+    fun `순번대로 암호화한 프레임이 예제와 같고 풀면 본문이 나온다`() {
         for (from in listOf("handler", "app")) {
             val key = if (from == "handler") keys.handler else keys.app
-            val sealer = FrameSigner(key)
-            val opener = FrameSigner(key)
+            val sealer = FrameCipher(key)
+            val opener = FrameCipher(key)
             val frames = example["frames"]!!.jsonArray.map { it.jsonObject }.filter { it["from"]!!.jsonPrimitive.content == from }
             for (f in frames.sortedBy { it["sequence"]!!.jsonPrimitive.int }) {
                 val body = f["body"]!!.jsonPrimitive.content.encodeToByteArray()
                 val sealed = sealer.seal(body)
-                assertArrayEquals(body + bytes(f["signature"]!!.jsonPrimitive.content), sealed)
+                assertArrayEquals(bytes(f["frame"]!!.jsonPrimitive.content), sealed)
                 assertArrayEquals(body, opener.open(sealed))
             }
         }
     }
 
     @Test
-    fun `서명이 틀리거나 짧으면 받지 않는다`() {
-        val sealed = FrameSigner(keys.handler).seal("""{"type":"ping"}""".encodeToByteArray())
-        assertNull(FrameSigner(keys.app).open(sealed))
-        assertNull(FrameSigner(keys.handler).open(sealed.copyOf().also { it[0] = 'x'.code.toByte() }))
-        assertNull(FrameSigner(keys.handler).open(ByteArray(31)))
+    fun `태그가 틀리거나 짧거나 순번이 어긋나면 풀지 않는다`() {
+        val sealed = FrameCipher(keys.handler).seal("""{"type":"ping"}""".encodeToByteArray())
+        assertNull(FrameCipher(keys.app).open(sealed))
+        assertNull(FrameCipher(keys.handler).open(sealed.copyOf().also { it[0] = (it[0] + 1).toByte() }))
+        assertNull(FrameCipher(keys.handler).open(ByteArray(15)))
+        // 두 번째 프레임 자리에 첫 프레임을 다시 보낸 경우
+        val opener = FrameCipher(keys.handler)
+        opener.open(sealed)
+        assertNull(opener.open(sealed))
     }
 }

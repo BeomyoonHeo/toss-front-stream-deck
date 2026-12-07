@@ -19,12 +19,14 @@ struct InspectorView: View {
             .labelsHidden()
             .padding(12)
             ScrollView {
-                Group {
+                // 탭을 바꾸면 두 칸이 겹쳐 흐려지도록 ZStack 에 둔다
+                ZStack(alignment: .topLeading) {
                     switch editor.tab {
                     case .look: LookPane()
                     case .idle: IdlePane()
                     }
                 }
+                .animation(.tfFade, value: editor.tab)
                 .padding(.horizontal, 14)
                 .padding(.bottom, 16)
             }
@@ -60,10 +62,10 @@ private struct LookPane: View {
             .pickerStyle(.segmented)
             .labelsHidden()
             Stepper(value: Binding(get: { p.columns }, set: { editor.setGrid(columns: $0, rows: p.rows) }), in: editor.columnRange) {
-                HStack { Text("가로 칸"); Spacer(); Text("\(p.columns)").monospacedDigit() }
+                HStack { Text("가로 칸"); Spacer(); Text("\(p.columns)").monospacedDigit().rollingNumber(Double(p.columns)) }
             }
             Stepper(value: Binding(get: { p.rows }, set: { editor.setGrid(columns: p.columns, rows: $0) }), in: editor.rowRange) {
-                HStack { Text("세로 칸"); Spacer(); Text("\(p.rows)").monospacedDigit() }
+                HStack { Text("세로 칸"); Spacer(); Text("\(p.rows)").monospacedDigit().rollingNumber(Double(p.rows)) }
             }
             Text("칸을 줄여도 키는 지우지 않아요. 넘치는 키는 다음 쪽으로 옮겨요.")
                 .font(.caption)
@@ -77,6 +79,7 @@ private struct LookPane: View {
 private struct ThemeCard: View {
     let theme: DeckTheme
     let on: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private static let size = CGSize(width: 284, height: 210)
     private static let sample: [ShownKey] = [
@@ -86,7 +89,8 @@ private struct ThemeCard: View {
                  icon: .symbol("mic.fill"), index: 1),
         ShownKey(key: Key(id: "c", action: .app(path: "/Applications/Safari.app"), x: 0, y: 1), look: Appearance(label: "Safari"),
                  icon: .app(path: "/Applications/Safari.app"), index: 2),
-        ShownKey(key: Key(id: "d", action: .memory, x: 1, y: 1), look: Appearance(tint: true, label: "메모리", value: "78%", level: 0.78),
+        // 계기 모양을 보이려는 견본이라 동작은 상관없다
+        ShownKey(key: Key(id: "d", action: .volume, x: 1, y: 1), look: Appearance(tint: true, label: "메모리", value: "78%", level: 0.78),
                  icon: .symbol("memorychip"), index: 3),
     ]
 
@@ -101,11 +105,16 @@ private struct ThemeCard: View {
             }
             .aspectRatio(Self.size.width / Self.size.height, contentMode: .fit)
             .clipShape(RoundedRectangle(cornerRadius: 6))
-            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(on ? Color.accentColor : Color.primary.opacity(0.12), lineWidth: on ? 2.5 : 1))
+            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(on ? Color.accentColor : Color.primary.opacity(0.12), lineWidth: on ? 2.5 : 1)
+                .animation(.tfFade, value: on))
             HStack(spacing: 3) {
-                if on { Image(systemName: "checkmark").font(.caption2.weight(.bold)).foregroundStyle(Color.accentColor) }
+                if on {
+                    Image(systemName: "checkmark").font(.caption2.weight(.bold)).foregroundStyle(Color.accentColor)
+                        .transition(.tfPop(scale: 0.5, reduceMotion: reduceMotion))
+                }
                 Text(theme.name).font(.caption).lineLimit(1)
             }
+            .animation(reduceMotion ? .tfFade : .tfAppear, value: on)
         }
         .contentShape(Rectangle())
     }
@@ -152,6 +161,7 @@ private struct IdlePane: View {
             }
             .disabled(!editor.idleOn)
             .opacity(editor.idleOn ? 1 : 0.45)
+            .animation(.tfFade, value: editor.idleOn)
         }
     }
 
@@ -193,6 +203,7 @@ private struct IdlePane: View {
         .background(RoundedRectangle(cornerRadius: 10).fill(targeted ? Color.accentColor.opacity(0.12) : Color.primary.opacity(0.04)))
         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(targeted ? Color.accentColor : Color.primary.opacity(0.15),
                                                                style: StrokeStyle(lineWidth: 1.5, dash: file == nil ? [5, 4] : [])))
+        .animation(.tfFade, value: targeted)
         .onDrop(of: [.fileURL], isTargeted: $targeted) { providers in
             guard let provider = providers.first else { return false }
             _ = provider.loadObject(ofClass: URL.self) { url, _ in
@@ -222,6 +233,7 @@ private struct Thumbnail: View {
             Color.black
             if let image { Image(nsImage: image).resizable().scaledToFill() }
         }
+        .animation(.tfFade, value: image)
         .frame(width: landscape ? 120 : 76, height: landscape ? 75 : 122)
         .clipShape(RoundedRectangle(cornerRadius: 6))
         .task(id: path) { image = await load() }

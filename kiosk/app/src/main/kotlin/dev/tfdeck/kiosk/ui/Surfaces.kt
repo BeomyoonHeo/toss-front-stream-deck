@@ -224,23 +224,31 @@ private fun DrawScope.horizon(theme: Theme) {
 
 /**
  * 키의 면. 입체 방식과 켜짐 방식에 따라 그린다. 눌렸을 때의 움직임도 여기서 정한다.
+ * [press] 는 누름의 진행(0~1)이다. 그리기 단계에서 읽어서 움직이는 동안 다시 구성하지 않는다.
+ * 튀어나온 키는 내려가고, 그림자가 있는 키는 그림자 자리로 밀려 들어가고, 평평한 키와 젤 키는 조금 작아지며 흐려진다.
+ * 베벨 키는 오래된 PC 단추처럼 눌린 순간 바로 뒤집힌다.
  * [index] 는 키마다 돌려 쓰는 색(edgePalette, accentPalette)을 고르는 데 쓰고, [decorated] 인 키에만 장식을 그린다.
  */
-internal fun Modifier.keyFace(theme: Theme, patterns: Patterns, face: Color, on: Boolean, pressed: Boolean, index: Int = 0, decorated: Boolean = false): Modifier {
+internal fun Modifier.keyFace(theme: Theme, patterns: Patterns, face: Color, on: Boolean, index: Int = 0, decorated: Boolean = false, press: () -> Float): Modifier {
     val c = theme.colors
     val s = theme.style
     return graphicsLayer {
-        if (!pressed) return@graphicsLayer
+        val p = press()
         when (s.depth) {
-            Depth.RAISED -> translationY = 2.dp.toPx()
+            Depth.RAISED -> translationY = 2.dp.toPx() * p
             Depth.OFFSET -> {
-                translationX = 4.dp.toPx()
-                translationY = 4.dp.toPx()
+                translationX = 4.dp.toPx() * p
+                translationY = 4.dp.toPx() * p
             }
-            Depth.FLAT, Depth.GLOSS -> alpha = .7f
+            Depth.FLAT, Depth.GLOSS -> {
+                alpha = 1f - .3f * p
+                scaleX = 1f - .03f * p
+                scaleY = 1f - .03f * p
+            }
             Depth.BEVEL -> Unit
         }
     }.drawBehind {
+        val p = press()
         val radius = theme.shape.keyRadius.dp.toPx()
         val border = theme.shape.border.dp.toPx()
         val left = theme.shape.corners == Corners.LEFT
@@ -249,7 +257,8 @@ internal fun Modifier.keyFace(theme: Theme, patterns: Patterns, face: Color, on:
         if (on && s.glow == Glow.ALL && c.glow != null) glow(c.glow, 10.dp.toPx(), radius)
         when (s.depth) {
             Depth.RAISED -> {
-                if (!pressed) roundRect(if (litFill) c.litEdge ?: edge else edge, radius, Offset(0f, 2.dp.toPx()), left)
+                // 면이 내려가는 만큼 아래 테두리가 가려진다
+                if (p < 1f) roundRect(if (litFill) c.litEdge ?: edge else edge, radius, Offset(0f, 2.dp.toPx() * (1f - p)), left)
                 roundRect(face, radius, left = left)
             }
             Depth.FLAT -> {
@@ -260,16 +269,17 @@ internal fun Modifier.keyFace(theme: Theme, patterns: Patterns, face: Color, on:
                 frame(line, border, radius, dash = if (dashed) PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx())) else null, left = left)
             }
             Depth.OFFSET -> {
-                if (!pressed) roundRect(edge, radius, Offset(4.dp.toPx(), 4.dp.toPx()), left)
+                // 면이 움직여도 그림자는 제자리에 남는다
+                if (p < 1f) roundRect(edge, radius, Offset(4.dp.toPx() * (1f - p), 4.dp.toPx() * (1f - p)), left)
                 roundRect(face, radius, left = left)
                 frame(edge, border, radius, left = left)
             }
             Depth.BEVEL -> {
                 if (on && patterns.checker != null) drawRect(patterns.checker) else drawRect(face)
-                if (on || pressed) bevel(Color.Black, Color.White, edge, BevelLight, topLeftOnTop = true)
+                if (on || p > .5f) bevel(Color.Black, Color.White, edge, BevelLight, topLeftOnTop = true)
                 else bevel(Color.White, Color.Black, BevelLight, edge, topLeftOnTop = false)
             }
-            Depth.GLOSS -> gloss(face, (if (litFill) c.litBottom else c.keyBottom) ?: face, if (litFill) c.litEdge ?: edge else edge, border, radius, litFill, pressed)
+            Depth.GLOSS -> gloss(face, (if (litFill) c.litBottom else c.keyBottom) ?: face, if (litFill) c.litEdge ?: edge else edge, border, radius, litFill, p)
         }
         when (s.frame) {
             Frame.TICKS -> ticks(c.ink)
@@ -292,10 +302,10 @@ internal fun Modifier.keyFace(theme: Theme, patterns: Patterns, face: Color, on:
     }
 }
 
-/** 젤 키: 위아래로 칠하고, 아래에서 올라오는 반사광과 위쪽 광택을 얹는다 */
-private fun DrawScope.gloss(top: Color, bottom: Color, edge: Color, border: Float, radius: Float, lit: Boolean, pressed: Boolean) {
+/** 젤 키: 위아래로 칠하고, 아래에서 올라오는 반사광과 위쪽 광택을 얹는다. 누르는 만큼 그림자가 옅어진다. */
+private fun DrawScope.gloss(top: Color, bottom: Color, edge: Color, border: Float, radius: Float, lit: Boolean, press: Float) {
     val corner = CornerRadius(radius)
-    if (!pressed) drawRoundRect(Color(0f, 0f, 0f, .22f), Offset(0f, 1.5.dp.toPx()), size, corner)
+    if (press < 1f) drawRoundRect(Color(0f, 0f, 0f, .22f * (1f - press)), Offset(0f, 1.5.dp.toPx()), size, corner)
     drawRoundRect(Brush.verticalGradient(listOf(top, bottom)), size = size, cornerRadius = corner)
     drawRoundRect(Brush.verticalGradient(listOf(Color.Transparent, Color.White.copy(alpha = .45f)), startY = size.height * .55f, endY = size.height), size = size, cornerRadius = corner)
     frame(edge, border, radius)

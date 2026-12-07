@@ -1,0 +1,6 @@
+{
+  "type": "mirror_start",
+  "stream": 1,
+  "source": "display:1",
+  "max_px": 1280
+}
