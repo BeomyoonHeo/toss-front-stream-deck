@@ -52,13 +52,18 @@ class IconStore(private val assets: Assets) {
     /** [tint] 아이콘은 불투명도만 쓰므로 원본 그대로다. 나머지는 테마의 아이콘 처리를 따른다. */
     internal suspend fun load(hash: String, theme: Theme, tint: Boolean): ImageBitmap? {
         val original = tint || theme.icons.mode == IconMode.ORIGINAL
-        val key = if (original) hash else "$hash@${theme.id}"
+        val key = key(hash, theme, tint)
         cache[key]?.let { return it }
         return withContext(Dispatchers.Default) {
             val source = assets[hash]?.let(::decode) ?: return@withContext null
             (if (original) source else recolor(source, theme.icons)).asImageBitmap().also { cache.put(key, it) }
         }
     }
+
+    /** 이미 읽어 둔 그림. 새로 그려지는 아이콘이 첫 프레임부터 보이게 한다. */
+    internal fun cached(hash: String, theme: Theme, tint: Boolean): ImageBitmap? = cache[key(hash, theme, tint)]
+
+    private fun key(hash: String, theme: Theme, tint: Boolean) = if (tint || theme.icons.mode == IconMode.ORIGINAL) hash else "$hash@${theme.id}"
 
     /** 큰 그림은 줄여서 읽는다. */
     private fun decode(bytes: ByteArray): Bitmap? {
@@ -91,7 +96,7 @@ class IconStore(private val assets: Assets) {
 internal fun DeckIcon(hash: String, tint: Boolean, size: Dp, ink: Color, glow: Color?, revision: Int, modifier: Modifier = Modifier) {
     val theme = LocalTheme.current
     val icons = LocalIcons.current
-    val image by produceState<ImageBitmap?>(null, hash, theme.id, tint, revision) { value = icons.load(hash, theme, tint) }
+    val image by produceState(icons.cached(hash, theme, tint), hash, theme.id, tint, revision) { value = icons.load(hash, theme, tint) }
     val sizePx = with(LocalDensity.current) { size.toPx().roundToInt() }
     val blurPx = with(LocalDensity.current) { 3.dp.toPx() }
     val current = image

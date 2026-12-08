@@ -131,6 +131,14 @@ internal fun Grid(state: DeckState, layout: Layout, deck: Deck, onVolume: (Volum
     LaunchedEffect(editing) { if (!editing) selected = null }
     // 테마의 키 색은 자리가 아니라 키마다 정해 둔다. 끄는 동안 색이 바뀌지 않게 한다.
     val colorIndex = remember(layout) { layout.pages.flatMap { it.keys }.withIndex().associate { it.value.id to it.index } }
+    // 모든 쪽의 아이콘을 미리 읽어 둔다. 덱 앱이 막 켜진 뒤 처음 넘기는 쪽의 아이콘이 늦게 떠 비어 보이지 않게 한다.
+    val icons = LocalIcons.current
+    LaunchedEffect(pages, theme, state.assetRevision) {
+        for (k in pages.flatMap { it.keys }) {
+            val a = state.appearance(k)
+            a.icon?.let { icons.load(it, theme, a.tint == true) }
+        }
+    }
     val dim by animateFloatAsState(if (online) 0f else .55f, Motion.fade(), label = "offline")
     // 지금 보이는 자리(쪽 단위). 끄는 동안은 [dragging], 놓은 뒤와 쪽이 바뀔 때는 [scroll] 이 움직인다.
     val scope = rememberCoroutineScope()
@@ -273,8 +281,8 @@ internal fun Grid(state: DeckState, layout: Layout, deck: Deck, onVolume: (Volum
                     clipRect(-spill, -spill, size.width + spill, size.height + spill) { this@drawWithContent.drawContent() }
                 },
             ) {
-                for (p in visible) {
-                    if (p !in pages.indices) continue
+                // 반복 안에서 건너뛰면(continue) 옆 쪽이 들고 날 때 보이던 쪽까지 새로 만들어져 아이콘이 한 번 비어 보인다. 범위를 먼저 줄인다.
+                for (p in visible.first.coerceAtLeast(0)..visible.last.coerceAtMost(pages.lastIndex)) {
                     key(p) {
                         val keys = if (p == page) shown else pages[p].keys
                         Box(Modifier.fillMaxSize().graphicsLayer { translationX = (p - at()) * (size.width + spill * 2) }) {
