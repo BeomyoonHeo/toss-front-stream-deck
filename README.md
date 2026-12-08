@@ -32,7 +32,7 @@
 
 | 모델 | 순정 펌웨어 | 설치하는 OS | 실기 확인 |
 |---|---|---|---|
-| PLF00WH (프론트 1세대) | 빌드 799 | LineageOS 18.1 | 백업까지 |
+| PLF00WH (프론트 1세대) | 빌드 799 | LineageOS 18.1 | 확인 전 |
 | PLF02WH (프론트 1.5세대) | 빌드 799 | LineageOS 18.1 | 설치, 덱 앱, Mac·Windows 연결 |
 | PLF20WH (프론트 2세대) | ABL 2025-05-09 | LineageOS 23.2, Google Play 포함 | 설치, 첫 부팅 |
 
