@@ -66,6 +66,9 @@ public sealed class Greeting
 
     /// <summary>이쪽 nonce</summary>
     internal byte[] Nonce { get; }
+
+    /// <summary>덱의 통신 규격이 이쪽과 다르다. 이 연결로는 덱 앱만 올릴 수 있다.</summary>
+    public bool OtherProtocol => Device.ProtocolVersion != Protocol.Version;
 }
 
 /// <summary>연결된 동안 덱에 보낼 것</summary>
@@ -90,6 +93,9 @@ public abstract record Outbound
 
     /// <summary>PC 화면이 켜졌는지. 화면이 꺼지거나 켜질 때, 잠들거나 꺼지기 직전에 보낸다.</summary>
     public sealed record PowerOut(bool ScreenOn) : Outbound;
+
+    /// <summary>덱 앱을 보내 설치하게 한다. 덱이 조각을 달라고 하면 <see cref="Handlers.AppChunk"/> 로 꺼내 보낸다.</summary>
+    public sealed record AppUpdateOut(DeckApp App) : Outbound;
 }
 
 /// <summary>
@@ -123,6 +129,12 @@ public sealed class Handlers
 
     /// <summary>미러링 요청. 답은 outbound 의 <see cref="Outbound.MirrorOut"/> 로 한다.</summary>
     public Action<MirrorRequest> Mirror { get; set; } = _ => { };
+
+    /// <summary>보낸 덱 앱의 offset 부터 length 바이트. 마지막으로 보낸 <see cref="Outbound.AppUpdateOut"/> 의 파일일 때만 불린다.</summary>
+    public Func<int, int, byte[]?> AppChunk { get; set; } = (_, _) => null;
+
+    /// <summary>덱 앱 업데이트에서 덱이 알려 온 것</summary>
+    public Action<UpdateProgress> Updating { get; set; } = _ => { };
 }
 
 /// <summary>연결 직후 덱에 보내는 전부. 덱은 끊길 때 상태를 버리므로 매번 다시 보낸다.</summary>
@@ -172,20 +184,25 @@ public sealed class DeckSession
         this.newPairing = newPairing;
     }
 
-    public async Task<Greeting> GreetAsync(CancellationToken cancel = default)
+    /// <summary>
+    /// otherProtocol 이 false 면 통신 규격이 다른 덱을 바로 거절한다.
+    /// true 면 그런 덱도 돌려준다. 부른 쪽이 덱 앱을 올릴지 정해 <see cref="AuthenticateAsync"/> 하거나 <see cref="RefuseAsync"/> 한다.
+    /// </summary>
+    public async Task<Greeting> GreetAsync(CancellationToken cancel = default, bool otherProtocol = false)
     {
         var nonce = newNonce();
         await SendAsync(new Outgoing.Hello(host.Id, host.Name, nonce), cancel).ConfigureAwait(false);
         var message = await NextAsync(cancel).ConfigureAwait(false);
         if (message is not Incoming.Hello { Device: var device }) throw await UnexpectedAsync(message, "hello").ConfigureAwait(false);
-        if (device.ProtocolVersion != Protocol.Version)
-        {
-            throw await FailAsync(
-                "unsupported_protocol", $"이 handler 는 protocol {Protocol.Version} 만 안다",
-                new SessionException(SessionError.UnsupportedProtocol, $"덱은 protocol {device.ProtocolVersion}", version: device.ProtocolVersion)).ConfigureAwait(false);
-        }
-        return new Greeting(device, nonce);
+        var greeting = new Greeting(device, nonce);
+        if (greeting.OtherProtocol && !otherProtocol) throw await RefuseAsync(greeting).ConfigureAwait(false);
+        return greeting;
     }
+
+    /// <summary>통신 규격이 다른 덱에 unsupported_protocol 을 보낸다. 던질 오류를 돌려준다.</summary>
+    public Task<SessionException> RefuseAsync(Greeting greeting) => FailAsync(
+        "unsupported_protocol", $"이 handler 는 protocol {Protocol.Version} 만 안다",
+        new SessionException(SessionError.UnsupportedProtocol, $"덱은 protocol {greeting.Device.ProtocolVersion}", version: greeting.Device.ProtocolVersion));
 
     /// <summary>페어링해 둔 키로 서로를 확인한다. 이 뒤로 오가는 프레임은 암호화한다.</summary>
     public async Task AuthenticateAsync(Greeting greeting, byte[] key, CancellationToken cancel = default)
@@ -269,6 +286,10 @@ public sealed class DeckSession
         long? pinged = null;
         // 이 연결에서 마지막으로 먼저 보낸 앨범 그림. 보내는 쪽만 쓴다.
         string? sentArt = null;
+        // 마지막으로 보낸 덱 앱
+        DeckApp? offered = null;
+        // 통신 규격이 다른 덱과는 덱 앱을 올리는 메시지만 주고받는다. content 는 보내지 않고, 다른 메시지는 무시한다.
+        var updateOnly = greeting.OtherProtocol;
 
         async Task SendLayout(Layout layout, CancellationToken token)
         {
@@ -299,9 +320,23 @@ public sealed class DeckSession
         {
             while (true)
             {
-                var message = await NextAsync(token).ConfigureAwait(false);
+                var message = await NextAsync(token, lenient: updateOnly).ConfigureAwait(false);
+                if (updateOnly && !message.KeptAcrossVersions) continue;
+                DeckApp? app;
+                lock (gate) app = offered;
                 switch (message)
                 {
+                    case Incoming.NeedChunk { Hash: var hash, Offset: var offset } when app?.Hash == hash:
+                    {
+                        if (offset < 0 || offset >= app.Size) break;
+                        if (handlers.AppChunk(offset, Math.Min(MaxChunk, app.Size - offset)) is not { Length: > 0 } data) break;
+                        handlers.Updating(new UpdateProgress.Received(offset));
+                        await SendAsync(new Outgoing.Chunk(hash, offset, data), token).ConfigureAwait(false);
+                        break;
+                    }
+                    case Incoming.AppUpdateStatus { Progress: var progress }:
+                        if (app is not null) handlers.Updating(progress);
+                        break;
                     case Incoming.NeedAssets { Hashes: var hashes }:
                     {
                         // 보낸 적 없는 해시는 줄 것이 없다
@@ -316,7 +351,7 @@ public sealed class DeckSession
                         // 지금 layout 의 파일이 아니거나 파일 끝 이후를 달라는 요청에는 답하지 않는다
                         IdleFile? file;
                         lock (gate) file = current.Idle?.File;
-                        if (file is null || file.Hash != hash || offset < 0 || offset >= file.Size) break;
+                        if (updateOnly || file is null || file.Hash != hash || offset < 0 || offset >= file.Size) break;
                         if (handlers.Chunk(hash, offset, Math.Min(MaxChunk, file.Size - offset)) is not { Length: > 0 } data) break;
                         await SendAsync(new Outgoing.Chunk(hash, offset, data), token).ConfigureAwait(false);
                         break;
@@ -369,6 +404,13 @@ public sealed class DeckSession
         {
             await foreach (var item in outbound.ReadAllAsync(token).ConfigureAwait(false))
             {
+                if (item is Outbound.AppUpdateOut { App: var app })
+                {
+                    lock (gate) offered = app;
+                    await SendAsync(new Outgoing.AppUpdate(app), token).ConfigureAwait(false);
+                    continue;
+                }
+                if (updateOnly) continue;
                 switch (item)
                 {
                     case Outbound.ContentOut { Content: var next }:
@@ -402,13 +444,16 @@ public sealed class DeckSession
             }
         }
 
-        // 덱은 끊겨도 꺼진 화면을 그대로 두므로 연결마다 먼저 알린다
-        await SendAsync(new Outgoing.Power(content.ScreenOn), cancel).ConfigureAwait(false);
-        if (forceLayout || greeting.Device.LayoutHash != Codec.Hash(content.Layout))
+        if (!updateOnly)
         {
-            await SendLayout(content.Layout, cancel).ConfigureAwait(false);
+            // 덱은 끊겨도 꺼진 화면을 그대로 두므로 연결마다 먼저 알린다
+            await SendAsync(new Outgoing.Power(content.ScreenOn), cancel).ConfigureAwait(false);
+            if (forceLayout || greeting.Device.LayoutHash != Codec.Hash(content.Layout))
+            {
+                await SendLayout(content.Layout, cancel).ConfigureAwait(false);
+            }
+            await SendState(content, cancel).ConfigureAwait(false);
         }
-        await SendState(content, cancel).ConfigureAwait(false);
 
         using var group = CancellationTokenSource.CreateLinkedTokenSource(cancel);
         var pinging = PingForeverAsync(() => { lock (gate) pinged = Stopwatch.GetTimestamp(); }, group.Token);
@@ -476,8 +521,11 @@ public sealed class DeckSession
 
     private Task SendAsync(Outgoing message, CancellationToken cancel) => connection.SendAsync(Codec.Encode(message), cancel);
 
-    /// <summary>다음 메시지. 모르는 type 은 건너뛰고, <see cref="Timing.Silence"/> 동안 아무것도 오지 않으면 던진다.</summary>
-    private async Task<Incoming> NextAsync(CancellationToken cancel)
+    /// <summary>
+    /// 다음 메시지. 모르는 type 은 건너뛰고, <see cref="Timing.Silence"/> 동안 아무것도 오지 않으면 던진다.
+    /// lenient 면 읽을 수 없는 메시지도 건너뛴다. 통신 규격이 다른 덱의 메시지는 모양이 다를 수 있다.
+    /// </summary>
+    private async Task<Incoming> NextAsync(CancellationToken cancel, bool lenient = false)
     {
         while (true)
         {
@@ -505,6 +553,7 @@ public sealed class DeckSession
             }
             catch (SessionException e)
             {
+                if (lenient) continue;
                 throw await FailAsync("bad_message", e.Detail ?? e.Message, e).ConfigureAwait(false);
             }
             if (message is not null) return message;

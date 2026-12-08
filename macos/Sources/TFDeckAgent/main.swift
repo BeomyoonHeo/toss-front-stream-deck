@@ -10,6 +10,7 @@ import Store
 //   --pair                        터미널에서 코드 페어링을 한 뒤 그대로 이어 간다
 //   --idle <파일|off>             대기 화면을 사진·GIF·동영상으로 바꾸거나 끈다
 //   --idle-after <초>             대기 화면까지 기다리는 시간 (10 이상)
+//   --update-deck                 연결되면 앱에 든 덱 앱을 덱에 보낸다 (설정 앱의 덱 앱 업데이트와 같다)
 let environment = ProcessInfo.processInfo.environment
 let fixedDeck = environment["TFDECK_DECK"].flatMap { text -> NWEndpoint? in
     let parts = text.split(separator: ":")
@@ -28,6 +29,7 @@ do {
     exit(1)
 }
 agent.start()
+agent.updateDeckOnConnect = CommandLine.arguments.contains("--update-deck")
 /// `--이름 값` 의 값
 func argument(_ name: String) -> String? {
     guard let i = CommandLine.arguments.firstIndex(of: name), i + 1 < CommandLine.arguments.count else { return nil }

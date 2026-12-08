@@ -172,6 +172,19 @@ class CodecTest {
     }
 
     @Test
+    fun `덱 앱 업데이트 메시지는 예제와 같다`() {
+        val update = decode("handler/app_update.json") as AppUpdate
+        assertEquals("4.1.0", update.version)
+        assertEquals(22L, update.size)
+        assertEquals(sha256("TF Deck 덱 앱 예제".encodeToByteArray()), update.hash)
+
+        assertEquals(json(fixture("app/app_update_status.json")), json(Codec.encode(AppUpdateStatus("installing"))))
+        assertEquals(json(fixture("app/app_update_failed.json")), json(Codec.encode(AppUpdateStatus("failed", "덱 앱을 설치하지 못했어요"))))
+    }
+
+    private fun sha256(data: ByteArray) = java.security.MessageDigest.getInstance("SHA-256").digest(data).joinToString("") { "%02x".format(it) }
+
+    @Test
     fun `app 이 보내는 메시지는 예제와 같다`() {
         val hello = json(fixture("app/hello.json"))
         val sent = DeviceHello(

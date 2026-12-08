@@ -30,6 +30,7 @@ struct StatusButton: View {
         if editor.unreachable != nil { return "백그라운드 꺼짐" }
         if editor.reconnecting { return "다시 연결하는 중" }
         if editor.state?.pairing != nil { return "페어링 중" }
+        if editor.state?.deckUpdate?.required == true { return "덱 앱 업데이트 필요" }
         return switch editor.state?.link {
         case .connected: "덱 연결됨"
         case .searching: "덱 찾는 중"
@@ -40,7 +41,7 @@ struct StatusButton: View {
 
     private var color: Color {
         if editor.unreachable != nil { return .red }
-        if editor.reconnecting { return .orange }
+        if editor.reconnecting || editor.state?.deckUpdate?.required == true { return .orange }
         return switch editor.state?.link {
         case .connected: .green
         case .searching, nil: .orange
@@ -65,13 +66,20 @@ private struct StatusPopover: View {
                 PairPicker()
             } else {
                 switch editor.state?.link {
+                case .connected(let deck) where editor.state?.deckUpdate?.required == true:
+                    heading("덱 앱을 업데이트해야 해요")
+                    caption("\(deck)의 덱 앱이 이 Mac 프로그램보다 옛것이라 키가 동작하지 않아요.")
+                    update
+                    paired
                 case .connected(let deck):
                     heading("덱이 Wi-Fi로 연결돼 있어요")
                     caption("\(deck) · 여기서 바꾼 내용은 바로 덱에 보여요. 저장 버튼은 따로 없어요.")
+                    update
                     paired
                 case .searching(let deck):
                     heading("덱을 찾고 있어요")
                     caption("\(deck)이 켜져 있고 이 Mac과 같은 Wi-Fi에 있으면 저절로 다시 연결돼요. 그동안 바꾼 내용은 저장해 두었다가 연결되면 보내요.")
+                    update
                     Link("덱이 보이지 않나요?", destination: URL(string: "help:p-notfound")!).font(.callout)
                     paired
                 case .notPaired:
@@ -93,6 +101,14 @@ private struct StatusPopover: View {
             }
         }
         .padding(16)
+    }
+
+    @ViewBuilder
+    private var update: some View {
+        if let state = editor.state, let update = state.deckUpdate {
+            Divider()
+            DeckUpdateView(update: update, current: state.connection?.appVersion)
+        }
     }
 
     @ViewBuilder
@@ -188,4 +204,54 @@ private func heading(_ text: String) -> some View {
 
 private func caption(_ text: String) -> some View {
     Text(text).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+}
+
+/// 덱 앱 업데이트. 설정의 연결 탭과 도구 막대의 연결 정보에 같은 것을 보인다.
+struct DeckUpdateView: View {
+    @Environment(Editor.self) private var editor
+    let update: DeckUpdate
+    /// 지금 덱에 있는 덱 앱 버전. 알리지 않는 옛 덱 앱이면 nil
+    let current: String?
+
+    var body: some View {
+        Group {
+            switch update.step {
+            case .ready:
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    Text(update.required
+                         ? "덱 앱을 \(update.version)으로 올리면 다시 쓸 수 있어요."
+                         : "덱 앱 \(update.version)이 있어요. 지금 덱은 \(current ?? "4.0.0")이에요.")
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    send("덱 앱 업데이트")
+                }
+            case .sending(let progress):
+                ProgressView(value: progress) {
+                    Text("덱에 보내는 중 · \(Int(progress * 100))%").monospacedDigit()
+                }
+            case .installing:
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text("덱이 설치하고 있어요. 덱 앱이 다시 시작되면 저절로 다시 연결돼요.").fixedSize(horizontal: false, vertical: true)
+                }
+            case .failed(let message):
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    Label {
+                        Text(message).fixedSize(horizontal: false, vertical: true)
+                    } icon: {
+                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                    }
+                    Spacer(minLength: 0)
+                    send("다시 보내기")
+                }
+            }
+        }
+        .font(.callout)
+        .animation(.tfFade, value: update.step)
+    }
+
+    private func send(_ title: String) -> some View {
+        Button(title) { Task { await editor.send(.updateDeckApp) } }
+            .help("이 Mac 프로그램에 든 덱 앱을 Wi-Fi로 덱에 보내 설치해요")
+    }
 }

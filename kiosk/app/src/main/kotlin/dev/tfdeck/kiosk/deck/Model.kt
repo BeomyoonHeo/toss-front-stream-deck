@@ -131,7 +131,13 @@ data class Prompt(val hostName: String, val code: String?, val replacing: Boolea
 sealed interface Link {
     data object Offline : Link
     data class Online(val hostName: String, val usb: Boolean) : Link
+
+    /** 컴퓨터와 통신 규격 앞자리가 달라 덱 앱 업데이트만 주고받는다. 키를 눌러도 보내지 않는다. */
+    data class Mismatch(val hostName: String) : Link
 }
+
+/** 컴퓨터에서 받는 덱 앱 업데이트. [installing] 이면 다 받아 설치하는 중이다. */
+data class Updating(val version: String, val received: Long, val size: Long, val installing: Boolean = false)
 
 /**
  * 덱에서 편집 중인 배치.
@@ -157,6 +163,8 @@ data class DeckState(
     val draft: Draft? = null,
     /** 완료를 눌러 컴퓨터에 보낸 배치. 답이 올 때까지 이것을 보여 준다. */
     val sent: List<Page>? = null,
+    /** 덱 앱 업데이트를 받거나 설치하는 중이면 그 정도 */
+    val updating: Updating? = null,
 ) {
     /** 지금 보여 줄 쪽들 */
     val pages: List<Page> get() = draft?.pages ?: sent ?: layout?.pages.orEmpty()

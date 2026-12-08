@@ -224,13 +224,16 @@ public sealed class DeckBrowser : IDisposable
             return instance;
         }
 
-        /// <summary>목록이 바뀌었으면 알린다. TXT 의 v 가 3 이고 id 가 있는 덱만 넣는다.</summary>
+        /// <summary>
+        /// 목록이 바뀌었으면 알린다. TXT 에 id 가 있는 덱만 넣는다.
+        /// 버전(v)은 보지 않는다. 통신 규격이 다른 덱에도 덱 앱을 올려야 한다.
+        /// </summary>
         private void Publish()
         {
             var decks = new List<FoundDeck>();
             foreach (var instance in instances.Values)
             {
-                if (instance.Txt is not { } txt || txt.GetValueOrDefault("v") != "3" || txt.GetValueOrDefault("id") is not { Length: > 0 } id) continue;
+                if (instance.Txt is not { } txt || txt.GetValueOrDefault("id") is not { Length: > 0 } id) continue;
                 if (instance.Host is not { } host || !hosts.TryGetValue(host, out var addresses) || addresses.Count == 0) continue;
                 // 가장 최근에 들은 주소. 같으면 늘 같은 것을 골라 목록이 흔들리지 않게 한다.
                 var address = addresses

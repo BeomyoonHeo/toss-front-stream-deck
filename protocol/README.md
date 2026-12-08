@@ -23,7 +23,7 @@ app 이 서버이고 handler 가 접속한다. 데스크톱은 나가는 연결�
 | 항목 | 값 |
 |---|---|
 | app 수신 포트 | TCP 47800 |
-| mDNS 서비스 | `_tfdeck._tcp`, TXT 에 `id=<device_id>`, `v=4` |
+| mDNS 서비스 | `_tfdeck._tcp`, TXT 에 `id=<device_id>`, `v=3` |
 
 - **USB**: handler 가 `adb forward tcp:<빈 포트> tcp:47800` 을 걸고 `127.0.0.1:<빈 포트>` 로 접속한다.
   app 쪽에서는 상대 주소가 127.0.0.1 로 보이고, app 은 이것으로 USB 접속임을 안다.
@@ -31,6 +31,8 @@ app 이 서버이고 handler 가 접속한다. 데스크톱은 나가는 연결�
   처음 페어링할 때는 사용자가 handler 화면에서 고른 기기에 접속한다.
 - **세션은 하나다.** 새 연결이 인증을 마치면 app 은 이전 연결을 닫는다.
 - **USB 우선은 handler 가 지킨다.** USB 로 기기가 보이면 USB 로 접속하고, 사라지면 Wi-Fi 로 다시 접속한다.
+- TXT 의 `v` 는 3 으로 고정한다. 덱 앱 업데이트가 생기기 전의 handler 는 `v=3` 인 덱만 찾는다.
+- handler 는 TXT 의 `v` 를 보지 않고 덱을 찾는다. 버전이 다른 덱도 찾아야 [덱 앱을 올릴 수 있다](#앞자리가-다를-때).
 
 ## 프레임
 
@@ -124,6 +126,12 @@ handler                                  app
    | -- mirror_frame --------------------> |
    | <----------------------- mirror_ack --- |   프레임마다
    | <---------------------- mirror_stop --- |
+   |                                       |
+   |  (덱 앱 업데이트: 설정 앱에서 업데이트를 눌렀을 때)  |
+   | -- app_update ----------------------> |
+   | <--------------------- need_chunk --- |   need_chunk 하나에 chunk 하나, 다 받을 때까지
+   | -- chunk ---------------------------> |
+   | <-------------- app_update_status --- |   설치를 시작함. 설치되면 app 이 다시 시작돼 끊긴다
 ```
 
 접속 직후 handler 는 상태를 전부 다시 보낸다. app 은 연결이 끊길 때 상태를 버리기 때문이다.
@@ -147,13 +155,13 @@ app → handler:
  "paired_host_id":"8f1c…","layout_hash":"b7e2…","app_version":"4.0.0"}
 ```
 
-- `protocol` 이 서로 다르면 `error`(`unsupported_protocol`)를 보내고 끊는다.
+- `protocol` 이 서로 다르면 덱 앱을 올리는 데만 쓰는 연결이 된다. [앞자리가 다를 때](#앞자리가-다를-때)를 본다.
 - `host_id`, `device_id` 는 각자 처음 실행할 때 만들어 저장하는 UUID 다.
 - `screen` 은 회전하지 않은 상태(rotation 0)의 값이다. dp = px ÷ density.
 - `themes` 는 app 이 그릴 수 있는 테마 목록이다. 첫 번째가 기본 테마다. handler 는 이 목록으로 선택 화면을 만든다.
 - `paired_host_id`, `layout_hash` 는 없으면 `null` 이다.
 - `nonce` 는 연결마다 새로 만든다.
-- `app_version` 은 덱 앱의 버전이다. 앞자리는 `protocol` 과 같다. v4 를 낸 뒤에 더한 필드라 없을 수 있다. handler 는 보여 주기만 하고, 접속할지는 `protocol` 로만 정한다.
+- `app_version` 은 덱 앱의 버전이다. 앞자리는 `protocol` 과 같다. v4 를 낸 뒤에 더한 필드라 없을 수 있다. handler 는 보여 주고 [덱 앱 업데이트](#app_update-app_update_status-덱-앱-업데이트)에 쓴다. 접속할지는 `protocol` 로만 정한다.
 
 ### pair_begin, pair_public, pair_reveal, pair_confirm (코드 페어링)
 
@@ -393,7 +401,7 @@ Wi-Fi 접속에서 `hello` 뒤에 양쪽이 한 번씩 보낸다.
 
 ### need_chunk, chunk
 
-대기 화면 파일처럼 프레임 하나에 들어가지 않는 파일을 나눠 받는다.
+대기 화면 파일과 [덱 앱 업데이트](#app_update-app_update_status-덱-앱-업데이트) 파일처럼 프레임 하나에 들어가지 않는 파일을 나눠 받는다.
 
 ```json
 {"type":"need_chunk","hash":"4c7a…","offset":0}
@@ -406,7 +414,8 @@ Wi-Fi 접속에서 `hello` 뒤에 양쪽이 한 번씩 보낸다.
 - app 은 `chunk` 를 받으면 다음 `need_chunk` 를 보낸다. 한 번에 하나씩만 오가므로 큰 파일을 받는 동안에도 `update` 와 `press` 가 밀리지 않는다.
 - app 은 지금 받는 파일이 아니거나 `offset` 이 받은 바이트 수와 다른 `chunk` 를 버린다.
 - 다 받으면 app 은 해시를 확인한다. 다르면 지우고 처음부터 다시 받는다. 한 연결에서 두 번 연달아 틀리면 그 연결에서는 더 받지 않는다.
-- handler 는 지금 layout 의 파일이 아닌 `hash` 나 파일 크기 이상의 `offset` 에는 답하지 않는다.
+- handler 는 지금 layout 의 대기 화면 파일이나 보낸 `app_update` 의 파일이 아닌 `hash`, 파일 크기 이상의 `offset` 에는 답하지 않는다.
+- 파일마다 한 번에 하나씩 오간다. 대기 화면 파일과 덱 앱 파일은 함께 받을 수 있다.
 
 ### update
 
@@ -623,6 +632,56 @@ handler → app:
 - app 은 보기를 그만둘 때 `mirror_stop` 을 보낸다. handler 는 기록을 멈춘다. 지금 보기의 번호가 아니면 무시한다.
 - 연결이 끊기면 보기도 끝난다. app 은 다시 연결되면 보던 화면을 새 `stream` 으로 다시 요청한다.
 
+### app_update, app_update_status (덱 앱 업데이트)
+
+handler 가 가진 덱 앱(APK)을 덱에 보내 설치한다. PC 프로그램의 설치 파일에 같은 때 만든 덱 앱이 들어 있다.
+
+handler → app:
+
+```json
+{"type":"app_update","version":"4.1.0","hash":"9e2b…","size":30158633}
+```
+
+app → handler:
+
+```json
+{"type":"app_update_status","state":"installing"}
+{"type":"app_update_status","state":"failed","message":"사람이 읽을 설명"}
+```
+
+- handler 는 가진 덱 앱이 `hello` 의 `app_version` 보다 새것이면 설정 앱에 업데이트 버튼을 띄우고, 사람이 누르면 보낸다.
+  - `app_version` 이 없으면 4.0.0 으로 본다. 버전은 점으로 나눈 숫자를 앞에서부터 비교한다.
+- `hash` 는 APK 바이트의 SHA-256(16진수 소문자), `size` 는 바이트 수다. 128 MiB(134,217,728) 이하다. 넘거나 해시 모양이 아니면 app 은 `failed` 를 보낸다.
+- app 은 이 파일을 [need_chunk](#need_chunk-chunk) 로 받는다. 규칙은 대기 화면 파일과 같다. handler 는 `need_chunk` 의 `offset` 으로 받은 정도를 안다.
+- 받는 동안 app 은 덱 화면에 받은 정도를 보여 준다.
+- 다 받으면 app 은 해시를 확인한다. 다르면 지우고 `failed` 를 보낸다.
+- 맞으면 `installing` 을 보내고 설치한다. 같은 서명 키인지, 버전이 낮아지지 않는지는 Android 가 확인한다.
+  설치되면 app 이 다시 시작되며 연결이 끊긴다. handler 는 다시 접속해 `hello` 의 `app_version` 으로 끝났는지 안다.
+- 설치하지 못하면 `failed` 를 보낸다. 연결은 그대로다.
+- 받는 중에 새 `app_update` 가 오면 그것을 받는다. `hash` 가 같으면 받은 데부터 잇는다. 끊겼다가 다시 접속한 뒤 handler 가 같은 `app_update` 를 다시 보내도 잇는다.
+  설치하는 중에 온 `app_update` 는 무시한다.
+- 받던 파일은 app 이 다시 시작할 때 지운다.
+- Wi-Fi 접속에서는 `auth` 를 주고받은 뒤에만, USB 접속에서는 페어링된 컴퓨터에게서만 받는다.
+- v4 를 낸 뒤에 더한 메시지다. 모르는 메시지는 무시하므로 `protocol` 은 그대로 4 다.
+  이 메시지를 모르는 app 은 답하지 않는다. handler 는 10초 안에 `need_chunk` 가 오지 않으면 덱 앱을 USB 로 다시 설치하라고 알린다.
+
+### 앞자리가 다를 때
+
+`protocol` 이 서로 다르면 덱 앱을 올리는 데만 쓰는 연결이 된다. PC 프로그램만 새로 설치해도 덱 앱을 Wi-Fi 로 올릴 수 있게 하려는 것이다.
+
+- app 은 `hello` 로 답하고 평소처럼 `auth` 를 주고받는다. USB 로 이어진 페어링된 컴퓨터는 `auth` 없이 넘어간다.
+- 페어링되지 않았거나, 코드 페어링(`pair_begin`)이나 USB 페어링(`pair`)을 시작하면 app 은 `error`(`unsupported_protocol`)를 보내고 끊는다. 앞자리가 다른 컴퓨터와는 페어링하지 않는다.
+- 그 뒤로 양쪽은 `ping`, `pong`, `app_update`, `need_chunk`, `chunk`, `app_update_status`, `error` 만 보낸다. 받은 다른 메시지는 무시한다.
+- app 은 컴퓨터가 더 새것이면 덱 화면에 PC 에서 덱 앱을 업데이트하라고 알린다. 이 연결로는 키를 눌러도 보내지 않는다.
+- handler 는 덱이 옛것이고 가진 덱 앱의 앞자리가 자기 `protocol` 과 같으면 연결을 유지하고 업데이트 버튼을 띄운다.
+  덱이 더 새것이거나 가진 덱 앱이 없으면 PC 프로그램을 새로 설치하라고 알리고, `error`(`unsupported_protocol`)를 보내고 끊는다.
+- 그래서 다음 것은 앞으로 `protocol` 을 올려도 바꾸지 않는다.
+  - 연결: 포트 47800, mDNS 서비스 이름과 TXT 의 `id`, [프레임](#프레임), [프레임 암호화](#프레임-암호화)
+  - `hello` 의 `protocol`, `host_id`, `host_name`, `nonce`, `device_id`, `paired_host_id`, `app_version`
+  - `auth`, `ping`, `pong`, `error`, `need_chunk`, `chunk`, `app_update`, `app_update_status`
+- handler 는 앞자리가 다른 `hello` 에서 위의 필드만 읽는다. 나머지는 없거나 모양이 달라도 된다.
+- 이 규칙이 생기기 전의 app 은 앞자리가 다르면 `hello` 대신 `error`(`unsupported_protocol`)를 보낸다. 그런 덱은 덱 앱을 USB 로 다시 설치한다.
+
 ### ping, pong
 
 ```json
@@ -643,7 +702,7 @@ handler → app:
 
 | code | 경우 |
 |---|---|
-| `unsupported_protocol` | `protocol` 값이 다름 |
+| `unsupported_protocol` | `protocol` 값이 다르고, [덱 앱을 올리는 연결](#앞자리가-다를-때)도 할 수 없음 |
 | `not_paired` | Wi-Fi 접속인데 app 에 페어링 정보가 없음 |
 | `auth_failed` | `auth` 값이 틀림 |
 | `pair_failed` | 코드 페어링에서 `commitment` 가 맞지 않거나 공개 키가 잘못됨 |
@@ -713,6 +772,7 @@ app 의 테스트(`kiosk/app/src/test`)와 handler 의 테스트(`macos/Tests`)�
 - `app/hello.json` 은 이 예제의 컴퓨터와 페어링돼 있고 `handler/layout.json` 을 저장해 둔 app 의 것이다.
 - `handler/layout.json` 의 `idle.file` 은 `handler/chunk.json` 과 `handler/chunk_rest.json` 의 `data` 를 이은 PNG 다.
   `app/need_chunk.json` 은 처음 받을 때, `app/need_chunk_rest.json` 은 `handler/chunk.json` 을 받은 뒤 보내는 것이다.
+- `handler/app_update.json` 의 `hash` 는 UTF-8 문자열 `TF Deck 덱 앱 예제` 의 SHA-256 이고, `size` 는 그 바이트 수다. `app/app_update_status.json` 은 다 받아 설치를 시작할 때, `app/app_update_failed.json` 은 설치하지 못했을 때 보내는 것이다.
 - `handler/layout_system.json` 은 [시스템 위젯](#시스템-위젯) 하나만 있는 layout 이고, `handler/stats.json` 이 그 값이다.
 - `handler/layout_volume.json` 은 [볼륨 위젯](#볼륨-위젯) 하나만 있는 layout 이고, `app/volume.json` 은 그 막대를 끌었을 때 보내는 것이다.
 - `app/edit.json` 은 `handler/layout.json` 의 1쪽에서 `mute` 를 빼고 `browser` 를 (1, 1)로 옮긴 결과다.
@@ -730,7 +790,7 @@ app 의 테스트(`kiosk/app/src/test`)와 handler 의 테스트(`macos/Tests`)�
 
 ## v3 에서 바뀐 것
 
-- `protocol` 과 mDNS TXT 의 `v` 가 4 다. v3 와는 접속하지 않는다.
+- `protocol` 이 4 다. mDNS TXT 의 `v` 는 3 그대로다. v3 와는 접속하지 않는다.
 - `auth` 를 주고받은 뒤의 프레임을 서명하는 대신 암호화한다([프레임 암호화](#프레임-암호화)). 키는 v3 의 서명 키와 같은 방법으로 만든다.
 - [화면 미러링](#화면-미러링) 메시지가 생겼다.
 - 덱 메뉴에서 방향(세로, 왼쪽·오른쪽으로 눕힌 가로)을 바꾸는 [rotate](#rotate) 가 생겼다.

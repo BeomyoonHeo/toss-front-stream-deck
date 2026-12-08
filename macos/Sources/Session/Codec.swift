@@ -37,6 +37,8 @@ enum Codec {
             mirrorObject(message)
         case .power(let screenOn):
             ["type": "power", "screen_on": screenOn]
+        case .appUpdate(let app):
+            ["type": "app_update", "version": app.version, "hash": app.hash, "size": app.size]
         case .ping:
             ["type": "ping"]
         case .error(let code, let message):
@@ -53,16 +55,18 @@ enum Codec {
         }
         switch try o.string("type") {
         case "hello":
-            let screen = try o.object("screen")
-            let themes = try o.array("themes").map { t in
+            let version = try o.int("protocol")
+            // 앞자리가 다른 덱은 바꾸지 않기로 한 필드만 읽는다. 화면과 테마는 쓰지 않으므로 비워 둔다.
+            let other = version != protocolVersion
+            let themes: [Theme] = other ? [] : try o.array("themes").map { t in
                 guard let t = t as? [String: Any] else { throw SessionError.badMessage("themes 의 항목이 객체가 아니다") }
                 return Theme(id: try t.string("id"), name: try t.string("name"))
             }
             return .hello(DeviceHello(
-                protocolVersion: try o.int("protocol"),
+                protocolVersion: version,
                 deviceId: try o.string("device_id"),
                 nonce: try o.bytes("nonce"),
-                screen: Screen(widthPx: try screen.int("width_px"), heightPx: try screen.int("height_px"), density: try screen.double("density")),
+                screen: other ? Screen(widthPx: 0, heightPx: 0, density: 0) : try screen(o.object("screen")),
                 themes: themes,
                 pairedHostId: o["paired_host_id"] as? String,
                 layoutHash: o["layout_hash"] as? String,
@@ -107,6 +111,13 @@ enum Codec {
             return .mirror(.ack(stream: try o.int("stream"), seq: try o.int("seq")))
         case "mirror_stop":
             return .mirror(.stop(stream: try o.int("stream")))
+        case "app_update_status":
+            // 모르는 state 는 무시한다
+            switch try o.string("state") {
+            case "installing": return .appUpdate(.installing)
+            case "failed": return .appUpdate(.failed(o["message"] as? String ?? ""))
+            default: return nil
+            }
         case "pong":
             return .pong
         case "error":
@@ -114,6 +125,10 @@ enum Codec {
         default:
             return nil
         }
+    }
+
+    private static func screen(_ s: [String: Any]) throws -> Screen {
+        Screen(widthPx: try s.int("width_px"), heightPx: try s.int("height_px"), density: try s.double("density"))
     }
 
     /// layout 의 해시. 같은 layout 이면 같은 값이라 덱이 이미 가진 layout 을 다시 보내지 않는다.

@@ -30,6 +30,7 @@ class MirrorSources(val allowed: Boolean, val sources: List<MirrorSource>) : Mes
 class MirrorState(val stream: Int, val state: String, val width: Int?, val height: Int?) : Message
 class MirrorFrame(val stream: Int, val seq: Long, val key: Boolean, val data: ByteArray) : Message
 class Power(val screenOn: Boolean) : Message
+class AppUpdate(val version: String, val hash: String, val size: Long) : Message
 
 // app → handler
 class DeviceHello(
@@ -56,6 +57,8 @@ data object MirrorSourcesAsk : Message
 class MirrorStart(val stream: Int, val source: String, val maxPx: Int) : Message
 class MirrorAck(val stream: Int, val seq: Long) : Message
 class MirrorStop(val stream: Int) : Message
+/** [state] 는 "installing" 이나 "failed" 다. [message] 는 failed 일 때 사람이 읽을 까닭이다. */
+class AppUpdateStatus(val state: String, val message: String? = null) : Message
 
 // 양쪽
 class Auth(val mac: ByteArray) : Message

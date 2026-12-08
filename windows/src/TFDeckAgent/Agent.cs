@@ -80,6 +80,15 @@ internal sealed class Agent
     private TaskCompletionSource<bool>? pairAnswer;
     private PairingStep? pairingStep;
     private bool preparingIdle;
+
+    /// <summary>설치 파일에 든 덱 앱. 넣지 않고 만들었으면 null</summary>
+    private readonly BundledDeckApp? deckApp = BundledDeckApp.Load();
+    /// <summary>연결된 덱에 보낼 수 있는 덱 앱 업데이트. 설치하는 중이면 덱 앱이 다시 시작돼 끊긴 동안에도 남긴다.</summary>
+    private DeckUpdate? deckUpdate;
+    /// <summary>덱 앱을 보낸 뒤 덱이 받기 시작하는지 지켜본다</summary>
+    private CancellationTokenSource? updateWatch;
+    /// <summary>개발용: 연결되면 덱 앱 업데이트를 누른 것처럼 보낸다</summary>
+    public bool UpdateDeckOnConnect { get; set; }
     /// <summary>PC 화면이 켜져 있다. 덱에 연결 직후와 바뀔 때 알린다.</summary>
     private bool screenOn = true;
 
@@ -243,6 +252,8 @@ internal sealed class Agent
                 return SetConnection(next);
             case ControlRequest.Probe(var address):
                 return await Probe(address);
+            case ControlRequest.UpdateDeckApp:
+                return SendDeckApp();
             default:
                 return new ControlReply.Failed("알 수 없는 요청이에요");
         }
@@ -274,7 +285,9 @@ internal sealed class Agent
             Network: network,
             Discovery: discovery,
             PrivateNetwork: privateNetwork,
-            AgentVersion: Version));
+            AgentVersion: Version,
+            BundledDeckApp: deckApp?.App.Version,
+            DeckUpdate: deckUpdate));
     }
 
     /// <summary>설정 앱에서 바꾼 배치를 확인해 저장하고 덱에 보낸다. 대기 화면 파일은 <see cref="SetIdleFile"/> 로만 바꾼다.</summary>
@@ -614,8 +627,10 @@ internal sealed class Agent
             try
             {
                 await link.OpenAsync();
-                greeting = await session.GreetAsync();
+                greeting = await session.GreetAsync(otherProtocol: true);
                 if (greeting.Device.DeviceId != paired.DeviceId) throw new OtherDeckException();
+                // 통신 규격이 다른 덱과는 덱 앱을 올릴 수 있을 때만 이어 간다
+                if (greeting.OtherProtocol && deckApp?.NewerThan(greeting.Device) is null) throw await session.RefuseAsync(greeting);
                 await session.AuthenticateAsync(greeting, paired.Key);
             }
             catch (Exception e)
@@ -644,6 +659,12 @@ internal sealed class Agent
         dropAlert?.Cancel();
         Alerts.ClearDropped();
         Note(LinkEventKind.Connected, "연결됨", $"{address} · {(manual ? "입력한 주소" : "자동으로 찾음")}");
+        var installed = deckUpdate?.Step is DeckUpdateStep.Installing;
+        deckUpdate = deckApp?.NewerThan(greeting.Device) is { } newer ? new DeckUpdate(newer.Version, new DeckUpdateStep.Ready(), greeting.OtherProtocol) : null;
+        if (installed && deckUpdate is null) Note(LinkEventKind.Note, "덱 앱을 업데이트함", greeting.Device.AppVersion ?? "");
+        if (greeting.OtherProtocol) Note(LinkEventKind.Note, "덱 앱이 옛것", "덱 앱을 업데이트하기 전에는 덱을 쓸 수 없음");
+        if (UpdateDeckOnConnect && deckUpdate is not null) SendDeckApp();
+        var app = deckApp;
         try
         {
             await session.RunAsync(greeting, forceLayout, content, channel.Reader, new Handlers
@@ -660,15 +681,22 @@ internal sealed class Agent
                     if (info is not null) info = info with { RttMs = (int)rtt.TotalMilliseconds };
                 }),
                 Mirror = request => Post(() => MirrorRequested(request)),
+                AppChunk = (offset, length) => app?.Chunk(offset, length),
+                Updating = progress => Post(() => DeckUpdated(progress)),
             }, cancel);
         }
         catch (Exception e)
         {
-            if (closedHere) closedHere = false; else Note(LinkEventKind.Dropped, "끊김", LinkText.Reason(e));
+            if (closedHere) closedHere = false;
+            else if (deckUpdate?.Step is DeckUpdateStep.Installing) Note(LinkEventKind.Note, "덱 앱이 다시 시작되는 중", "설치되면 저절로 다시 연결됨");
+            else Note(LinkEventKind.Dropped, "끊김", LinkText.Reason(e));
             throw;
         }
         finally
         {
+            updateWatch?.Cancel();
+            // 설치하는 중이면 덱 앱이 다시 시작될 때까지 남긴다
+            if (deckUpdate?.Step is not DeckUpdateStep.Installing) deckUpdate = null;
             outbound = null;
             connectedDeck = null;
             if (info is not null) info = info with { Until = DateTimeOffset.Now, RttMs = null };
@@ -676,6 +704,59 @@ internal sealed class Agent
             StopMirror();
             WatchForDrop();
             Publish();
+        }
+    }
+
+    // MARK: 덱 앱 업데이트
+
+    /// <summary>설정 앱에서 덱 앱 업데이트를 눌렀다</summary>
+    private ControlReply SendDeckApp()
+    {
+        if (outbound is not { } writer || deckApp?.App is not { } app || deckUpdate is not { } update) return new ControlReply.Failed("보낼 덱 앱이 없어요");
+        if (update.Step is DeckUpdateStep.Sending or DeckUpdateStep.Installing) return ControlReply.Done;
+        deckUpdate = update with { Step = new DeckUpdateStep.Sending(0) };
+        writer.TryWrite(new Outbound.AppUpdateOut(app));
+        Note(LinkEventKind.Note, "덱 앱 보내는 중", app.Version);
+        // 이 기능보다 옛 덱 앱은 app_update 를 모르므로 답하지 않는다
+        updateWatch?.Cancel();
+        var cancel = new CancellationTokenSource();
+        updateWatch = cancel;
+        _ = Watch();
+        return ControlReply.Done;
+
+        async Task Watch()
+        {
+            try
+            {
+                await Task.Delay(TimeSpan.FromSeconds(10), cancel.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+            DeckUpdated(new UpdateProgress.Failed("덱이 10초 동안 답하지 않았어요. 덱 앱이 이 기능보다 옛것이면 USB로 다시 설치해 주세요."));
+        }
+    }
+
+    private void DeckUpdated(UpdateProgress progress)
+    {
+        if (deckUpdate is not { } update || deckApp?.App.Size is not { } size) return;
+        switch (progress)
+        {
+            case UpdateProgress.Received(var offset):
+                updateWatch?.Cancel();
+                deckUpdate = update with { Step = new DeckUpdateStep.Sending((double)offset / size) };
+                Publish();
+                break;
+            case UpdateProgress.Installing:
+                deckUpdate = update with { Step = new DeckUpdateStep.Installing() };
+                Note(LinkEventKind.Note, "덱 앱 설치 중", update.Version);
+                break;
+            case UpdateProgress.Failed(var message):
+                updateWatch?.Cancel();
+                deckUpdate = update with { Step = new DeckUpdateStep.Failed(message.Length == 0 ? "덱이 덱 앱을 설치하지 못했어요." : message) };
+                Note(LinkEventKind.Note, "덱 앱을 업데이트하지 못함", message);
+                break;
         }
     }
 

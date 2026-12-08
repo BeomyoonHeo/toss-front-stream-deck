@@ -45,6 +45,10 @@ public static class Codec
                 : new() { ["type"] = "edit_result", ["accepted"] = m.Accepted, ["reason"] = m.Reason },
             Outgoing.Mirror m => MirrorObject(m.Message),
             Outgoing.Power m => new() { ["type"] = "power", ["screen_on"] = m.ScreenOn },
+            Outgoing.AppUpdate m => new()
+            {
+                ["type"] = "app_update", ["version"] = m.App.Version, ["hash"] = m.App.Hash, ["size"] = m.App.Size,
+            },
             Outgoing.Ping => new() { ["type"] = "ping" },
             Outgoing.Error m => new() { ["type"] = "error", ["code"] = m.Code, ["message"] = m.Message },
             _ => throw new ArgumentOutOfRangeException(nameof(message)),
@@ -72,21 +76,25 @@ public static class Codec
             switch (o.String("type"))
             {
                 case "hello":
-                    var screen = o.Object("screen");
-                    var themes = o.Array("themes").Select(t =>
+                {
+                    var version = o.Int("protocol");
+                    // 앞자리가 다른 덱은 바꾸지 않기로 한 필드만 읽는다. 화면과 테마는 쓰지 않으므로 비워 둔다.
+                    var other = version != Protocol.Version;
+                    var themes = other ? [] : o.Array("themes").Select(t =>
                     {
                         if (t.ValueKind != JsonValueKind.Object) throw Bad("themes 의 항목이 객체가 아니다");
                         return new Theme(t.String("id"), t.String("name"));
                     }).ToValueList();
                     return new Incoming.Hello(new DeviceHello(
-                        ProtocolVersion: o.Int("protocol"),
+                        ProtocolVersion: version,
                         DeviceId: o.String("device_id"),
                         Nonce: o.Bytes("nonce"),
-                        Screen: new Screen(screen.Int("width_px"), screen.Int("height_px"), screen.Double("density")),
+                        Screen: other ? new Screen(0, 0, 0) : ReadScreen(o.Object("screen")),
                         Themes: themes,
                         PairedHostId: o.OptionalString("paired_host_id"),
                         LayoutHash: o.OptionalString("layout_hash"),
                         AppVersion: o.OptionalString("app_version")));
+                }
                 case "auth":
                     return new Incoming.Auth(o.Bytes("mac"));
                 case "pair_public":
@@ -130,6 +138,14 @@ public static class Codec
                     return new Incoming.Mirror(new MirrorRequest.Ack(o.Int("stream"), o.Int("seq")));
                 case "mirror_stop":
                     return new Incoming.Mirror(new MirrorRequest.Stop(o.Int("stream")));
+                case "app_update_status":
+                    // 모르는 state 는 무시한다
+                    return o.String("state") switch
+                    {
+                        "installing" => new Incoming.AppUpdateStatus(new UpdateProgress.Installing()),
+                        "failed" => new Incoming.AppUpdateStatus(new UpdateProgress.Failed(o.OptionalString("message") ?? "")),
+                        _ => null,
+                    };
                 case "pong":
                     return new Incoming.Pong();
                 case "error":
@@ -139,6 +155,8 @@ public static class Codec
             }
         }
     }
+
+    private static Screen ReadScreen(JsonElement s) => new(s.Int("width_px"), s.Int("height_px"), s.Double("density"));
 
     private static Dictionary<string, object?> LayoutObject(Layout layout)
     {

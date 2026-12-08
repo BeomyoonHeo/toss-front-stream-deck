@@ -5,6 +5,9 @@
 
       dotnet publish windows/src/Setup -c Release     →  저장소의 dist/TFDeckSetup.exe
 
+    -p:DeckApk=<APK 경로> 를 주면 덱 앱을 설치 폴더의 DeckApp 에 넣는다 (버전은 kiosk/VERSION).
+    설정 앱의 덱 앱 업데이트가 이것을 덱에 보낸다. scripts/release.sh 는 늘 넣는다.
+
     Mac 에서도 만들 수 있다. 뒤에 붙은 묶음이 없는 이 프로그램(설치 폴더의 Uninstall.exe)은 제거 프로그램으로 돈다.
   -->
   <PropertyGroup>
@@ -37,6 +40,10 @@
   <Target Name="PackSetup" AfterTargets="Publish">
     <RemoveDir Directories="$(PayloadDir)" />
     <Exec Command="&quot;$(DOTNET_HOST_PATH)&quot; publish &quot;%(App.FullPath)&quot; -c Release -r $(AppRuntime) --self-contained -o &quot;$(PayloadDir)&quot; --nologo -v quiet" />
+    <Copy Condition="'$(DeckApk)' != ''" SourceFiles="$(DeckApk)" DestinationFiles="$(PayloadDir)DeckApp/TFDeck.apk" />
+    <WriteLinesToFile Condition="'$(DeckApk)' != ''" File="$(PayloadDir)DeckApp/VERSION" Overwrite="true"
+                      Lines="$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)../../../kiosk/VERSION').Trim())" />
+    <Message Condition="'$(DeckApk)' != ''" Importance="high" Text="덱 앱 $([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)../../../kiosk/VERSION').Trim()) 을 넣었습니다" />
     <ZipDirectory SourceDirectory="$(PayloadDir)" DestinationFile="$(PayloadZip)" Overwrite="true" />
     <MakeDir Directories="$([System.IO.Path]::GetDirectoryName('$(SetupOutput)'))" />
     <AppendPayload Program="$(TargetPath)" Payload="$(PayloadZip)" Output="$(SetupOutput)" />

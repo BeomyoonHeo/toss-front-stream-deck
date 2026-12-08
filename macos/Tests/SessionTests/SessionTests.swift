@@ -672,3 +672,112 @@ struct Mirroring {
         try await flow.value
     }
 }
+
+@Suite("덱 앱 업데이트", .timeLimit(.minutes(1)))
+struct AppUpdates {
+    /// 덱 앱 조각을 꺼내 주고, 덱이 알려 온 것을 모은다
+    private static func handlers() -> (Handlers, AsyncStream<UpdateProgress>) {
+        let (progress, report) = AsyncStream.makeStream(of: UpdateProgress.self)
+        return (Handlers(
+            appChunk: { offset, length in exampleAppFile.dropFirst(offset).prefix(length) },
+            updating: { report.yield($0) }
+        ), progress)
+    }
+
+    private static func needApp(_ offset: Int) -> NSDictionary {
+        ["type": "need_chunk", "hash": exampleApp.hash, "offset": offset]
+    }
+
+    @Test("덱 앱을 보내고 need_chunk 에 조각으로 답하며, 덱이 알려 온 것을 넘긴다")
+    func sendsApp() async throws {
+        let (handlers, progress) = Self.handlers()
+        let (deck, push, flow) = try await connected(handlers: handlers)
+        defer { deck.close() }
+        var reported = progress.makeAsyncIterator()
+
+        push.yield(.appUpdate(exampleApp))
+        try await deck.expect("handler/app_update.json")
+        try await deck.send(json: Self.needApp(0))
+        let whole = try await deck.receive()
+        #expect(whole["hash"] as? String == exampleApp.hash && whole["offset"] as? Int == 0)
+        #expect(Data(base64Encoded: whole["data"] as! String) == exampleAppFile)
+        #expect(await reported.next() == .received(0))
+
+        try await deck.send("app/app_update_failed.json")
+        #expect(await reported.next() == .failed("덱 앱을 설치하지 못했어요"))
+        try await deck.send("app/app_update_status.json")
+        #expect(await reported.next() == .installing)
+
+        push.finish()
+        try await flow.value
+    }
+
+    @Test("통신 규격이 다른 덱은 greet 에서 거절하지 않고, 부른 쪽이 refuse 하면 unsupported_protocol 이다")
+    func refuseOther() async throws {
+        let (session, deck) = try await connect()
+        defer { deck.close() }
+        let flow = Task {
+            let greeting = try await session.greet(otherProtocol: true)
+            #expect(greeting.otherProtocol)
+            try await session.refuse(greeting)
+        }
+        try await deck.expect("handler/hello.json")
+        let hello = Fixture.object("app/hello.json").mutableCopy() as! NSMutableDictionary
+        hello["protocol"] = 5
+        try await deck.send(json: hello)
+        #expect(try await deck.receive()["code"] as? String == "unsupported_protocol")
+        await #expect(throws: SessionError.unsupportedProtocol(5)) { try await flow.value }
+    }
+
+    @Test("통신 규격이 다른 덱과는 화면을 보내지 않고 덱 앱을 올리는 메시지만 주고받는다")
+    func updateOnly() async throws {
+        let (session, deck) = try await connect()
+        defer { deck.close() }
+        let (handlers, progress) = Self.handlers()
+        let (presses, pressed) = AsyncStream.makeStream(of: String.self)
+        var withPresses = handlers
+        withPresses.pressed = { pressed.yield($0) }
+        let (outbound, push) = AsyncStream.makeStream(of: Outbound.self)
+        let flow = Task {
+            let greeting = try await session.greet(otherProtocol: true)
+            try await session.authenticate(greeting, key: exampleKey)
+            try await session.run(
+                greeting, forceLayout: true, content: Content(layout: exampleLayout, updates: [exampleUpdate], media: nil),
+                outbound: outbound, handlers: withPresses
+            )
+        }
+        try await deck.expect("handler/hello.json")
+        let hello = Fixture.object("app/hello.json").mutableCopy() as! NSMutableDictionary
+        hello["protocol"] = 3
+        hello.removeObject(forKey: "screen")
+        try await deck.send(json: hello)
+        try await deck.expect("handler/auth.json")
+        try await deck.send("app/auth.json")
+        deck.encrypt()
+
+        // 화면 상태와 layout 은 보내지 않고, 다른 메시지도 보내지 않는다
+        push.yield(.media(nil))
+        push.yield(.power(screenOn: false))
+        push.yield(.appUpdate(exampleApp))
+        try await deck.expect("handler/app_update.json")
+
+        // 누름과 읽을 수 없는 메시지는 무시한다
+        try await deck.send("app/press.json")
+        try await deck.send(json: ["type": "press"])
+        try await deck.send(json: ["type": "need_chunk", "hash": exampleLayout.idle!.file!.hash, "offset": 0])
+        try await deck.send(json: Self.needApp(8))
+        let rest = try await deck.receive()
+        #expect(rest["offset"] as? Int == 8 && Data(base64Encoded: rest["data"] as! String) == exampleAppFile.dropFirst(8))
+        var reported = progress.makeAsyncIterator()
+        #expect(await reported.next() == .received(8))
+
+        try await deck.send("app/app_update_status.json")
+        #expect(await reported.next() == .installing)
+        pressed.finish()
+        var pressIterator = presses.makeAsyncIterator()
+        #expect(await pressIterator.next() == nil)
+
+        push.finish()
+        try await flow.value
+    }
+}

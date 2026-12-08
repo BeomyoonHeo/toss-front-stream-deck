@@ -6,6 +6,7 @@
 #
 # 버전은 kiosk/VERSION·macos/VERSION·windows/VERSION 을 읽는다. 커밋하지 않은 변경이 섞이지 않게
 # 지금 커밋(HEAD)을 임시 worktree 에 꺼내 빌드한다.
+# Mac·Windows 설치 파일에는 같은 커밋의 덱 앱 APK 를 넣는다. 설정 앱의 덱 앱 업데이트가 이것을 덱에 보낸다.
 # 필요한 것: 덱 앱은 서명 키(kiosk/signing)와 Android SDK(kiosk/local.properties), Mac 은 SIGN_IDENTITY(scripts/bundle.sh 와 같음),
 # Windows 는 .NET 9 SDK, 올리기는 로그인한 gh(GitHub CLI).
 set -euo pipefail
@@ -31,8 +32,9 @@ tag() { echo "$1-v$(tr -d '[:space:]' < "$(folder "$1")/VERSION")"; }
 # 빌드 전에 막힐 것을 먼저 본다
 for t in "${TARGETS[@]}"; do
     git rev-parse -q --verify "refs/tags/$(tag "$t")" > /dev/null && die "태그 $(tag "$t") 가 이미 있습니다. $(folder "$t")/VERSION 을 올리세요."
+    # 모든 배포본에 덱 앱이 들어간다
+    [ -f kiosk/signing/release.properties ] || die "덱 앱 서명 키(kiosk/signing)가 없습니다."
     case "$t" in
-        deck) [ -f kiosk/signing/release.properties ] || die "덱 앱 서명 키(kiosk/signing)가 없습니다." ;;
         mac) [ -n "${SIGN_IDENTITY:-}" ] || die "SIGN_IDENTITY 에 Mac 서명 인증서를 넣어 주세요 (scripts/bundle.sh 와 같음)." ;;
         windows) command -v dotnet > /dev/null || [ -x "$HOME/.dotnet/dotnet" ] || die ".NET 9 SDK(dotnet)가 없습니다." ;;
     esac
@@ -54,28 +56,32 @@ OUT="$ROOT/dist/release"
 mkdir -p "$OUT"
 echo "커밋 $(git rev-parse --short HEAD) 으로 만듭니다"
 
+# 덱 앱은 어느 배포본에나 들어가므로 먼저 만든다
+echo "== 덱 앱 $(tr -d '[:space:]' < kiosk/VERSION)"
+ln -s "$ROOT/kiosk/signing" "$SRC/kiosk/signing"
+[ ! -f kiosk/local.properties ] || cp kiosk/local.properties "$SRC/kiosk/"
+export JAVA_HOME="${JAVA_HOME:-/Applications/Android Studio.app/Contents/jbr/Contents/Home}"
+(cd "$SRC/kiosk" && ./gradlew -q assembleRelease)
+APK="$SRC/kiosk/app/build/outputs/apk/release/app-release.apk"
+
 for t in "${TARGETS[@]}"; do
     echo "== $(tag "$t")"
     rm -f "$OUT/$(asset "$t")"
     case "$t" in
         deck)
-            ln -s "$ROOT/kiosk/signing" "$SRC/kiosk/signing"
-            [ ! -f kiosk/local.properties ] || cp kiosk/local.properties "$SRC/kiosk/"
-            export JAVA_HOME="${JAVA_HOME:-/Applications/Android Studio.app/Contents/jbr/Contents/Home}"
-            (cd "$SRC/kiosk" && ./gradlew -q assembleRelease)
-            cp "$SRC/kiosk/app/build/outputs/apk/release/app-release.apk" "$OUT/TFDeck.apk"
+            cp "$APK" "$OUT/TFDeck.apk"
             ;;
         mac)
             # 곡 정보 어댑터는 받아 빌드해 둔 것을 쓴다 (없으면 bundle.sh 가 받는다)
             if [ -d macos/.build/mediaremote-adapter ]; then
                 mkdir -p "$SRC/macos/.build" && cp -R macos/.build/mediaremote-adapter "$SRC/macos/.build/"
             fi
-            "$SRC/macos/scripts/bundle.sh" --dmg
+            DECK_APK="$APK" "$SRC/macos/scripts/bundle.sh" --dmg
             cp "$SRC/dist/TFDeck.dmg" "$OUT/"
             ;;
         windows)
             DOTNET=$(command -v dotnet || echo "$HOME/.dotnet/dotnet")
-            "$DOTNET" publish "$SRC/windows/src/Setup" -c Release --nologo -v quiet
+            "$DOTNET" publish "$SRC/windows/src/Setup" -c Release --nologo -v quiet -p:DeckApk="$APK"
             cp "$SRC/dist/TFDeckSetup.exe" "$OUT/"
             ;;
     esac

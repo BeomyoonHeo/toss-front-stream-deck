@@ -60,10 +60,10 @@ class MainActivity : ComponentActivity() {
                     lockdown.dim(true)
                 }
             }
-            // 대기 화면: 마지막으로 만진 뒤 정한 시간이 지나면 띄운다. 편집 중이거나 묻는 화면, 미러링 화면이 있으면 띄우지 않는다.
+            // 대기 화면: 마지막으로 만진 뒤 정한 시간이 지나면 띄운다. 편집 중이거나 묻는 화면, 미러링 화면이 있거나 덱 앱을 업데이트하는 중이면 띄우지 않는다.
             // 새 배치를 받으면 설정 화면에서 바꾼 것을 바로 볼 수 있게 닫고 처음부터 다시 센다.
             val setting = state.layout?.idle
-            val busy = state.draft != null || state.prompt != null || mirroring != null
+            val busy = state.draft != null || state.prompt != null || mirroring != null || state.updating != null
             LaunchedEffect(touches, state.layout?.hash, setting, busy) {
                 idle = false
                 if (setting == null || busy) return@LaunchedEffect

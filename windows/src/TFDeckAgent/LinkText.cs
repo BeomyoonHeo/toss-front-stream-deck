@@ -16,8 +16,10 @@ internal static class LinkText
         SessionException { Error: SessionError.Silent } => "덱이 15초 동안 응답하지 않음",
         SessionException { Error: SessionError.AuthFailed } => "덱의 확인 값이 맞지 않음 · 다시 페어링해야 함",
         SessionException { Error: SessionError.Refused, Code: "not_paired" or "auth_failed" } => "덱이 이 PC와의 페어링을 모름 · 다시 페어링해야 함",
+        SessionException { Error: SessionError.UnsupportedProtocol, Version: > Protocol.Version }
+            => "덱 앱이 이 PC 프로그램보다 새것 · PC 프로그램을 새로 설치해야 함",
         SessionException { Error: SessionError.Refused, Code: "unsupported_protocol" } or SessionException { Error: SessionError.UnsupportedProtocol }
-            => "덱 앱과 앞자리 버전이 다름 · 앞자리를 맞춰 새로 설치해야 함",
+            => "덱 앱과 앞자리 버전이 다름 · 덱 앱을 USB로 다시 설치해야 함",
         SessionException { Error: SessionError.Refused } s => $"덱이 거절함 ({s.Code})",
         SessionException { Error: SessionError.BadMessage } => "덱이 규격에 맞지 않는 메시지를 보냄",
         TransportException { Error: TransportError.Closed } => "덱이 연결을 끊음",

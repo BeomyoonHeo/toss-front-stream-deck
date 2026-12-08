@@ -82,6 +82,7 @@ fun DeckScreen(
     val patterns = remember(theme, density) { Patterns(theme, density) }
     CompositionLocalProvider(LocalTheme provides theme, LocalType provides type, LocalPatterns provides patterns, LocalIcons provides icons) {
         val online = state.link is Link.Online
+        val update = updateNotice(state)
         val rotation = layout?.rotation ?: 0
         val prompt = state.prompt
         val draft = state.draft
@@ -121,8 +122,11 @@ fun DeckScreen(
                     layout == null || (draft == null && state.pages.all { it.keys.isEmpty() }) -> {
                         Spacer(Modifier.weight(1f))
                         Arrive {
-                            if (online) Notice("아직 키가 없어요", "컴퓨터에서 키를 추가하면 여기에 나타나요.")
-                            else Notice("컴퓨터를 기다리고 있어요", "같은 Wi-Fi에 있는 컴퓨터의 덱 설정 앱에서\n이 덱을 골라 연결해 주세요.")
+                            when {
+                                update != null -> Notice(update.first, update.second)
+                                online -> Notice("아직 키가 없어요", "컴퓨터에서 키를 추가하면 여기에 나타나요.")
+                                else -> Notice("컴퓨터를 기다리고 있어요", "같은 Wi-Fi에 있는 컴퓨터의 덱 설정 앱에서\n이 덱을 골라 연결해 주세요.")
+                            }
                         }
                     }
                     else -> {
@@ -134,7 +138,8 @@ fun DeckScreen(
                             },
                             Modifier.weight(1f).fillMaxWidth(),
                         )
-                        if (!online) Arrive(from = 16.dp) { Notice("컴퓨터와 연결이 끊겼어요", "컴퓨터가 켜져 있고 같은 Wi-Fi에 있으면 다시 이어져요.") }
+                        if (update != null) Arrive(from = 16.dp) { Notice(update.first, update.second) }
+                        else if (!online) Arrive(from = 16.dp) { Notice("컴퓨터와 연결이 끊겼어요", "컴퓨터가 켜져 있고 같은 Wi-Fi에 있으면 다시 이어져요.") }
                     }
                 }
             }
@@ -168,7 +173,19 @@ fun DeckScreen(
 
 internal fun linkText(link: Link): String = when (link) {
     is Link.Online -> "${link.hostName}에 ${if (link.usb) "USB" else "Wi-Fi"}로 연결됨"
+    is Link.Mismatch -> "${link.hostName}에 연결됨 · 버전 다름"
     Link.Offline -> "연결 끊김"
+}
+
+/** 덱 앱 업데이트 안내의 제목과 본문. 다른 안내보다 먼저 보여 준다. */
+private fun updateNotice(state: DeckState): Pair<String, String>? {
+    val u = state.updating
+    return when {
+        u?.installing == true -> "덱 앱 ${u.version} 설치 중" to "잠시 뒤 덱 앱이 다시 시작돼요."
+        u != null -> "덱 앱 ${u.version} 받는 중 · ${u.received * 100 / u.size}%" to "다 받으면 설치하고 덱 앱이 다시 시작돼요."
+        state.link is Link.Mismatch -> "덱 앱을 업데이트해 주세요" to "컴퓨터의 TF Deck과 버전이 달라요.\n컴퓨터의 덱 설정 앱에서 덱 앱 업데이트를 눌러 주세요."
+        else -> null
+    }
 }
 
 /** 맨 윗줄: 연결 상태와 쪽 표시 */

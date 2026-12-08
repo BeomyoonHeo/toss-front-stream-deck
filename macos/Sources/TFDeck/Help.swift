@@ -224,6 +224,19 @@ extension HelpArticle {
                 "‘승인 필요’가 뜨면 **시스템 설정 → 일반 → 로그인 항목**에서 TF Deck을 허용해요.",
             ]),
         ], related: ["intro", "t-nokey"]),
+        HelpArticle(id: "deck-update", group: .link, icon: "arrow.down.circle", title: "덱 앱 업데이트", blocks: [
+            .lead("Mac 프로그램에는 같은 때 만든 덱 앱이 들어 있어요. 덱의 덱 앱이 그보다 옛것이면 Wi-Fi로 보내 올릴 수 있어요."),
+            .steps([
+                "Mac 프로그램을 새 버전으로 설치해요.",
+                "설정(⌘,) → **연결**의 **덱 앱 업데이트**에서 **덱 앱 업데이트**를 눌러요. 도구 막대의 연결 상태를 눌러도 같은 버튼이 있어요.",
+                "덱 화면에 받는 정도가 보여요. 다 받으면 덱이 설치하고 덱 앱이 다시 시작돼요. 그다음 저절로 다시 연결돼요.",
+            ]),
+            .bullets([
+                "Mac 프로그램의 앞자리가 덱 앱보다 높아도 덱 앱은 올릴 수 있어요. 올리기 전에는 덱 화면에 업데이트하라는 안내만 떠요.",
+                "덱 앱이 Mac 프로그램보다 새것이면 Mac 프로그램을 새로 설치해요.",
+                "덱이 10초 동안 답하지 않으면 덱 앱이 이 기능보다 옛것이에요. 덱 앱을 USB로 한 번 다시 설치해요.",
+            ]),
+        ], related: ["t-version"]),
 
         // MARK: 문제 해결
         HelpArticle(id: "p-notfound", group: .trouble, icon: "questionmark.circle", title: "덱이 목록에 안 보여요", blocks: [
@@ -248,13 +261,14 @@ extension HelpArticle {
             ]),
         ], related: ["deck-screen", "p-notfound"]),
         HelpArticle(id: "t-version", group: .trouble, icon: "questionmark.circle", title: "덱이 연결을 거절해요", blocks: [
-            .lead("덱 앱과 Mac 프로그램이 서로 다른 통신 규격을 쓰면 연결되지 않아요."),
+            .lead("덱 앱과 Mac 프로그램이 서로 다른 통신 규격을 쓰면 키가 동작하지 않아요."),
             .bullets([
-                "덱 앱과 Mac 프로그램은 버전 앞자리가 같아야 연결돼요. 덱 앱 버전은 덱 메뉴(왼쪽 가장자리 손잡이)에, Mac 프로그램 버전은 설정(⌘,) → **진단**에 나와요. 앞자리가 낮은 쪽을 새로 설치해요.",
+                "덱 앱과 Mac 프로그램은 버전 앞자리가 같아야 해요. 덱 앱 버전은 덱 메뉴(왼쪽 가장자리 손잡이)에, Mac 프로그램 버전은 설정(⌘,) → **진단**에 나와요.",
+                "덱 앱이 옛것이면 [덱 앱 업데이트](help:deck-update)로 올려요. Mac 프로그램이 옛것이면 Mac 프로그램을 새로 설치해요.",
                 "덱 앱 설치 방법은 [설치 안내 (GitHub)](\(install))의 ‘덱 앱 설치’에 있어요.",
                 "덱에서 이 Mac과의 페어링을 지웠다면 다시 페어링해야 해요. 설정(⌘,) → **진단**의 기록에 까닭이 나와요.",
             ]),
-        ], related: ["p-notfound"]),
+        ], related: ["deck-update", "p-notfound"]),
         HelpArticle(id: "t-nokey", group: .trouble, icon: "questionmark.circle", title: "키를 눌러도 Mac이 반응하지 않아요", blocks: [
             .bullets([
                 "덱 맨 윗줄의 점이 채워져 있는지 봐요. 비어 있으면 연결이 끊긴 상태예요.",

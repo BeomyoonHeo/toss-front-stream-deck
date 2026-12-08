@@ -52,7 +52,8 @@ public final class DeckBrowser: @unchecked Sendable {
     private static func deck(_ result: NWBrowser.Result) -> FoundDeck? {
         guard case .service(let name, _, _, _) = result.endpoint,
               case .bonjour(let txt) = result.metadata,
-              txt["v"] == "3", let id = txt["id"], !id.isEmpty
+              // 버전(`v`)은 보지 않는다. 통신 규격이 다른 덱에도 덱 앱을 올려야 한다.
+              let id = txt["id"], !id.isEmpty
         else { return nil }
         return FoundDeck(id: id, name: name, endpoint: result.endpoint)
     }

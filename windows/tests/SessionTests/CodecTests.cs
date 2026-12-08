@@ -51,6 +51,7 @@ public class CodecTests
         Same(new Outgoing.Mirror(new MirrorMessage.Ended(1)), "handler/mirror_state_ended.json");
         Same(new Outgoing.Mirror(new MirrorMessage.Frame(1, 0, true, Fixture.Bytes("handler/mirror_frame.json", "data"))), "handler/mirror_frame.json");
         Same(new Outgoing.Power(false), "handler/power.json");
+        Same(new Outgoing.AppUpdate(ExampleApp), "handler/app_update.json");
         Same(new Outgoing.Ping(), "handler/ping.json");
         Same(new Outgoing.Error("auth_failed", "페어링된 컴퓨터가 아니다"), "error.json");
     }
@@ -89,6 +90,8 @@ public class CodecTests
         Assert.Equal<Incoming?>(new Incoming.Mirror(new MirrorRequest.Start(1, "display:1", 1280)), Read("app/mirror_start.json"));
         Assert.Equal<Incoming?>(new Incoming.Mirror(new MirrorRequest.Ack(1, 0)), Read("app/mirror_ack.json"));
         Assert.Equal<Incoming?>(new Incoming.Mirror(new MirrorRequest.Stop(1)), Read("app/mirror_stop.json"));
+        Assert.Equal<Incoming?>(new Incoming.AppUpdateStatus(new UpdateProgress.Installing()), Read("app/app_update_status.json"));
+        Assert.Equal<Incoming?>(new Incoming.AppUpdateStatus(new UpdateProgress.Failed("덱 앱을 설치하지 못했어요")), Read("app/app_update_failed.json"));
         Assert.Equal<Incoming?>(new Incoming.Pong(), Read("app/pong.json"));
         Assert.Equal<Incoming?>(new Incoming.Error("auth_failed", "페어링된 컴퓨터가 아니다"), Read("error.json"));
     }
@@ -103,10 +106,36 @@ public class CodecTests
         Assert.True(device.PairedHostId is null && device.LayoutHash is null);
     }
 
+    [Fact(DisplayName = "통신 규격이 다른 hello 는 바꾸지 않기로 한 필드만 읽는다")]
+    public void HelloFromOtherProtocol()
+    {
+        var hello = Fixture.Object("app/hello.json");
+        hello["protocol"] = 5;
+        hello.Remove("screen");
+        hello["themes"] = "모양이 바뀐 값";
+        var device = Assert.IsType<Incoming.Hello>(Codec.Decode(System.Text.Encoding.UTF8.GetBytes(hello.ToJsonString()))).Device;
+        Assert.Equal((5, "4.0.0", "3a90c5e2-6f0b-4d7e-9a41-2b8c1d5e7f30"), (device.ProtocolVersion, device.AppVersion, device.DeviceId));
+    }
+
+    [Fact(DisplayName = "덱 앱 버전은 점으로 나눈 숫자를 앞에서부터 비교하고, 없으면 4.0.0 이다")]
+    public void VersionOrder()
+    {
+        Assert.True(Protocol.IsNewer("4.1.0", "4.0.9"));
+        Assert.True(Protocol.IsNewer("4.0.10", "4.0.9"));
+        Assert.True(Protocol.IsNewer("5.0.0", "4.12.3"));
+        Assert.True(Protocol.IsNewer("4.0.1", null));
+        Assert.False(Protocol.IsNewer("4.0.0", null));
+        Assert.False(Protocol.IsNewer("4.0.0", "4.0.0"));
+        Assert.False(Protocol.IsNewer("4.0", "4.0.0"));
+        Assert.False(Protocol.IsNewer("3.9.9", "4.0.0"));
+        Assert.Equal((4, (int?)null), (Protocol.Major("4.1.0"), Protocol.Major("x")));
+    }
+
     [Fact(DisplayName = "모르는 type 은 무시하고, 해석할 수 없으면 badMessage 다")]
     public void UnknownAndBroken()
     {
         Assert.Null(Codec.Decode("""{"type":"from_the_future","x":1}"""u8.ToArray()));
+        Assert.Null(Codec.Decode("""{"type":"app_update_status","state":"from_the_future"}"""u8.ToArray()));
         Assert.Equal(SessionError.BadMessage, Assert.Throws<SessionException>(() => Codec.Decode("not json"u8.ToArray())).Error);
         Assert.Equal(SessionError.BadMessage, Assert.Throws<SessionException>(() => Codec.Decode("""{"type":"press"}"""u8.ToArray())).Error);
         Assert.Equal(SessionError.BadMessage, Assert.Throws<SessionException>(() => Codec.Decode("""{"type":"pair_result","accepted":1}"""u8.ToArray())).Error);

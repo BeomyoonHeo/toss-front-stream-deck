@@ -36,9 +36,11 @@ struct ControlLink {
         next.columns = 4
         #expect(await client.send(.setProfile(next)) == .ok)
         #expect(await client.send(.unpair) == .failed("안 돼요"))
+        #expect(await client.send(.updateDeckApp) == .ok)
         var iterator = requests.makeAsyncIterator()
         #expect(await iterator.next() == .setProfile(next))
         #expect(await iterator.next() == .unpair)
+        #expect(await iterator.next() == .updateDeckApp)
     }
 
     @Test("구독한 뒤로 에이전트가 보내는 상태를 받는다")
@@ -57,9 +59,10 @@ struct ControlLink {
         #expect(await iterator.next() == ControlState(profile: profile, link: .notPaired))
 
         let stats = [Stat(id: "cpu", label: "CPU", value: "50%", level: 0.5)]
-        server.publish(ControlState(profile: profile, link: .connected(deck: "tfdeck-1"), readings: Readings(stats: stats)))
+        let update = DeckUpdate(version: "4.1.0", step: .sending(0.5), required: true)
+        server.publish(ControlState(profile: profile, link: .connected(deck: "tfdeck-1"), readings: Readings(stats: stats), deckUpdate: update))
         let state = await iterator.next()
-        #expect(state?.link == .connected(deck: "tfdeck-1") && state?.readings.stats == stats)
+        #expect(state?.link == .connected(deck: "tfdeck-1") && state?.readings.stats == stats && state?.deckUpdate == update)
     }
 
     @Test("시스템 위젯 값이 없던 예전 에이전트의 readings 도 읽는다")

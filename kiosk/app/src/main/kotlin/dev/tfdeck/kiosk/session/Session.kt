@@ -9,10 +9,14 @@ import dev.tfdeck.kiosk.deck.Mirror
 import dev.tfdeck.kiosk.deck.MirrorEvent
 import dev.tfdeck.kiosk.deck.Persisted
 import dev.tfdeck.kiosk.deck.Prompt
+import dev.tfdeck.kiosk.deck.UpdateFiles
+import dev.tfdeck.kiosk.deck.Updating
 import dev.tfdeck.kiosk.deck.VideoFrame
 import dev.tfdeck.kiosk.deck.VideoSize
 import dev.tfdeck.kiosk.transport.Connection
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ReceiveChannel
@@ -23,6 +27,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import java.io.File
 import java.io.IOException
 import java.security.KeyPair
 import java.security.MessageDigest
@@ -34,6 +39,7 @@ import javax.crypto.spec.SecretKeySpec
 private const val SILENCE_MS = 15_000
 private const val MAX_ASSET = 512 * 1024
 private const val MAX_CHUNK = 512 * 1024
+private val hashName = Regex("[0-9a-f]{64}")
 
 /** 규격의 접속 순서를 지키고, 메시지를 덱에 옮긴다. */
 class Session(
@@ -52,6 +58,10 @@ class Session(
     private val setScreenOn: (Boolean) -> Unit = {},
     /** hello 로 알리는 덱 앱 버전 */
     private val appVersion: String? = null,
+    /** 덱 앱 업데이트로 받는 파일 */
+    private val updates: UpdateFiles,
+    /** 받은 덱 앱을 설치한다. 설치하지 못하면 사람이 읽을 까닭을 돌려준다. 설치되면 돌아오기 전에 앱이 끝나기도 한다. */
+    private val install: suspend (File) -> String?,
 ) {
     private val current = AtomicReference<Connection?>()
     private val active = Mutex()
@@ -71,10 +81,22 @@ class Session(
             }
         }
         try {
-            val host = greet(wire, inbox) ?: return@withContext
+            val hello = inbox.receive() as? HostHello ?: throw BadMessage("hello 가 먼저 와야 한다")
+            // 앞자리가 다른 컴퓨터의 메시지는 모양이 다를 수 있다. handler 는 hello 를 받기 전에는 보내지 않으므로 여기서 켜면 된다.
+            if (hello.protocol != PROTOCOL) wire.lenient = true
+            val host = greet(wire, inbox, hello) ?: return@withContext
             // 세션은 하나다. 이전 연결이 물러난 뒤에 이어받는다.
             current.getAndSet(connection)?.close()
             active.withLock {
+                if (hello.protocol != PROTOCOL) {
+                    deck.mismatched(host.name)
+                    try {
+                        updateOnly(wire, inbox)
+                    } finally {
+                        deck.disconnected()
+                    }
+                    return@withLock
+                }
                 deck.connected(host.name, usb = connection.isLoopback)
                 mirror.connected()
                 try {
@@ -96,17 +118,21 @@ class Session(
         }
     }
 
-    /** 인사와 확인. 상대가 확인되면 그 컴퓨터를, 거절했으면 null 을 돌려준다. */
-    private suspend fun greet(c: Wire, inbox: ReceiveChannel<Message>): Host? {
-        val hello = inbox.receive() as? HostHello ?: throw BadMessage("hello 가 먼저 와야 한다")
-        if (hello.protocol != PROTOCOL) return c.refuse("unsupported_protocol", "이 기기는 protocol $PROTOCOL 만 안다")
-
+    /**
+     * 인사와 확인. 상대가 확인되면 그 컴퓨터를, 거절했으면 null 을 돌려준다.
+     * 통신 규격 앞자리가 다르면 페어링된 컴퓨터만 확인한다. 그 연결로는 덱 앱 업데이트만 주고받는다.
+     */
+    private suspend fun greet(c: Wire, inbox: ReceiveChannel<Message>, hello: HostHello): Host? {
         val nonce = newNonce()
         val paired = saved.host
         c.send(DeviceHello(saved.deviceId, nonce, screen, themes, paired?.id, saved.layout?.hash, appVersion))
 
         if (c.isLoopback && paired?.id == hello.hostId) return paired
-        return when (val next = inbox.receive()) {
+        val next = inbox.receive()
+        if (hello.protocol != PROTOCOL && (next !is Auth || paired == null)) {
+            return c.refuse("unsupported_protocol", "앞자리가 다른 컴퓨터와는 페어링하지 않는다. 이 기기는 protocol $PROTOCOL 이다")
+        }
+        return when (next) {
             is PairBegin -> pairByCode(c, inbox, hello, next)?.let { authAfterPairing(c, inbox, hello, nonce, it) }
             is PairKey -> pair(c, hello.hostId, hello.hostName, next.key)
             is Auth -> {
@@ -254,6 +280,7 @@ class Session(
                 c.close()
             }
         }
+        val upgrade = Upgrade(c, this)
         try {
             val asked = mutableSetOf<String>()
             fun need(hashes: Collection<String?>) {
@@ -276,7 +303,11 @@ class Session(
                         assets.put(m.hash, m.data)
                         deck.assetArrived()
                     }
-                    is Chunk -> download.receive(m)
+                    is Chunk -> {
+                        download.receive(m)
+                        upgrade.receive(m)
+                    }
+                    is AppUpdate -> upgrade.offer(m)
                     is Update -> {
                         deck.update(m.id, m.patch)
                         need(listOf(m.patch.set.icon))
@@ -306,6 +337,95 @@ class Session(
         } finally {
             outgoing.cancel()
             mirroring.cancel()
+            upgrade.stop()
+        }
+    }
+
+    /** 앞자리가 다른 컴퓨터와는 덱 앱 업데이트만 주고받는다. 다른 메시지는 무시한다. */
+    private suspend fun updateOnly(c: Wire, inbox: ReceiveChannel<Message>) = coroutineScope {
+        val upgrade = Upgrade(c, this)
+        try {
+            while (true) {
+                when (val m = inbox.receive()) {
+                    is AppUpdate -> upgrade.offer(m)
+                    is Chunk -> upgrade.receive(m)
+                    is Ping -> c.send(Pong)
+                    is ErrorMsg -> break
+                    else -> Unit
+                }
+            }
+        } finally {
+            upgrade.stop()
+        }
+    }
+
+    /**
+     * 덱 앱 업데이트 파일을 나눠 받고 설치한다. 받는 방법은 대기 화면 파일과 같다.
+     * 받거나 설치하지 못하면 failed 를 보내고 다음 app_update 를 기다린다.
+     */
+    private inner class Upgrade(private val c: Wire, private val scope: CoroutineScope) {
+        /** 받고 있는 파일 */
+        private var offered: AppUpdate? = null
+
+        /** need_chunk 를 보내고 답을 기다리는 중 */
+        private var asking = false
+        private var installing: Job? = null
+
+        /** 받던 파일과 같으면 받은 데부터 잇는다. 설치하는 중에 온 것은 무시한다. */
+        fun offer(m: AppUpdate) {
+            if (installing?.isActive == true) return
+            if (!hashName.matches(m.hash) || m.size !in 1..MAX_APP_FILE) return fail("덱 앱 파일 정보가 잘못됐어요")
+            if (offered?.hash != m.hash) asking = false
+            offered = m
+            updates.keep(m.hash)
+            next()
+        }
+
+        fun receive(m: Chunk) {
+            val file = offered?.takeIf { asking && it.hash == m.hash } ?: return
+            asking = false
+            val received = updates.received(file.hash)
+            if (m.offset != received || m.data.isEmpty() || m.data.size > MAX_CHUNK || received + m.data.size > file.size) {
+                return fail("받은 덱 앱 조각이 맞지 않아요")
+            }
+            updates.append(file.hash, m.data)
+            next()
+        }
+
+        /** 연결이 끝나면 설치 결과를 기다리지 않는다. 시작한 설치는 Android 가 마저 한다. */
+        fun stop() {
+            installing?.cancel()
+        }
+
+        /** 덜 받았으면 받은 데부터 요청하고, 다 받았으면 확인해 설치한다. */
+        private fun next() {
+            val file = offered ?: return
+            if (asking) return
+            val received = updates.received(file.hash)
+            deck.updating(Updating(file.version, received, file.size))
+            if (received < file.size) {
+                asking = true
+                c.send(NeedChunk(file.hash, received))
+                return
+            }
+            offered = null
+            val apk = updates.finish(file.hash) ?: return fail("받은 덱 앱 파일이 손상됐어요. 다시 보내 주세요.")
+            c.send(AppUpdateStatus("installing"))
+            deck.updating(Updating(file.version, file.size, file.size, installing = true))
+            installing = scope.launch {
+                // 설치되면 앱이 끝나고 새 앱이 뜬다. 돌아왔으면 대개 설치하지 못한 것이다.
+                install(apk)?.let { message ->
+                    deck.updating(null)
+                    c.send(AppUpdateStatus("failed", message))
+                }
+            }
+        }
+
+        private fun fail(message: String) {
+            offered = null
+            asking = false
+            deck.updating(null)
+            c.send(AppUpdateStatus("failed", message))
         }
     }
 
@@ -357,12 +477,21 @@ class Session(
         /** 보내는 잠금 안에서만 쓴다 */
         private var outgoing: FrameCipher? = null
 
+        /** 읽지 못하는 메시지도 끊지 않고 건너뛴다. 앞자리가 다른 컴퓨터와의 연결에서 켠다. */
+        @Volatile
+        var lenient = false
+
         /** 모르는 type 은 건너뛴다. 태그가 틀리면 끊긴 것으로 보고 아무것도 보내지 않는다. */
         fun receive(): Message {
             while (true) {
                 val frame = connection.input.readFrame()
                 val body = incoming?.let { it.open(frame) ?: throw IOException("태그가 맞지 않는다") } ?: frame
-                Codec.decode(body)?.let { return it }
+                val message = try {
+                    Codec.decode(body)
+                } catch (e: BadMessage) {
+                    if (lenient) null else throw e
+                }
+                message?.let { return it }
             }
         }
 

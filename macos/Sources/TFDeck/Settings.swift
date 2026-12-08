@@ -121,6 +121,9 @@ private struct ConnectionPane: View {
     var body: some View {
         Form {
             Section("덱") { deck }
+            if let update = state.deckUpdate {
+                Section("덱 앱 업데이트") { DeckUpdateView(update: update, current: state.connection?.appVersion) }
+            }
             Section {
                 finding
             } header: {
@@ -212,7 +215,8 @@ private struct ConnectionPane: View {
                         .rollingNumber(Double(info.rttMs ?? 0))
                     LabeledContent("통신 규격", value: "v\(info.protocolVersion) · 암호화")
                     LabeledContent("덱 앱 버전", value: info.appVersion ?? "모름")
-                    LabeledContent("덱 화면", value: "\(info.screenWidth)×\(info.screenHeight)")
+                    // 통신 규격이 다른 덱은 화면 크기를 알리지 않을 수 있다
+                    if info.screenWidth > 0 { LabeledContent("덱 화면", value: "\(info.screenWidth)×\(info.screenHeight)") }
                 } else if let until = info.until {
                     LabeledContent("마지막 주소", value: info.address)
                     LabeledContent("마지막 연결", value: "\(until.formatted(date: .abbreviated, time: .shortened))까지 \(Duration.seconds(until.timeIntervalSince(info.since)).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .narrow, maximumUnitCount: 2)))")
@@ -437,7 +441,13 @@ private struct DiagnosticsPane: View {
                     Text(state.connection?.appVersion ?? "모름")
                 } label: {
                     Text("덱 앱")
-                    Text("앞자리가 이 Mac과 같아야 연결돼요")
+                    Text("앞자리가 이 Mac과 다르면 덱 앱 업데이트만 할 수 있어요")
+                }
+                LabeledContent {
+                    Text(state.bundledDeckApp ?? "없음")
+                } label: {
+                    Text("이 Mac에 든 덱 앱")
+                    Text("덱의 것보다 새것이면 연결 탭에서 덱에 보낼 수 있어요")
                 }
             }
             Section {
@@ -493,7 +503,7 @@ private struct DiagnosticsPane: View {
         }
         var lines = [
             "TF Deck 진단 · \(Date().formatted(date: .numeric, time: .standard))",
-            "앱: \(appVersion ?? "개발 빌드") · 백그라운드 프로그램: \(state.agentVersion ?? "개발 빌드") · 덱 앱: \(state.connection?.appVersion ?? "모름") · macOS \(ProcessInfo.processInfo.operatingSystemVersionString)",
+            "앱: \(appVersion ?? "개발 빌드") · 백그라운드 프로그램: \(state.agentVersion ?? "개발 빌드") · 덱 앱: \(state.connection?.appVersion ?? "모름") · 이 Mac에 든 덱 앱: \(state.bundledDeckApp ?? "없음") · macOS \(ProcessInfo.processInfo.operatingSystemVersionString)",
             "백그라운드 프로그램: \(background.state == .on ? "켜짐" : "꺼짐")",
             "로컬 네트워크 권한: \(state.localNetwork.map { $0 ? "허용됨" : "꺼짐" } ?? "모름")",
             "이 Mac의 네트워크: \(state.network ?? "모름")",

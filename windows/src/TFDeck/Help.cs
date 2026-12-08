@@ -218,6 +218,17 @@ public sealed record HelpArticle(string Id, HelpGroup Group, string Glyph, strin
                 "설정(Ctrl+,) → **일반**에서 끌 수 있어요. 끄면 덱의 키가 동작하지 않고, 설정 앱에서 바꾼 것도 덱에 가지 않아요.",
                 "Windows 설정의 시작 프로그램에서 TF Deck을 껐다면 **Windows 설정 → 앱 → 시작 프로그램**에서 다시 켜요."),
         ], ["intro", "t-nokey"]),
+        new("deck-update", HelpGroup.Link, "\uE896", "덱 앱 업데이트", [
+            new HelpBlock.Lead("PC 프로그램에는 같은 때 만든 덱 앱이 들어 있어요. 덱의 덱 앱이 그보다 옛것이면 Wi-Fi로 보내 올릴 수 있어요."),
+            new HelpBlock.Steps(
+                "PC 프로그램을 새 버전으로 설치해요.",
+                "설정(Ctrl+,) → **연결**의 **덱 앱 업데이트**에서 **덱 앱 업데이트**를 눌러요. 명령 막대의 연결 상태를 눌러도 같은 버튼이 있어요.",
+                "덱 화면에 받는 정도가 보여요. 다 받으면 덱이 설치하고 덱 앱이 다시 시작돼요. 그다음 저절로 다시 연결돼요."),
+            new HelpBlock.Bullets(
+                "PC 프로그램의 앞자리가 덱 앱보다 높아도 덱 앱은 올릴 수 있어요. 올리기 전에는 덱 화면에 업데이트하라는 안내만 떠요.",
+                "덱 앱이 PC 프로그램보다 새것이면 PC 프로그램을 새로 설치해요.",
+                "덱이 10초 동안 답하지 않으면 덱 앱이 이 기능보다 옛것이에요. 덱 앱을 USB로 한 번 다시 설치해요."),
+        ], ["t-version"]),
 
         // MARK: 문제 해결
         new("p-notfound", HelpGroup.Trouble, Question, "덱이 목록에 안 보여요", [
@@ -240,12 +251,13 @@ public sealed record HelpArticle(string Id, HelpGroup Group, string Glyph, strin
                 "설정(Ctrl+,) → **연결**에서 ‘덱 연결이 끊기면 알리기’를 켜면, 끊긴 뒤 1분 안에 다시 이어지지 않을 때 Windows 알림을 한 번 보내요. 알림이 오지 않으면 **Windows 설정 → 시스템 → 알림**에서 TF Deck이 켜져 있는지 확인해요. 보내지 못했으면 진단의 기록에 ‘알림 못 보냄’이 남아요."),
         ], ["deck-screen", "p-notfound"]),
         new("t-version", HelpGroup.Trouble, Question, "덱이 연결을 거절해요", [
-            new HelpBlock.Lead("덱 앱과 PC 프로그램이 서로 다른 통신 규격을 쓰면 연결되지 않아요."),
+            new HelpBlock.Lead("덱 앱과 PC 프로그램이 서로 다른 통신 규격을 쓰면 키가 동작하지 않아요."),
             new HelpBlock.Bullets(
-                "덱 앱과 PC 프로그램은 버전 앞자리가 같아야 연결돼요. 덱 앱 버전은 덱 메뉴(왼쪽 가장자리 손잡이)에, PC 프로그램 버전은 설정(Ctrl+,) → **진단**에 나와요. 앞자리가 낮은 쪽을 새로 설치해요.",
+                "덱 앱과 PC 프로그램은 버전 앞자리가 같아야 해요. 덱 앱 버전은 덱 메뉴(왼쪽 가장자리 손잡이)에, PC 프로그램 버전은 설정(Ctrl+,) → **진단**에 나와요.",
+                "덱 앱이 옛것이면 [덱 앱 업데이트](help:deck-update)로 올려요. PC 프로그램이 옛것이면 PC 프로그램을 새로 설치해요.",
                 $"덱 앱 설치 방법은 [설치 안내 (GitHub)]({Install})의 ‘덱 앱 설치’에 있어요.",
                 "덱에서 이 PC와의 페어링을 지웠다면 다시 페어링해야 해요. 설정(Ctrl+,) → **진단**의 기록에 까닭이 나와요."),
-        ], ["p-notfound"]),
+        ], ["deck-update", "p-notfound"]),
         new("t-nokey", HelpGroup.Trouble, Question, "키를 눌러도 PC가 반응하지 않아요", [
             new HelpBlock.Bullets(
                 "덱 맨 윗줄의 점이 채워져 있는지 봐요. 비어 있으면 연결이 끊긴 상태예요.",

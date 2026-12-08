@@ -79,6 +79,15 @@ final class Agent {
     private var pairingStep: PairingStep?
     private var preparingIdle = false
 
+    /// 설치 파일에 든 덱 앱. 넣지 않고 만들었으면 nil
+    private let deckApp = BundledDeckApp.load()
+    /// 연결된 덱에 보낼 수 있는 덱 앱 업데이트. 설치하는 중이면 덱 앱이 다시 시작돼 끊긴 동안에도 남긴다.
+    private var deckUpdate: DeckUpdate?
+    /// 덱 앱을 보낸 뒤 덱이 받기 시작하는지 지켜본다
+    private var updateWatch: Task<Void, Never>?
+    /// 개발용: 연결되면 덱 앱 업데이트를 누른 것처럼 보낸다
+    var updateDeckOnConnect = false
+
     // 다시 접속하기까지 기다리는 것을 깨운다
     private var waiter: (id: Int, continuation: CheckedContinuation<Void, Never>)?
     private var waits = 0
@@ -283,6 +292,8 @@ final class Agent {
             return setConnection(next)
         case .probe(let address):
             return await probe(address)
+        case .updateDeckApp:
+            return sendDeckApp()
         }
     }
 
@@ -299,7 +310,7 @@ final class Agent {
             artwork: track?.artwork == nil ? nil : art?.png, pairing: pairingStep, preparingIdle: preparingIdle,
             idlePath: profile.idle?.file.map { store.idleURL(hash: $0.hash).path },
             settings: settings, connection: info, pairedAt: pairing?.pairedAt, events: events, network: network, localNetwork: localNetwork,
-            agentVersion: Self.version
+            agentVersion: Self.version, bundledDeckApp: deckApp?.app.version, deckUpdate: deckUpdate
         ))
     }
 
@@ -567,8 +578,10 @@ final class Agent {
         let greeting: Greeting
         do {
             try await connection.open()
-            greeting = try await session.greet()
+            greeting = try await session.greet(otherProtocol: true)
             guard greeting.device.deviceId == pairing.deviceId else { throw OtherDeck() }
+            // 통신 규격이 다른 덱과는 덱 앱을 올릴 수 있을 때만 이어 간다
+            if greeting.otherProtocol, deckApp?.newer(than: greeting.device) == nil { try await session.refuse(greeting) }
             try await session.authenticate(greeting, key: pairing.key)
         } catch {
             note(.searching, "연결하지 못함", reason(error))
@@ -591,7 +604,15 @@ final class Agent {
         dropAlert?.cancel()
         Alerts.clearDropped()
         note(.connected, "연결됨", "\(address) · \(manual ? "입력한 주소" : "자동으로 찾음")")
+        let installed = deckUpdate?.step == .installing
+        deckUpdate = deckApp?.newer(than: greeting.device).map { DeckUpdate(version: $0.version, required: greeting.otherProtocol) }
+        if installed, deckUpdate == nil { note(.note, "덱 앱을 업데이트함", greeting.device.appVersion ?? "") }
+        if greeting.otherProtocol { note(.note, "덱 앱이 옛것", "덱 앱을 업데이트하기 전에는 덱을 쓸 수 없음") }
+        if updateDeckOnConnect, deckUpdate != nil { _ = sendDeckApp() }
         defer {
+            updateWatch?.cancel()
+            // 설치하는 중이면 덱 앱이 다시 시작될 때까지 남긴다
+            if deckUpdate?.step != .installing { deckUpdate = nil }
             outbound = nil
             connectedDeck = nil
             info?.until = Date()
@@ -605,6 +626,7 @@ final class Agent {
         let mirrorIcons = mirrorIcons
         let presses = presses
         let store = store
+        let deckApp = deckApp
         do {
             try await session.run(
                 greeting, forceLayout: forceLayout, content: content, outbound: stream,
@@ -617,12 +639,63 @@ final class Agent {
                     rotate: { rotation in Task { @MainActor in self.applyRotation(rotation) } },
                     volume: { level in Task { @MainActor in self.setVolume(level) } },
                     pong: { rtt in Task { @MainActor in self.info?.rttMs = rtt.milliseconds } },
-                    mirror: { request in Task { @MainActor in self.mirrorRequested(request) } }
+                    mirror: { request in Task { @MainActor in self.mirrorRequested(request) } },
+                    appChunk: { offset, length in deckApp?.chunk(offset: offset, length: length) },
+                    updating: { progress in Task { @MainActor in self.deckUpdated(progress) } }
                 )
             )
         } catch {
-            if closedHere { closedHere = false } else { note(.dropped, "끊김", reason(error)) }
+            if closedHere {
+                closedHere = false
+            } else if deckUpdate?.step == .installing {
+                note(.note, "덱 앱이 다시 시작되는 중", "설치되면 저절로 다시 연결됨")
+            } else {
+                note(.dropped, "끊김", reason(error))
+            }
             throw error
+        }
+    }
+
+    // MARK: 덱 앱 업데이트
+
+    /// 설정 앱에서 덱 앱 업데이트를 눌렀다
+    private func sendDeckApp() -> ControlReply {
+        guard let outbound, let app = deckApp?.app, var update = deckUpdate else { return .failed("보낼 덱 앱이 없어요") }
+        switch update.step {
+        case .sending, .installing: return .ok
+        case .ready, .failed: break
+        }
+        update.step = .sending(0)
+        deckUpdate = update
+        outbound.yield(.appUpdate(app))
+        note(.note, "덱 앱 보내는 중", app.version)
+        // 이 기능보다 옛 덱 앱은 app_update 를 모르므로 답하지 않는다
+        updateWatch?.cancel()
+        updateWatch = Task {
+            try? await Task.sleep(for: .seconds(10))
+            guard !Task.isCancelled else { return }
+            self.deckUpdated(.failed("덱이 10초 동안 답하지 않았어요. 덱 앱이 이 기능보다 옛것이면 USB로 다시 설치해 주세요."))
+        }
+        return .ok
+    }
+
+    private func deckUpdated(_ progress: UpdateProgress) {
+        guard var update = deckUpdate, let size = deckApp?.app.size else { return }
+        switch progress {
+        case .received(let offset):
+            updateWatch?.cancel()
+            update.step = .sending(Double(offset) / Double(size))
+            deckUpdate = update
+            publish()
+        case .installing:
+            update.step = .installing
+            deckUpdate = update
+            note(.note, "덱 앱 설치 중", update.version)
+        case .failed(let message):
+            updateWatch?.cancel()
+            update.step = .failed(message.isEmpty ? "덱이 덱 앱을 설치하지 못했어요." : message)
+            deckUpdate = update
+            note(.note, "덱 앱을 업데이트하지 못함", message)
         }
     }
 

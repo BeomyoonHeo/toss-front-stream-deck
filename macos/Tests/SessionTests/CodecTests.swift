@@ -24,6 +24,7 @@ func encodeMatchesFixtures() {
     same(.layout(systemLayout, hash: "c3d9"), "handler/layout_system.json")
     same(.layout(volumeLayout, hash: "e5a1"), "handler/layout_volume.json")
     same(.stats(exampleStats), "handler/stats.json")
+    same(.appUpdate(exampleApp), "handler/app_update.json")
     same(.chunk(hash: Fixture.string("handler/chunk.json", "hash"), offset: 0, data: Fixture.bytes("handler/chunk.json", "data")), "handler/chunk.json")
     same(.chunk(hash: Fixture.string("handler/chunk_rest.json", "hash"), offset: 64, data: Fixture.bytes("handler/chunk_rest.json", "data")), "handler/chunk_rest.json")
     same(.editResult(accepted: true, reason: nil), "handler/edit_result.json")
@@ -78,6 +79,8 @@ func decodeFixtures() throws {
     #expect(try read("app/mirror_start.json") == .mirror(.start(stream: 1, source: "display:1", maxPx: 1280)))
     #expect(try read("app/mirror_ack.json") == .mirror(.ack(stream: 1, seq: 0)))
     #expect(try read("app/mirror_stop.json") == .mirror(.stop(stream: 1)))
+    #expect(try read("app/app_update_status.json") == .appUpdate(.installing))
+    #expect(try read("app/app_update_failed.json") == .appUpdate(.failed("덱 앱을 설치하지 못했어요")))
     #expect(try read("app/pong.json") == .pong)
     #expect(try read("error.json") == .error(code: "auth_failed", message: "페어링된 컴퓨터가 아니다"))
 }
@@ -94,9 +97,23 @@ func helloBeforePairing() throws {
     #expect(device.pairedHostId == nil && device.layoutHash == nil)
 }
 
+@Test("통신 규격이 다른 hello 는 바꾸지 않기로 한 필드만 읽는다")
+func helloFromOtherProtocol() throws {
+    let hello = Fixture.object("app/hello.json").mutableCopy() as! NSMutableDictionary
+    hello["protocol"] = 5
+    hello.removeObject(forKey: "screen")
+    hello["themes"] = "모양이 바뀐 값"
+    guard case .hello(let device) = try Codec.decode(JSONSerialization.data(withJSONObject: hello)) else {
+        Issue.record("hello 가 아니다")
+        return
+    }
+    #expect(device.protocolVersion == 5 && device.appVersion == "4.0.0" && device.deviceId == "3a90c5e2-6f0b-4d7e-9a41-2b8c1d5e7f30")
+}
+
 @Test("모르는 type 은 무시하고, 해석할 수 없으면 badMessage 다")
 func unknownAndBroken() throws {
     #expect(try Codec.decode(Data(#"{"type":"from_the_future","x":1}"#.utf8)) == nil)
+    #expect(try Codec.decode(Data(#"{"type":"app_update_status","state":"from_the_future"}"#.utf8)) == nil)
     #expect(throws: SessionError.self) { try Codec.decode(Data("not json".utf8)) }
     #expect(throws: SessionError.self) { try Codec.decode(Data(#"{"type":"press"}"#.utf8)) }
     #expect(throws: SessionError.self) { try Codec.decode(Data(#"{"type":"pair_result","accepted":1}"#.utf8)) }
@@ -139,4 +156,17 @@ func authMatchesFixture() {
     let appNonce = Fixture.bytes("app/hello.json", "nonce")
     #expect(PairingMath.mac(key: exampleKey, role: "handler", appNonce, handlerNonce) == Fixture.bytes("handler/auth.json", "mac"))
     #expect(PairingMath.mac(key: exampleKey, role: "app", handlerNonce, appNonce) == Fixture.bytes("app/auth.json", "mac"))
+}
+
+@Test("덱 앱 버전은 점으로 나눈 숫자를 앞에서부터 비교하고, 없으면 4.0.0 이다")
+func versionOrder() {
+    #expect(isNewer("4.1.0", than: "4.0.9"))
+    #expect(isNewer("4.0.10", than: "4.0.9"))
+    #expect(isNewer("5.0.0", than: "4.12.3"))
+    #expect(isNewer("4.0.1", than: nil))
+    #expect(!isNewer("4.0.0", than: nil))
+    #expect(!isNewer("4.0.0", than: "4.0.0"))
+    #expect(!isNewer("4.0", than: "4.0.0"))
+    #expect(!isNewer("3.9.9", than: "4.0.0"))
+    #expect(major("4.1.0") == 4 && major("x") == nil)
 }

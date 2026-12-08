@@ -33,8 +33,10 @@ public class ControlTests
         var next = Sample with { Columns = 4 };
         Assert.Equal<ControlReply>(new ControlReply.Ok(), await client.SendAsync(new ControlRequest.SetProfile(next)).Soon());
         Assert.Equal<ControlReply>(new ControlReply.Failed("안 돼요"), await client.SendAsync(new ControlRequest.Unpair()).Soon());
+        Assert.Equal<ControlReply>(new ControlReply.Ok(), await client.SendAsync(new ControlRequest.UpdateDeckApp()).Soon());
         Assert.Equal<ControlRequest>(new ControlRequest.SetProfile(next), await requests.Reader.ReadAsync().Soon());
         Assert.Equal<ControlRequest>(new ControlRequest.Unpair(), await requests.Reader.ReadAsync().Soon());
+        Assert.Equal<ControlRequest>(new ControlRequest.UpdateDeckApp(), await requests.Reader.ReadAsync().Soon());
     }
 
     [Fact(DisplayName = "구독한 뒤로 에이전트가 보내는 상태를 받는다")]
@@ -59,5 +61,10 @@ public class ControlTests
         server.Publish(new ControlState(Sample, new Link.Connected("tfdeck-1"), Readings: new Readings(Stats: [new Stat("cpu", "CPU", "50%", 0.5)])));
         var state = await states.Reader.ReadAsync().Soon();
         Assert.True(state.Link == new Link.Connected("tfdeck-1") && state.Readings.Stats == [new Stat("cpu", "CPU", "50%", 0.5)]);
+
+        var update = new DeckUpdate("4.1.0", new DeckUpdateStep.Sending(0.5), Required: true);
+        server.Publish(new ControlState(Sample, new Link.Connected("tfdeck-1"), BundledDeckApp: "4.1.0", DeckUpdate: update));
+        state = await states.Reader.ReadAsync().Soon();
+        Assert.Equal(("4.1.0", update), (state.BundledDeckApp, state.DeckUpdate));
     }
 }

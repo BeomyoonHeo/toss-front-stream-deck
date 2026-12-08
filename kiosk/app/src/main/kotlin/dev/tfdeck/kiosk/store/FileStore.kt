@@ -17,7 +17,7 @@ import java.util.Base64
 import java.util.UUID
 
 private const val MAX_ASSETS = 256
-private val hashName = Regex("[0-9a-f]{64}")
+internal val hashName = Regex("[0-9a-f]{64}")
 
 /** 앱 전용 폴더에 파일로 저장한다. 연결 중에 받은 상태는 저장하지 않는다. */
 class FileStore(private val dir: File) : Persisted, Assets, IdleFiles {
@@ -119,19 +119,6 @@ class FileStore(private val dir: File) : Persisted, Assets, IdleFiles {
 
     private fun part(hash: String): File? = if (hashName.matches(hash)) File(idleDir, "$hash.part") else null
 
-    private fun sha256(file: File): String {
-        val digest = MessageDigest.getInstance("SHA-256")
-        file.inputStream().use { input ->
-            val buffer = ByteArray(64 * 1024)
-            while (true) {
-                val n = input.read(buffer)
-                if (n < 0) break
-                digest.update(buffer, 0, n)
-            }
-        }
-        return digest.digest().joinToString("") { "%02x".format(it) }
-    }
-
     private fun <T> read(file: File, serializer: kotlinx.serialization.KSerializer<T>): T? = try {
         file.takeIf { it.isFile }?.let { json.decodeFromString(serializer, it.readText()) }
     } catch (e: SerializationException) {
@@ -153,4 +140,17 @@ class FileStore(private val dir: File) : Persisted, Assets, IdleFiles {
 
     @Serializable
     private class SavedHost(val id: String, val name: String, val key: String)
+}
+
+internal fun sha256(file: File): String {
+    val digest = MessageDigest.getInstance("SHA-256")
+    file.inputStream().use { input ->
+        val buffer = ByteArray(64 * 1024)
+        while (true) {
+            val n = input.read(buffer)
+            if (n < 0) break
+            digest.update(buffer, 0, n)
+        }
+    }
+    return digest.digest().joinToString("") { "%02x".format(it) }
 }

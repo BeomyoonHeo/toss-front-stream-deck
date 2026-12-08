@@ -79,6 +79,45 @@ public enum MirrorMessage: Equatable, Sendable {
     case frame(stream: Int, seq: Int, key: Bool, data: Data)
 }
 
+/// 덱에 보내 설치할 덱 앱 (규격의 app_update)
+public struct DeckApp: Equatable, Sendable {
+    public let version: String
+    /// APK 의 SHA-256 (16진수 소문자)
+    public let hash: String
+    public let size: Int
+
+    public init(version: String, hash: String, size: Int) {
+        self.version = version
+        self.hash = hash
+        self.size = size
+    }
+}
+
+/// [version] 이 [other] 보다 새것이다. 점으로 나눈 숫자를 앞에서부터 비교한다.
+/// [other] 가 없으면 4.0.0 으로 본다. app_version 을 넣기 전의 덱 앱은 알리지 않는다.
+public func isNewer(_ version: String, than other: String?) -> Bool {
+    func numbers(_ v: String) -> [Int] { v.split(separator: ".").map { Int($0) ?? 0 } }
+    let a = numbers(version), b = numbers(other ?? "4.0.0")
+    for i in 0..<max(a.count, b.count) {
+        let x = i < a.count ? a[i] : 0, y = i < b.count ? b[i] : 0
+        if x != y { return x > y }
+    }
+    return false
+}
+
+/// 버전의 앞자리. 통신 규격 번호와 같다.
+public func major(_ version: String) -> Int? { version.split(separator: ".").first.flatMap { Int($0) } }
+
+/// 덱 앱 업데이트에서 덱이 알려 오는 것
+public enum UpdateProgress: Equatable, Sendable {
+    /// 덱이 이만큼(바이트) 받고 다음 조각을 달라고 했다
+    case received(Int)
+    /// 다 받아 설치를 시작했다. 설치되면 덱 앱이 다시 시작돼 연결이 끊긴다.
+    case installing
+    /// 덱이 받거나 설치하지 못했다. 사람이 읽을 까닭이다.
+    case failed(String)
+}
+
 /// handler 가 보내는 메시지
 enum Outgoing: Sendable {
     case hello(hostId: String, hostName: String, nonce: Data)
@@ -95,6 +134,7 @@ enum Outgoing: Sendable {
     case editResult(accepted: Bool, reason: String?)
     case mirror(MirrorMessage)
     case power(screenOn: Bool)
+    case appUpdate(DeckApp)
     case ping
     case error(code: String, message: String)
 }
@@ -115,6 +155,16 @@ enum Incoming: Equatable, Sendable {
     /// 볼륨 위젯 조절 창의 막대 값 (0...1)
     case volume(level: Double)
     case mirror(MirrorRequest)
+    /// app_update_status. 받은 정도는 오지 않는다.
+    case appUpdate(UpdateProgress)
     case pong
     case error(code: String, message: String)
+
+    /// 앞자리가 다른 덱과도 주고받는 메시지 (규격의 "앞자리가 다를 때")
+    var keptAcrossVersions: Bool {
+        switch self {
+        case .needChunk, .appUpdate, .pong, .error: true
+        default: false
+        }
+    }
 }

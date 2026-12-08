@@ -46,6 +46,10 @@ let exampleLayout: Layout = {
 /// handler/layout.json 의 대기 화면 파일. handler/chunk.json 과 handler/chunk_rest.json 의 data 를 이은 것이다.
 let exampleIdleFile = Fixture.bytes("handler/chunk.json", "data") + Fixture.bytes("handler/chunk_rest.json", "data")
 
+/// handler/app_update.json 의 덱 앱. 내용은 이 문자열의 바이트다.
+let exampleAppFile = Data("TF Deck 덱 앱 예제".utf8)
+let exampleApp = DeckApp(version: "4.1.0", hash: Fixture.string("handler/app_update.json", "hash"), size: exampleAppFile.count)
+
 /// handler/update.json, handler/media.json 과 같은 값
 let exampleUpdate = Update(id: "volume", set: Appearance(value: "45%", on: false, level: 0.45))
 let exampleMedia = MediaInfo(

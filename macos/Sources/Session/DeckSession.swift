@@ -35,6 +35,9 @@ public struct Greeting: Sendable {
     public let device: DeviceHello
     /// 이쪽 nonce
     let nonce: Data
+
+    /// 덱의 통신 규격이 이쪽과 다르다. 이 연결로는 덱 앱만 올릴 수 있다.
+    public var otherProtocol: Bool { device.protocolVersion != protocolVersion }
 }
 
 /// 연결된 동안 덱에 보낼 것
@@ -50,6 +53,8 @@ public enum Outbound: Sendable {
     case mirror(MirrorMessage)
     /// 컴퓨터 화면이 켜졌는지. 화면이 꺼지거나 켜질 때, 잠들거나 꺼지기 직전에 보낸다.
     case power(screenOn: Bool)
+    /// 덱 앱을 보내 설치하게 한다. 덱이 조각을 달라고 하면 [Handlers.appChunk] 로 꺼내 보낸다.
+    case appUpdate(DeckApp)
 }
 
 /// 덱이 요청하거나 알려 오는 것을 처리한다. 받는 순서대로 바로 불리므로, 오래 걸리는 일은 부른 쪽이 따로 돌린다.
@@ -71,6 +76,10 @@ public struct Handlers: Sendable {
     public var pong: @Sendable (Duration) -> Void
     /// 미러링 요청. 답은 outbound 의 [Outbound.mirror] 로 한다.
     public var mirror: @Sendable (MirrorRequest) -> Void
+    /// 보낸 덱 앱의 [offset] 부터 [length] 바이트. 마지막으로 보낸 [Outbound.appUpdate] 의 파일일 때만 불린다.
+    public var appChunk: @Sendable (_ offset: Int, _ length: Int) -> Data?
+    /// 덱 앱 업데이트에서 덱이 알려 온 것
+    public var updating: @Sendable (UpdateProgress) -> Void
 
     public init(
         asset: @escaping @Sendable (String) -> Data? = { _ in nil },
@@ -81,7 +90,9 @@ public struct Handlers: Sendable {
         rotate: @escaping @Sendable (Int) -> Void = { _ in },
         volume: @escaping @Sendable (Double) -> Void = { _ in },
         pong: @escaping @Sendable (Duration) -> Void = { _ in },
-        mirror: @escaping @Sendable (MirrorRequest) -> Void = { _ in }
+        mirror: @escaping @Sendable (MirrorRequest) -> Void = { _ in },
+        appChunk: @escaping @Sendable (Int, Int) -> Data? = { _, _ in nil },
+        updating: @escaping @Sendable (UpdateProgress) -> Void = { _ in }
     ) {
         self.asset = asset
         self.chunk = chunk
@@ -92,6 +103,8 @@ public struct Handlers: Sendable {
         self.volume = volume
         self.pong = pong
         self.mirror = mirror
+        self.appChunk = appChunk
+        self.updating = updating
     }
 }
 
@@ -159,18 +172,24 @@ public struct DeckSession: Sendable {
         self.newPairing = newPairing
     }
 
-    public func greet() async throws -> Greeting {
+    /// [otherProtocol] 이 false 면 통신 규격이 다른 덱을 바로 거절한다.
+    /// true 면 그런 덱도 돌려준다. 부른 쪽이 덱 앱을 올릴지 정해 [authenticate] 하거나 [refuse] 한다.
+    public func greet(otherProtocol: Bool = false) async throws -> Greeting {
         let nonce = newNonce()
         try await send(.hello(hostId: host.id, hostName: host.name, nonce: nonce))
         switch try await next() {
         case .hello(let device):
-            guard device.protocolVersion == protocolVersion else {
-                try await fail("unsupported_protocol", "이 handler 는 protocol \(protocolVersion) 만 안다", .unsupportedProtocol(device.protocolVersion))
-            }
-            return Greeting(device: device, nonce: nonce)
+            let greeting = Greeting(device: device, nonce: nonce)
+            if greeting.otherProtocol, !otherProtocol { try await refuse(greeting) }
+            return greeting
         case let other:
             try await unexpected(other, waiting: "hello")
         }
+    }
+
+    /// 통신 규격이 다른 덱에 unsupported_protocol 을 보내고 끝낸다.
+    public func refuse(_ greeting: Greeting) async throws -> Never {
+        try await fail("unsupported_protocol", "이 handler 는 protocol \(protocolVersion) 만 안다", .unsupportedProtocol(greeting.device.protocolVersion))
     }
 
     /// 페어링해 둔 키로 서로를 확인한다. 이 뒤로 오가는 프레임은 암호화한다.
@@ -253,6 +272,7 @@ public struct DeckSession: Sendable {
     }
 
     /// 연결된 동안 주고받는다. [outbound] 가 끝나면 돌아오고, 끊기면 던진다.
+    /// 통신 규격이 다른 덱이면 덱 앱을 올리는 메시지만 주고받는다. [content] 는 보내지 않고, 다른 메시지는 무시한다.
     public func run(
         _ greeting: Greeting,
         forceLayout: Bool,
@@ -283,12 +303,18 @@ public struct DeckSession: Sendable {
             if !content.stats.isEmpty { try await send(.stats(content.stats)) }
         }
 
-        // 덱은 끊겨도 꺼진 화면을 그대로 두므로 연결마다 먼저 알린다
-        try await send(.power(screenOn: content.screenOn))
-        if forceLayout || greeting.device.layoutHash != Codec.hash(content.layout) {
-            try await sendLayout(content.layout)
+        let updateOnly = greeting.otherProtocol
+        // 마지막으로 보낸 덱 앱
+        let offered = OSAllocatedUnfairLock<DeckApp?>(initialState: nil)
+
+        if !updateOnly {
+            // 덱은 끊겨도 꺼진 화면을 그대로 두므로 연결마다 먼저 알린다
+            try await send(.power(screenOn: content.screenOn))
+            if forceLayout || greeting.device.layoutHash != Codec.hash(content.layout) {
+                try await sendLayout(content.layout)
+            }
+            try await sendState(content)
         }
-        try await sendState(content)
 
         // 답을 기다리는 ping 을 보낸 때
         let pinged = OSAllocatedUnfairLock<ContinuousClock.Instant?>(initialState: nil)
@@ -296,15 +322,23 @@ public struct DeckSession: Sendable {
             group.addTask { try await pingForever { pinged.withLock { $0 = .now } } }
             group.addTask {
                 while true {
-                    switch try await next() {
+                    let message = try await next(lenient: updateOnly)
+                    if updateOnly, !message.keptAcrossVersions { continue }
+                    switch message {
                     case .needAssets(let hashes):
                         // 보낸 적 없는 해시는 줄 것이 없다
                         for hash in hashes {
                             if let data = handlers.asset(hash) { try await send(.asset(hash: hash, data: data)) }
                         }
+                    case .needChunk(let hash, let offset) where offered.withLock({ $0?.hash == hash }):
+                        guard let app = offered.withLock({ $0 }), (0..<app.size).contains(offset),
+                              let data = handlers.appChunk(offset, min(maxChunk, app.size - offset)), !data.isEmpty
+                        else { break }
+                        handlers.updating(.received(offset))
+                        try await send(.chunk(hash: hash, offset: offset, data: data))
                     case .needChunk(let hash, let offset):
                         // 지금 layout 의 파일이 아니거나 파일 끝 이후를 달라는 요청에는 답하지 않는다
-                        guard let file = current.withLock({ $0.idle?.file }), file.hash == hash, (0..<file.size).contains(offset),
+                        guard !updateOnly, let file = current.withLock({ $0.idle?.file }), file.hash == hash, (0..<file.size).contains(offset),
                               let data = handlers.chunk(hash, offset, min(maxChunk, file.size - offset)), !data.isEmpty
                         else { break }
                         try await send(.chunk(hash: hash, offset: offset, data: data))
@@ -324,6 +358,8 @@ public struct DeckSession: Sendable {
                         handlers.volume(level)
                     case .mirror(let request):
                         handlers.mirror(request)
+                    case .appUpdate(let progress):
+                        if offered.withLock({ $0 }) != nil { handlers.updating(progress) }
                     case .pong:
                         if let sent = pinged.withLock({ sent in defer { sent = nil }; return sent }) { handlers.pong(.now - sent) }
                     case let other:
@@ -333,6 +369,12 @@ public struct DeckSession: Sendable {
             }
             group.addTask {
                 for await item in outbound {
+                    if case .appUpdate(let app) = item {
+                        offered.withLock { $0 = app }
+                        try await send(.appUpdate(app))
+                        continue
+                    }
+                    if updateOnly { continue }
                     switch item {
                     case .content(let content):
                         try await sendLayout(content.layout)
@@ -350,6 +392,8 @@ public struct DeckSession: Sendable {
                         try await send(.mirror(message))
                     case .power(let screenOn):
                         try await send(.power(screenOn: screenOn))
+                    case .appUpdate:
+                        break
                     }
                 }
             }
@@ -365,7 +409,8 @@ public struct DeckSession: Sendable {
     }
 
     /// 다음 메시지. 모르는 type 은 건너뛰고, [Timing.silence] 동안 아무것도 오지 않으면 던진다.
-    private func next() async throws -> Incoming {
+    /// [lenient] 면 읽을 수 없는 메시지도 건너뛴다. 통신 규격이 다른 덱의 메시지는 모양이 다를 수 있다.
+    private func next(lenient: Bool = false) async throws -> Incoming {
         while true {
             let frame = try await withThrowingTaskGroup(of: Data.self) { group in
                 group.addTask { try await connection.receive() }
@@ -379,7 +424,7 @@ public struct DeckSession: Sendable {
             do {
                 if let message = try Codec.decode(frame) { return message }
             } catch let error as SessionError {
-                try await fail("bad_message", "\(error)", error)
+                if !lenient { try await fail("bad_message", "\(error)", error) }
             }
         }
     }

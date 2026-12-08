@@ -229,6 +229,7 @@ internal sealed class ConnectionPane : SettingsPage
 {
     private readonly Editor editor = App.Editor;
     private readonly FormSection deck = new("덱");
+    private readonly FormSection update = new("덱 앱 업데이트");
     private readonly FormSection finding = new("덱을 찾는 방법");
     private readonly RadioButton automatic;
     private readonly RadioButton manualChoice;
@@ -244,6 +245,7 @@ internal sealed class ConnectionPane : SettingsPage
     private bool renaming;
     private string newName = "";
     private string shown = "";
+    private string shownUpdate = "";
     private TextBlock? since;
     private TextBlock? rtt;
 
@@ -265,6 +267,7 @@ internal sealed class ConnectionPane : SettingsPage
         finding.Add(Ui.VStack(10, automatic, manualChoice, addressRow, probeLine));
         notify.Click += (_, _) => Save(State.Settings with { Notify = notify.IsChecked == true });
         Children.Add(deck);
+        Children.Add(update);
         Children.Add(finding);
         Children.Add(new FormSection("알림").Add(notify));
         Watch.On(this, editor, Render, nameof(Editor.State));
@@ -292,6 +295,7 @@ internal sealed class ConnectionPane : SettingsPage
             address.Text = state.Settings.Address ?? state.Connection?.Address ?? "";
         }
         RenderDeck(state);
+        RenderUpdate(state);
         RenderFinding(state);
         notify.IsChecked = state.Settings.Notify;
     }
@@ -363,7 +367,8 @@ internal sealed class ConnectionPane : SettingsPage
                     Labeled("응답 시간", null, rtt),
                     Labeled("통신 규격", $"v{info.ProtocolVersion} · 암호화"),
                     Labeled("덱 앱 버전", info.AppVersion ?? "모름"),
-                    Labeled("덱 화면", $"{info.ScreenWidth}×{info.ScreenHeight}"));
+                    // 통신 규격이 다른 덱은 화면 크기를 알리지 않을 수 있다
+                    info.ScreenWidth > 0 ? Labeled("덱 화면", $"{info.ScreenWidth}×{info.ScreenHeight}") : null);
             }
             else if (info.Until is { } until)
             {
@@ -382,6 +387,16 @@ internal sealed class ConnectionPane : SettingsPage
                         "덱의 키가 더는 이 PC에서 동작하지 않아요. 다시 쓰려면 덱을 골라 숫자를 맞춰야 해요.", "연결 해제")) return;
                 Reply(await editor.SendAsync(new ControlRequest.Unpair()));
             }))));
+    }
+
+    private void RenderUpdate(ControlState state)
+    {
+        var next = $"{state.DeckUpdate}|{state.Connection?.AppVersion}";
+        if (next == shownUpdate) return;
+        shownUpdate = next;
+        update.Clear();
+        update.Visibility = state.DeckUpdate is null ? Visibility.Collapsed : Visibility.Visible;
+        if (state.DeckUpdate is { } deckUpdate) update.Add(DeckUpdateView.Build(deckUpdate, state.Connection?.AppVersion));
     }
 
     /// <summary>덱 이름과 연필. 연필을 누르면 이 PC 에서 부르는 이름을 고친다.</summary>
@@ -598,7 +613,7 @@ internal sealed class DiagnosticsPane : SettingsPage
                     _ => Value("페어링 없음"),
                 }));
         }
-        var nextVersions = $"{state.AgentVersion}|{state.Connection?.AppVersion}";
+        var nextVersions = $"{state.AgentVersion}|{state.Connection?.AppVersion}|{state.BundledDeckApp}";
         if (nextVersions != shownVersions)
         {
             shownVersions = nextVersions;
@@ -606,7 +621,8 @@ internal sealed class DiagnosticsPane : SettingsPage
             versions.Add(
                 Labeled("설정 앱", AppVersion),
                 Labeled("백그라운드 프로그램", state.AgentVersion ?? "개발 빌드"),
-                Labeled("덱 앱", "앞자리가 이 PC와 같아야 연결돼요", Value(state.Connection?.AppVersion ?? "모름")));
+                Labeled("덱 앱", "앞자리가 이 PC와 다르면 덱 앱 업데이트만 할 수 있어요", Value(state.Connection?.AppVersion ?? "모름")),
+                Labeled("이 PC에 든 덱 앱", "덱의 것보다 새것이면 연결 탭에서 덱에 보낼 수 있어요", Value(state.BundledDeckApp ?? "없음")));
         }
         if (!Equals(shownEvents, state.Events))
         {
@@ -665,7 +681,7 @@ internal sealed class DiagnosticsPane : SettingsPage
         var lines = new List<string>
         {
             $"TF Deck 진단 · {Stamp(DateTimeOffset.Now)}",
-            $"앱: {AppVersion} · 백그라운드 프로그램: {state.AgentVersion ?? "개발 빌드"} · 덱 앱: {state.Connection?.AppVersion ?? "모름"} · {RuntimeInformation.OSDescription}",
+            $"앱: {AppVersion} · 백그라운드 프로그램: {state.AgentVersion ?? "개발 빌드"} · 덱 앱: {state.Connection?.AppVersion ?? "모름"} · 이 PC에 든 덱 앱: {state.BundledDeckApp ?? "없음"} · {RuntimeInformation.OSDescription}",
             $"백그라운드 프로그램: {(background.State == BackgroundAgent.Status.On ? "켜짐" : "꺼짐")}",
             $"덱 찾기: {Known(state.Discovery, "돌고 있음", "시작하지 못함")}",
             $"네트워크 프로필: {Known(state.PrivateNetwork, "개인", "공용")}",

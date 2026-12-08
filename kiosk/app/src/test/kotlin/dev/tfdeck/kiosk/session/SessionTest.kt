@@ -11,9 +11,11 @@ import dev.tfdeck.kiosk.deck.MirrorView
 import dev.tfdeck.kiosk.deck.VideoSize
 import dev.tfdeck.kiosk.deck.Persisted
 import dev.tfdeck.kiosk.deck.Prompt
+import dev.tfdeck.kiosk.deck.Updating
 import dev.tfdeck.kiosk.fixture
 import dev.tfdeck.kiosk.json
 import dev.tfdeck.kiosk.store.FileStore
+import dev.tfdeck.kiosk.store.UpdateStore
 import dev.tfdeck.kiosk.transport.SocketConnection
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -23,6 +25,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -88,6 +91,18 @@ class SessionTest {
     @get:Rule
     val temp = TemporaryFolder()
     private val idle by lazy { FileStore(temp.newFolder()) }
+    private val updates by lazy { UpdateStore(temp.newFolder()) }
+
+    /** 세션이 설치하라고 넘긴 덱 앱 파일의 내용 */
+    private val installed = CopyOnWriteArrayList<ByteArray>()
+
+    /** 가짜 설치의 결과. null 이면 설치된 것이다. */
+    @Volatile
+    private var installError: String? = null
+
+    /** app_update.json 이 가리키는 덱 앱 파일 */
+    private val apk = "TF Deck 덱 앱 예제".encodeToByteArray()
+    private val apkHash = json(fixture("handler/app_update.json"))["hash"]!!.jsonPrimitive.content
     private val session by lazy {
         Session(
             deck, saved, assets, idle, Screen(800, 1280, 1.75f),
@@ -98,6 +113,11 @@ class SessionTest {
             pairWaitMs = 2_000,
             setScreenOn = { screenOn.add(it) },
             appVersion = "4.0.0",
+            updates = updates,
+            install = { file ->
+                installed.add(file.readBytes())
+                installError
+            },
         )
     }
     private val idleFile get() = layout.idle!!.file!!
@@ -444,13 +464,133 @@ class SessionTest {
     }
 
     @Test
-    fun `protocol 이 다르면 끊는다`() {
+    fun `protocol 이 다르면 hello 로 답하지만 페어링하지 않는다`() {
         val handler = Handler(usb = true)
         handler.sendText("""{"type":"hello","protocol":2,"host_id":"h","host_name":"n","nonce":"AAAA"}""")
+        assertEquals("app_version 을 알려 준다", "4.0.0", handler.read()["app_version"]!!.jsonPrimitive.content)
+
+        handler.send("handler/pair.json")
+        assertEquals("unsupported_protocol", handler.read()["code"]!!.jsonPrimitive.content)
+        handler.assertClosed()
+        assertNull(saved.host)
+    }
+
+    @Test
+    fun `protocol 이 다르면 페어링되지 않은 덱은 auth 를 받지 않는다`() {
+        val handler = Handler(usb = false)
+        handler.sendText(helloWithProtocol(5))
+        handler.read()
+        handler.send("handler/auth.json")
 
         assertEquals("unsupported_protocol", handler.read()["code"]!!.jsonPrimitive.content)
         handler.assertClosed()
     }
+
+    @Test
+    fun `protocol 이 다르면 페어링된 컴퓨터와 덱 앱 업데이트만 주고받는다`() {
+        saved.host = Host(hostId, "작업용 Mac", key)
+        val handler = Handler(usb = false)
+        handler.sendText(helloWithProtocol(5))
+        handler.read()
+        handler.send("handler/auth.json")
+        assertEquals(expected("app/auth.json"), handler.read())
+        handler.encrypt(FrameKeys.of(key, handlerNonce, appNonce))
+        assertEquals(Link.Mismatch("작업용 Mac"), await { it.link is Link.Mismatch }.link)
+
+        handler.send("handler/layout.json")
+        handler.sendText("""{"type":"layout","hash":"모양이 다른 레이아웃"}""")
+        deck.press("browser")
+        handler.send("handler/ping.json")
+        assertEquals("읽지 못하는 것까지 레이아웃은 무시하고, 누름은 보내지 않는다", expected("app/pong.json"), handler.read())
+        assertNull(saved.layout)
+
+        handler.send("handler/app_update.json")
+        assertEquals(needApk(0), handler.read())
+        handler.sendText(apkChunk(0, apk.size))
+        assertEquals(expected("app/app_update_status.json"), handler.read())
+        assertArrayEquals(apk, await { it.updating?.installing == true }.let { installed.single() })
+    }
+
+    @Test
+    fun `덱 앱 업데이트를 나눠 받고 해시가 맞으면 설치한다`() {
+        val handler = pairedOverUsb()
+        handler.send("handler/app_update.json")
+        assertEquals(needApk(0), handler.read())
+        assertEquals(Updating("4.1.0", 0, 22), deck.state.value.updating)
+
+        handler.sendText(apkChunk(0, 10))
+        assertEquals(needApk(10), handler.read())
+        assertEquals(Updating("4.1.0", 10, 22), deck.state.value.updating)
+        handler.sendText(apkChunk(10, apk.size))
+
+        assertEquals(expected("app/app_update_status.json"), handler.read())
+        await { it.updating == Updating("4.1.0", 22, 22, installing = true) }
+        assertArrayEquals(apk, installed.single())
+    }
+
+    @Test
+    fun `덱 앱을 설치하지 못하면 failed 를 보내고, 다시 보내면 받아 둔 파일로 다시 설치한다`() {
+        installError = "덱에 다른 서명 키로 만든 덱 앱이 있어요."
+        val handler = pairedOverUsb()
+        handler.send("handler/app_update.json")
+        handler.read()
+        handler.sendText(apkChunk(0, apk.size))
+        assertEquals(expected("app/app_update_status.json"), handler.read())
+        val failed = handler.read()
+        assertEquals("failed", failed["state"]!!.jsonPrimitive.content)
+        assertEquals(installError, failed["message"]!!.jsonPrimitive.content)
+        await { it.updating == null }
+
+        installError = null
+        handler.send("handler/app_update.json")
+        assertEquals("다시 받지 않는다", expected("app/app_update_status.json"), handler.read())
+        await { it.updating?.installing == true }
+        assertEquals(2, installed.size)
+    }
+
+    @Test
+    fun `받은 덱 앱의 해시가 틀리면 설치하지 않고 failed 를 보낸다`() {
+        val handler = pairedOverUsb()
+        handler.send("handler/app_update.json")
+        handler.read()
+        handler.sendText("""{"type":"chunk","hash":"$apkHash","offset":0,"data":"${b64(ByteArray(apk.size))}"}""")
+
+        assertEquals("failed", handler.read()["state"]!!.jsonPrimitive.content)
+        assertEquals(0L, updates.received(apkHash))
+        assertTrue(installed.isEmpty())
+    }
+
+    @Test
+    fun `덱 앱 업데이트는 끊겼다가 다시 보내면 받은 데부터 잇는다`() {
+        val first = pairedOverUsb()
+        first.send("handler/app_update.json")
+        first.read()
+        first.sendText(apkChunk(0, 10))
+        first.read()
+        first.close()
+        await { it.link == Link.Offline && it.updating == null }
+
+        val second = pairedOverUsb()
+        second.send("handler/app_update.json")
+        assertEquals(needApk(10), second.read())
+    }
+
+    @Test
+    fun `덱 앱 업데이트의 크기나 해시 모양이 틀리면 failed 를 보낸다`() {
+        val handler = pairedOverUsb()
+        handler.sendText("""{"type":"app_update","version":"4.1.0","hash":"$apkHash","size":${(128L shl 20) + 1}}""")
+        assertEquals("failed", handler.read()["state"]!!.jsonPrimitive.content)
+        handler.sendText("""{"type":"app_update","version":"4.1.0","hash":"../x","size":22}""")
+        assertEquals("failed", handler.read()["state"]!!.jsonPrimitive.content)
+    }
+
+    private fun helloWithProtocol(protocol: Int) =
+        JsonObject(expected("handler/hello.json") + ("protocol" to JsonPrimitive(protocol))).toString()
+
+    private fun needApk(offset: Long) = json("""{"type":"need_chunk","hash":"$apkHash","offset":$offset}""".encodeToByteArray())
+
+    private fun apkChunk(from: Int, to: Int) =
+        """{"type":"chunk","hash":"$apkHash","offset":$from,"data":"${b64(apk.copyOfRange(from, to))}"}"""
 
     @Test
     fun `순서에 맞지 않거나 해석할 수 없으면 bad_message 로 끊는다`() {

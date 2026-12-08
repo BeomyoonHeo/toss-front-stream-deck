@@ -16,8 +16,10 @@ func reason(_ error: any Error) -> String {
     case SessionError.authFailed: "덱의 확인 값이 맞지 않음 · 다시 페어링해야 함"
     case SessionError.refused(code: "not_paired", _), SessionError.refused(code: "auth_failed", _):
         "덱이 이 Mac과의 페어링을 모름 · 다시 페어링해야 함"
+    case SessionError.unsupportedProtocol(let version) where version > protocolVersion:
+        "덱 앱이 이 Mac 프로그램보다 새것 · Mac 프로그램을 새로 설치해야 함"
     case SessionError.refused(code: "unsupported_protocol", _), SessionError.unsupportedProtocol:
-        "덱 앱과 앞자리 버전이 다름 · 앞자리를 맞춰 새로 설치해야 함"
+        "덱 앱과 앞자리 버전이 다름 · 덱 앱을 USB로 다시 설치해야 함"
     case SessionError.refused(let code, _): "덱이 거절함 (\(code))"
     case SessionError.badMessage: "덱이 규격에 맞지 않는 메시지를 보냄"
     case TransportError.closed: "덱이 연결을 끊음"

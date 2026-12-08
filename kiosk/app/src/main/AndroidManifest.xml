@@ -5,6 +5,8 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- 컴퓨터가 잠든 동안 화면을 끄고도 연결을 받고, 다시 켜는 데 필요하다 -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- 컴퓨터에서 받은 덱 앱으로 이 앱을 바꾸는 데 필요하다. 기기 소유자는 묻지 않고 설치한다. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <application
         android:name=".DeckApplication"
@@ -38,6 +40,15 @@
                 android:resource="@xml/device_admin" />
             <intent-filter>
                 <action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- 덱 앱이 업데이트되면 새 앱이 덱 화면을 다시 띄운다 -->
+        <receiver
+            android:name=".lockdown.SelfInstaller$Replaced"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
     </application>

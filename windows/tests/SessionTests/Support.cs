@@ -92,6 +92,11 @@ internal static class Examples
         Playing: true, App: "Spotify", Title: "곡 제목", Artist: "아티스트",
         Art: (string?)Fixture.Object("handler/media.json")["session"]!["art"], PositionMs: 63000, DurationMs: 215000);
 
+    /// <summary>handler/app_update.json 의 덱 앱. 내용은 이 문자열의 바이트다.</summary>
+    public static readonly byte[] ExampleAppFile = System.Text.Encoding.UTF8.GetBytes("TF Deck 덱 앱 예제");
+
+    public static readonly DeckApp ExampleApp = new("4.1.0", Fixture.String("handler/app_update.json", "hash"), ExampleAppFile.Length);
+
     /// <summary>handler/pair.json 의 키. 예제의 auth 값이 이 키로 계산돼 있다.</summary>
     public static readonly byte[] ExampleKey = Fixture.Bytes("handler/pair.json", "key");
 

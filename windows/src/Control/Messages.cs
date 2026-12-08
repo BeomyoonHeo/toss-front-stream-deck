@@ -19,6 +19,7 @@ namespace TFDeck.Control;
 [JsonDerivedType(typeof(RenameDeck), "renameDeck")]
 [JsonDerivedType(typeof(SetConnection), "setConnection")]
 [JsonDerivedType(typeof(Probe), "probe")]
+[JsonDerivedType(typeof(UpdateDeckApp), "updateDeckApp")]
 public abstract record ControlRequest
 {
     /// <summary>지금 상태를 받고, 그 뒤로 바뀔 때마다 받는다.</summary>
@@ -56,6 +57,9 @@ public abstract record ControlRequest
 
     /// <summary>이 주소에 덱 앱이 있는지 인사만 해 본다. 응답한 덱은 페어링할 수 있는 덱 목록에 들어간다.</summary>
     public sealed record Probe(string Address) : ControlRequest;
+
+    /// <summary>설치 파일에 든 덱 앱을 연결된 덱에 보내 설치하게 한다.</summary>
+    public sealed record UpdateDeckApp : ControlRequest;
 }
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "type")]
@@ -87,6 +91,8 @@ public abstract record ControlReply
 /// <param name="Discovery">같은 네트워크에서 덱 찾기(mDNS)가 돌고 있는지. 아직 모르면 null</param>
 /// <param name="PrivateNetwork">지금 네트워크가 '개인 네트워크'인지. 공용이면 방화벽이 덱 찾기를 막을 수 있다. 모르면 null</param>
 /// <param name="AgentVersion">떠 있는 에이전트의 버전</param>
+/// <param name="BundledDeckApp">설치 파일에 든 덱 앱의 버전. 넣지 않고 만들었으면 null</param>
+/// <param name="DeckUpdate">연결된 덱에 보낼 수 있는 덱 앱 업데이트. 없으면 null</param>
 public sealed record ControlState(
     Profile Profile,
     Link Link,
@@ -104,7 +110,9 @@ public sealed record ControlState(
     string? Network = null,
     bool? Discovery = null,
     bool? PrivateNetwork = null,
-    string? AgentVersion = null)
+    string? AgentVersion = null,
+    string? BundledDeckApp = null,
+    DeckUpdate? DeckUpdate = null)
 {
     public ValueList<NearbyDeck> Decks { get; init; } = Decks ?? ValueList<NearbyDeck>.Empty;
     public Readings Readings { get; init; } = Readings ?? new Readings();
@@ -129,6 +137,31 @@ public sealed record ConnectionInfo(
     DateTimeOffset? Until = null,
     int? RttMs = null,
     string? AppVersion = null);
+
+/// <summary>덱 앱 업데이트</summary>
+/// <param name="Version">보낼 덱 앱의 버전</param>
+/// <param name="Required">덱 앱의 통신 규격이 이 PC 와 달라, 올리기 전에는 덱을 쓸 수 없다</param>
+public sealed record DeckUpdate(string Version, DeckUpdateStep Step, bool Required);
+
+[JsonPolymorphic(TypeDiscriminatorPropertyName = "type")]
+[JsonDerivedType(typeof(Ready), "ready")]
+[JsonDerivedType(typeof(Sending), "sending")]
+[JsonDerivedType(typeof(Installing), "installing")]
+[JsonDerivedType(typeof(Failed), "failed")]
+public abstract record DeckUpdateStep
+{
+    /// <summary>보낼 수 있다</summary>
+    public sealed record Ready : DeckUpdateStep;
+
+    /// <summary>덱이 받는 중. Progress 는 0~1</summary>
+    public sealed record Sending(double Progress) : DeckUpdateStep;
+
+    /// <summary>덱이 다 받아 설치하는 중. 설치되면 덱 앱이 다시 시작돼 다시 연결된다.</summary>
+    public sealed record Installing : DeckUpdateStep;
+
+    /// <summary>사람에게 보여 줄 문장</summary>
+    public sealed record Failed(string Message) : DeckUpdateStep;
+}
 
 /// <summary>연결 기록 한 줄</summary>
 public sealed record LinkEvent(DateTimeOffset Time, LinkEventKind Kind, string Title, string Detail = "");

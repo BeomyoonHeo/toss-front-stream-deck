@@ -41,6 +41,7 @@ SIGN_IDENTITY=<40자리 값> scripts/release.sh deck mac windows --publish   # �
 - 올릴 대상만 적습니다. 대상마다 `VERSION` 을 먼저 올리고 커밋합니다. 같은 버전의 태그가 있으면 멈춥니다.
 - 커밋하지 않은 변경은 들어가지 않습니다. 지금 커밋을 임시 폴더에 꺼내 빌드합니다. 올릴 때는 그 커밋이 GitHub 의 `main` 에 있어야 합니다.
 - 대상마다 Release 가 하나씩 생깁니다(제목 `덱 앱 4.0.0`, `Mac 4.0.0`, `Windows 4.0.0`). `python tf.py kiosk` 는 `deck-v` 태그의 가장 최근 Release 에서 APK 를 받습니다. 한 줄 설치(`install.sh`·`install.ps1`)도 같은 태그 앞머리와 파일 이름(`TFDeck.apk`·`TFDeck.dmg`·`TFDeckSetup.exe`)으로 찾으므로, 바꾸면 두 스크립트도 고칩니다.
+- `mac`·`windows` 만 적어도 덱 앱을 먼저 빌드해 Mac·Windows 설치 파일에 넣습니다. 설정 앱의 [덱 앱 업데이트](pc.md#deck-update)가 이것을 덱에 보내므로, 덱 앱도 같이 올릴 때는 `deck` 과 PC 프로그램을 같은 커밋에서 함께 냅니다.
 - 덱 앱 글꼴은 모두 SIL Open Font License 1.1 입니다. 저작권 줄과 라이선스 전문을 `kiosk/app/src/main/assets/FONT-LICENSES.txt` 에 두고, 덱 앱·Mac·Windows 프로그램에 함께 넣습니다. 글꼴을 더하면 이 파일에도 적습니다. 빠뜨리면 덱 앱 시험이 실패합니다.
 
 <a id="deck-signing"></a>
@@ -73,6 +74,8 @@ open ~/Applications/TFDeck.app
 SIGN_IDENTITY=<40자리 값> scripts/bundle.sh --dmg   # 설치하지 않고 설치 파일 dist/TFDeck.dmg 를 만듭니다
 ```
 
+`DECK_APK=<APK 경로>` 를 앞에 붙이면 그 덱 앱을 앱의 `Contents/Resources/DeckApp` 에 넣습니다(버전은 `kiosk/VERSION`). 넣지 않으면 덱 앱 업데이트가 나오지 않습니다. `scripts/release.sh` 는 늘 넣습니다.
+
 직접 빌드한 앱(`~/Applications`)과 설치 파일로 넣은 앱(`/Applications`)은 같은 백그라운드 프로그램을 쓰므로 하나만 둡니다.
 
 ### Windows
@@ -83,6 +86,8 @@ SIGN_IDENTITY=<40자리 값> scripts/bundle.sh --dmg   # 설치하지 않고 설
 cd C:\tfdeck
 dotnet publish windows\src\Setup -c Release      # dist\TFDeckSetup.exe 를 만듭니다 (약 75 MB, .NET 런타임 포함)
 ```
+
+`-p:DeckApk=<APK 경로>` 를 더하면 그 덱 앱을 설치 폴더의 `DeckApp` 에 넣습니다(버전은 `kiosk/VERSION`). 넣지 않으면 덱 앱 업데이트가 나오지 않습니다. `scripts/release.sh` 는 늘 넣습니다.
 
 개발 중에는 설치 파일 없이 바로 빌드해 설치할 수도 있습니다. **관리자 권한이 아닌** PowerShell 에서 `powershell -ExecutionPolicy Bypass -File windows\scripts\install.ps1` 을 실행합니다.
 
@@ -98,10 +103,10 @@ cd C:\tfdeck\builder
 - Mac 프로그램은 `cd macos; swift test` 로 시험합니다.
 - 한 줄 설치는 `TFDECK_RELEASES` 에 releases API 대신 읽을 주소(가짜 목록, Mac 은 `file://` 도 됨)를 주면 그 목록으로 설치합니다.
 - Windows 프로그램은 `cd windows; dotnet test tests\Tests.csproj` 로 시험합니다. .NET 9 SDK 가 있는 Mac 에서도 돕니다. Windows 전용인 `WinSystem`·설정 앱·백그라운드 프로그램은 Mac 에서 빌드만 됩니다.
-- Mac 백그라운드 프로그램만 터미널에서 띄울 수 있습니다: `swift run TFDeckAgent --pair`(터미널에서 페어링), `--idle 파일 --idle-after 초`, `--idle off`. 앱으로 설치한 것이 떠 있으면 설정(⌘,) → 일반에서 먼저 끕니다. 이렇게 띄우면 곡 정보 도구가 없어 음악 위젯에 곡 정보가 나오지 않습니다.
+- Mac 백그라운드 프로그램만 터미널에서 띄울 수 있습니다: `swift run TFDeckAgent --pair`(터미널에서 페어링), `--idle 파일 --idle-after 초`, `--idle off`, `--update-deck`(연결되면 덱 앱 업데이트를 누른 것처럼 보냄). `--update-deck` 은 앱 안의 `Contents/MacOS/TFDeckAgent` 를 직접 띄워야 그 앱에 든 덱 앱을 찾습니다. 앱으로 설치한 것이 떠 있으면 설정(⌘,) → 일반에서 먼저 끕니다. 이렇게 띄우면 곡 정보 도구가 없어 음악 위젯에 곡 정보가 나오지 않습니다.
 - Mac 설정 앱을 `TFDECK_SNAPSHOT=/tmp/창.png ~/Applications/TFDeck.app/Contents/MacOS/TFDeck` 로 띄우면 4초 뒤 떠 있는 창을 그림으로 남깁니다(화면 녹화 권한 없이 확인할 때). `TFDECK_SNAPSHOT_OPEN=popover`·`picker`·`idle` 을 더하면 키 정보 창, 빈칸 고르기 창, 대기 화면 탭을 연 채로 남깁니다. `settings-general`·`settings-connection`·`settings-diagnostics` 는 설정 창의 그 탭을, `onboarding-0`부터 `onboarding-4` 는 처음 설정 안내의 그 단계를, `help-글이름`(예: `help-p-notfound`) 은 도움말의 그 글을 엽니다. `TFDECK_SNAPSHOT_AFTER=초` 로 기다리는 시간을 바꿉니다.
 - Windows 설치 파일 `TFDeckSetup.exe` 는 .NET Framework 4.8(Windows 10·11 에 들어 있음)로 만든 작은 프로그램 뒤에, 런타임째 내보낸 설정 앱과 백그라운드 프로그램을 zip 으로 붙인 것입니다. 설치 폴더의 `Uninstall.exe` 는 zip 을 뺀 같은 프로그램이고, 붙은 것이 없으면 제거 프로그램으로 돕니다.
-- Windows 백그라운드 프로그램은 `TFDeckAgent.exe` 로 띄우면 지키는 프로세스가 일하는 프로세스(`--work`)를 띄우고, 죽으면 다시 띄웁니다. 환경 변수 `TFDECK_DECK=주소:포트`(mDNS 대신 그 주소), `TFDECK_STORE=폴더`, 인자 `--idle 파일|off`·`--idle-after 초` 는 Mac 과 같습니다. 터미널 페어링(`--pair`)은 없습니다.
+- Windows 백그라운드 프로그램은 `TFDeckAgent.exe` 로 띄우면 지키는 프로세스가 일하는 프로세스(`--work`)를 띄우고, 죽으면 다시 띄웁니다. 환경 변수 `TFDECK_DECK=주소:포트`(mDNS 대신 그 주소), `TFDECK_STORE=폴더`, 인자 `--idle 파일|off`·`--idle-after 초`·`--update-deck` 은 Mac 과 같습니다. 터미널 페어링(`--pair`)은 없습니다.
 - Windows 설정 앱도 `$env:TFDECK_SNAPSHOT="$env:TEMP\창.png"; & "$env:LOCALAPPDATA\Programs\TFDeck\TFDeck.exe"` 로 띄우면 같은 방식으로 창을 그림으로 남깁니다. `TFDECK_SNAPSHOT_OPEN` 값도 Mac 과 같습니다. 끝나도 저절로 닫히지 않습니다.
 - 키 배치 규칙은 `protocol/tools/arrange.py` 가 기준입니다. 이것으로 만든 `protocol/fixtures/arrange.json` 으로 덱 앱과 Mac 프로그램을 같이 시험합니다.
 - 프레임 암호화도 같은 방식입니다. `protocol/tools/encryption.py`(`pip install cryptography` 필요)로 만든 `protocol/fixtures/encryption.json` 으로 두 쪽을 시험합니다.

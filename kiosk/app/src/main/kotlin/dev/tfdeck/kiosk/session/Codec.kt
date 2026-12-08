@@ -36,6 +36,7 @@ import kotlinx.serialization.json.put
 
 const val MAX_FRAME = 1 shl 20
 const val MAX_IDLE_FILE = 64L shl 20
+const val MAX_APP_FILE = 128L shl 20
 
 /** 해석할 수 없는 메시지 */
 class BadMessage(message: String) : Exception(message)
@@ -89,6 +90,7 @@ object Codec {
                 o["key"].primitive()?.booleanOrNull ?: false, o.needBytes("data"),
             )
             "power" -> Power(o.need("screen_on") { it.booleanOrNull })
+            "app_update" -> AppUpdate(o.needString("version"), o.needString("hash"), o.need("size") { it.longOrNull })
             "ping" -> Ping
             "error" -> ErrorMsg(o.string("code") ?: "", o.string("message") ?: "")
             else -> null
@@ -122,6 +124,7 @@ object Codec {
             is Editing -> { put("type", "editing"); put("active", message.active) }
             is Rotate -> { put("type", "rotate"); put("rotation", message.rotation) }
             is Volume -> { put("type", "volume"); put("level", message.level) }
+            is AppUpdateStatus -> { put("type", "app_update_status"); put("state", message.state); message.message?.let { put("message", it) } }
             is Edit -> {
                 put("type", "edit")
                 put("base", message.base)

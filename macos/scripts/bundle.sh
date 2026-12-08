@@ -4,6 +4,9 @@
 #   SIGN_IDENTITY=<인증서 SHA-1 또는 이름> scripts/bundle.sh          설치
 #   SIGN_IDENTITY=<인증서 SHA-1 또는 이름> scripts/bundle.sh --dmg    설치하지 않고 저장소의 dist/TFDeck.dmg 를 만든다
 #
+# DECK_APK=<덱 앱 APK> 를 주면 앱 안에 넣는다. 설정 앱의 덱 앱 업데이트가 이것을 덱에 보낸다.
+# 버전은 kiosk/VERSION 으로 적으므로 같은 커밋에서 만든 release APK 를 준다. scripts/release.sh 는 늘 넣는다.
+#
 # 인증서는 `security find-identity -v -p codesigning` 의 Apple Development 인증서 중 하나다.
 # 매번 같은 인증서로 서명해야 macOS 가 로컬 네트워크 권한과 로그인 항목을 같은 앱으로 기억한다.
 # 처음 한 번은 곡 정보 어댑터(mediaremote-adapter)를 받아 빌드하므로 git, cmake, ninja 가 필요하다.
@@ -48,6 +51,12 @@ cp -R "$ADAPTER/build/MediaRemoteAdapter.framework" "$APP/Contents/Resources/Med
 cp ../kiosk/app/src/main/assets/themes.json "$APP/Contents/Resources/"
 cp ../kiosk/app/src/main/res/font/*.ttf "$APP/Contents/Resources/Fonts/"
 cp ../kiosk/app/src/main/assets/FONT-LICENSES.txt "$APP/Contents/Resources/Fonts/"
+if [ -n "${DECK_APK:-}" ]; then
+    mkdir -p "$APP/Contents/Resources/DeckApp"
+    cp "$DECK_APK" "$APP/Contents/Resources/DeckApp/TFDeck.apk"
+    tr -d '[:space:]' < ../kiosk/VERSION > "$APP/Contents/Resources/DeckApp/VERSION"
+    echo "덱 앱 $(cat "$APP/Contents/Resources/DeckApp/VERSION") 을 넣었습니다"
+fi
 
 echo "서명합니다"
 # 안쪽부터 서명한다

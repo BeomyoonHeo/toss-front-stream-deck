@@ -35,6 +35,7 @@ public sealed class StatusButton : Grid
         title.Text = editor.Unreachable is not null ? "백그라운드 꺼짐"
             : editor.Reconnecting ? "다시 연결하는 중"
             : state?.Pairing is not null ? "페어링 중"
+            : state?.DeckUpdate?.Required == true ? "덱 앱 업데이트 필요"
             : state?.Link switch
             {
                 Link.Connected => "덱 연결됨",
@@ -43,7 +44,7 @@ public sealed class StatusButton : Grid
                 _ => "연결하는 중",
             };
         dot.Res(Shape.FillProperty, editor.Unreachable is not null ? "SystemFillColorCriticalBrush"
-            : editor.Reconnecting ? "SystemFillColorCautionBrush"
+            : editor.Reconnecting || state?.DeckUpdate?.Required == true ? "SystemFillColorCautionBrush"
             : state?.Link switch
             {
                 Link.Connected => "SystemFillColorSuccessBrush",
@@ -77,7 +78,7 @@ internal sealed class StatusPopover : Stack
     private void Render()
     {
         var state = editor.State;
-        var next = $"{editor.Unreachable}|{state is null}|{state?.Pairing is null}|{state?.Link}";
+        var next = $"{editor.Unreachable}|{state is null}|{state?.Pairing is null}|{state?.Link}|{state?.DeckUpdate}|{state?.Connection?.AppVersion}";
         if (next == shown) return;
         shown = next;
         Children.Clear();
@@ -93,14 +94,21 @@ internal sealed class StatusPopover : Stack
         {
             switch (state?.Link)
             {
+                case Link.Connected connected when state.DeckUpdate?.Required == true:
+                    Add(Heading("덱 앱을 업데이트해야 해요"), Caption($"{connected.Deck}의 덱 앱이 이 PC 프로그램보다 옛것이라 키가 동작하지 않아요."));
+                    Update(state);
+                    Paired();
+                    break;
                 case Link.Connected connected:
                     Add(Heading("덱이 Wi-Fi로 연결돼 있어요"), Caption($"{connected.Deck} · 여기서 바꾼 내용은 바로 덱에 보여요. 저장 버튼은 따로 없어요."));
+                    Update(state);
                     Paired();
                     break;
                 case Link.Searching searching:
                     Add(Heading("덱을 찾고 있어요"),
-                        Caption($"{searching.Deck}이 켜져 있고 이 PC와 같은 Wi-Fi에 있으면 저절로 다시 연결돼요. 그동안 바꾼 내용은 저장해 두었다가 연결되면 보내요."),
-                        NotFound());
+                        Caption($"{searching.Deck}이 켜져 있고 이 PC와 같은 Wi-Fi에 있으면 저절로 다시 연결돼요. 그동안 바꾼 내용은 저장해 두었다가 연결되면 보내요."));
+                    Update(state);
+                    Add(NotFound());
                     Paired();
                     break;
                 case Link.NotPaired:
@@ -119,6 +127,11 @@ internal sealed class StatusPopover : Stack
                 App.OpenSettings(SettingsTab.Connection);
             }));
         }
+    }
+
+    private void Update(ControlState state)
+    {
+        if (state.DeckUpdate is { } update) Add(Ui.Divider(), DeckUpdateView.Build(update, state.Connection?.AppVersion));
     }
 
     private void Paired()
@@ -242,4 +255,36 @@ public sealed class PairPicker : Stack
     {
         foreach (var element in elements) Children.Add(element);
     }
+}
+
+/// <summary>덱 앱 업데이트. 설정의 연결 탭과 명령 막대의 연결 정보에 같은 것을 보인다.</summary>
+internal static class DeckUpdateView
+{
+    /// <param name="current">지금 덱에 있는 덱 앱 버전. 알리지 않는 옛 덱 앱이면 null</param>
+    public static UIElement Build(DeckUpdate update, string? current) => update.Step switch
+    {
+        DeckUpdateStep.Sending(var progress) => Ui.VStack(6,
+            Ui.Note($"덱에 보내는 중 · {(int)(progress * 100)}%").With(t => Typography.SetNumeralAlignment(t, FontNumeralAlignment.Tabular)),
+            new ProgressBar { Minimum = 0, Maximum = 1, Value = progress }),
+        DeckUpdateStep.Installing => Ui.Row(8,
+            Ui.Auto(new Spinner(14).With(s => s.VerticalAlignment = VerticalAlignment.Top)),
+            Ui.Fill(Ui.Para("덱이 설치하고 있어요. 덱 앱이 다시 시작되면 저절로 다시 연결돼요.", 13))),
+        DeckUpdateStep.Failed(var message) => Ui.Row(12,
+            Ui.Fill(Guide.Warning(message)),
+            Ui.Auto(Send("다시 보내기"))),
+        _ => Ui.Row(12,
+            Ui.Fill(Ui.Para(update.Required
+                ? $"덱 앱을 {update.Version}으로 올리면 다시 쓸 수 있어요."
+                : $"덱 앱 {update.Version}이 있어요. 지금 덱은 {current ?? "4.0.0"}이에요.", 13)),
+            Ui.Auto(Send("덱 앱 업데이트"))),
+    };
+
+    private static Button Send(string title) => Ui.Button(title, async () =>
+    {
+        if (await App.Editor.SendAsync(new ControlRequest.UpdateDeckApp()) is ControlReply.Failed failed) App.Editor.Show(failed.Message, undoable: false);
+    }).With(b =>
+    {
+        b.ToolTip = "이 PC 프로그램에 든 덱 앱을 Wi-Fi로 덱에 보내 설치해요";
+        b.VerticalAlignment = VerticalAlignment.Top;
+    });
 }

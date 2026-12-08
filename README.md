@@ -68,13 +68,15 @@ Windows PowerShell:
 irm https://raw.githubusercontent.com/BeomyoonHeo/toss-front-stream-deck/main/install.ps1 | iex
 ```
 
+그 뒤 새 버전은 PC 프로그램만 새로 설치하고, 설정 앱의 [덱 앱 업데이트](docs/pc.md#deck-update)로 덱 앱을 Wi-Fi 로 올립니다.
+
 ## 문서
 
 | 문서 | 내용 |
 |---|---|
 | [설치 안내](docs/install.md) | PC 준비, 기기 연결, 세대별 백업·설치·되돌리기, 덱 앱 설치 |
-| [덱 사용법](docs/deck.md) | 덱 메뉴, 화면 방향, 화면 미러링, 볼륨 위젯, 키 옮기기, 대기 화면 |
-| [PC 와 연결](docs/pc.md) | Mac·Windows 프로그램 설치, 페어링, 키 배치·테마·위젯, 설정 |
+| [덱 사용법](docs/deck.md) | 덱 메뉴, 화면 방향, 화면 미러링, 볼륨 위젯, 키 옮기기, 대기 화면, 덱 앱 업데이트 |
+| [PC 와 연결](docs/pc.md) | Mac·Windows 프로그램 설치, 덱 앱 업데이트, 페어링, 키 배치·테마·위젯, 설정 |
 | [문제 해결](docs/troubleshooting.md) | 오류 문구별 대응, 순정으로 되돌리기, USB 진단 |
 | [확인한 범위](docs/tested.md) | 실기에서 확인한 것과 확인하지 않은 것 |
 | [개발자용](docs/development.md) | 폴더 구성, 버전, 배포, 빌드, 시험 |

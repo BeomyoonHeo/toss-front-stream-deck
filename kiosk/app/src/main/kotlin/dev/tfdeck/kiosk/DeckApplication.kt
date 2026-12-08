@@ -9,10 +9,12 @@ import dev.tfdeck.kiosk.deck.Deck
 import dev.tfdeck.kiosk.deck.IdleFiles
 import dev.tfdeck.kiosk.deck.Mirror
 import dev.tfdeck.kiosk.lockdown.ScreenPower
+import dev.tfdeck.kiosk.lockdown.SelfInstaller
 import dev.tfdeck.kiosk.session.Screen
 import dev.tfdeck.kiosk.session.Session
 import dev.tfdeck.kiosk.session.ThemeInfo
 import dev.tfdeck.kiosk.store.FileStore
+import dev.tfdeck.kiosk.store.UpdateStore
 import dev.tfdeck.kiosk.transport.advertise
 import dev.tfdeck.kiosk.transport.listen
 import dev.tfdeck.kiosk.transport.serviceName
@@ -23,6 +25,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import java.io.File
 
 /** 레이어를 만들어 서로 잇는 곳. 화면이 꺼져 있어도 연결은 여기서 유지된다. */
 class DeckApplication : Application() {
@@ -55,6 +58,7 @@ class DeckApplication : Application() {
         val session = Session(
             deck, store, store, store, screen, themes.map { ThemeInfo(it.id, it.name) }, mirror,
             setScreenOn = ScreenPower(this)::set, appVersion = packageManager.getPackageInfo(packageName, 0).versionName,
+            updates = UpdateStore(File(filesDir, "update")), install = SelfInstaller(this)::install,
         )
         scope.launch { listen { session.serve(it) } }
         name = serviceName(store.deviceId)

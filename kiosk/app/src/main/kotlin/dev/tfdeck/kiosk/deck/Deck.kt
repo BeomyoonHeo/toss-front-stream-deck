@@ -65,11 +65,15 @@ class Deck(initial: Layout? = null, private val now: () -> Long = System::curren
 
     fun connected(hostName: String, usb: Boolean) = _state.update { it.copy(link = Link.Online(hostName, usb)) }
 
-    /** 끊기면 받은 상태와 아직 못 보낸 입력을 버린다. 편집도 버린다. 레이아웃은 남는다. */
+    fun mismatched(hostName: String) = _state.update { it.copy(link = Link.Mismatch(hostName)) }
+
+    fun updating(updating: Updating?) = _state.update { it.copy(updating = updating) }
+
+    /** 끊기면 받은 상태와 아직 못 보낸 입력을 버린다. 편집과 받던 덱 앱 업데이트도 버린다. 레이아웃은 남는다. */
     fun disconnected() {
         while (_events.tryReceive().isSuccess) Unit
         _state.update {
-            it.copy(link = Link.Offline, overlays = emptyMap(), media = null, stats = emptyList(), draft = null, sent = null, page = it.page.coerceIn(0, lastPage(it.layout?.pages)))
+            it.copy(link = Link.Offline, overlays = emptyMap(), media = null, stats = emptyList(), draft = null, sent = null, updating = null, page = it.page.coerceIn(0, lastPage(it.layout?.pages)))
         }
     }
 

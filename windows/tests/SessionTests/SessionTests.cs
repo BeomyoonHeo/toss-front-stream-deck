@@ -710,3 +710,112 @@ public class Mirroring
         await flow.Soon();
     }
 }
+
+/// <summary>덱 앱 업데이트</summary>
+public class AppUpdates
+{
+    /// <summary>덱 앱 조각을 꺼내 주고, 덱이 알려 온 것을 모은다</summary>
+    private static (Handlers, ChannelReader<UpdateProgress>) Updates()
+    {
+        var progress = Channel.CreateUnbounded<UpdateProgress>();
+        return (new Handlers
+        {
+            AppChunk = (offset, length) => ExampleAppFile.Skip(offset).Take(length).ToArray(),
+            Updating = p => progress.Writer.TryWrite(p),
+        }, progress.Reader);
+    }
+
+    private static JsonObject NeedApp(int offset) => new() { ["type"] = "need_chunk", ["hash"] = ExampleApp.Hash, ["offset"] = offset };
+
+    [Fact(DisplayName = "덱 앱을 보내고 need_chunk 에 조각으로 답하며, 덱이 알려 온 것을 넘긴다")]
+    public async Task SendsApp()
+    {
+        var (handlers, progress) = Updates();
+        var (deck, push, flow) = await Flows.Connected(handlers);
+        using var closing = deck;
+
+        push.TryWrite(new Outbound.AppUpdateOut(ExampleApp));
+        await deck.Expect("handler/app_update.json");
+        await deck.Send(NeedApp(0));
+        var whole = await deck.Receive();
+        Assert.Equal((ExampleApp.Hash, 0), ((string?)whole["hash"], (int)whole["offset"]!));
+        Assert.Equal(ExampleAppFile, Convert.FromBase64String((string)whole["data"]!));
+        Assert.Equal<UpdateProgress>(new UpdateProgress.Received(0), await progress.ReadAsync().Soon());
+
+        await deck.Send("app/app_update_failed.json");
+        Assert.Equal<UpdateProgress>(new UpdateProgress.Failed("덱 앱을 설치하지 못했어요"), await progress.ReadAsync().Soon());
+        await deck.Send("app/app_update_status.json");
+        Assert.Equal<UpdateProgress>(new UpdateProgress.Installing(), await progress.ReadAsync().Soon());
+
+        push.Complete();
+        await flow.Soon();
+    }
+
+    [Fact(DisplayName = "통신 규격이 다른 덱은 greet 에서 거절하지 않고, 부른 쪽이 refuse 하면 unsupported_protocol 이다")]
+    public async Task RefuseOther()
+    {
+        var (session, deck) = await Connect();
+        using var closing = deck;
+        var flow = Task.Run(async () =>
+        {
+            var greeting = await session.GreetAsync(otherProtocol: true);
+            Assert.True(greeting.OtherProtocol);
+            throw await session.RefuseAsync(greeting);
+        });
+        await deck.Expect("handler/hello.json");
+        var hello = Fixture.Object("app/hello.json");
+        hello["protocol"] = 5;
+        await deck.Send(hello);
+        Assert.Equal("unsupported_protocol", (string?)(await deck.Receive())["code"]);
+        var e = await Assert.ThrowsAsync<SessionException>(() => flow.Soon());
+        Assert.Equal((SessionError.UnsupportedProtocol, 5), (e.Error, e.Version));
+    }
+
+    [Fact(DisplayName = "통신 규격이 다른 덱과는 화면을 보내지 않고 덱 앱을 올리는 메시지만 주고받는다")]
+    public async Task UpdateOnly()
+    {
+        var (session, deck) = await Connect();
+        using var closing = deck;
+        var (handlers, progress) = Updates();
+        var presses = Channel.CreateUnbounded<string>();
+        handlers.Pressed = id => presses.Writer.TryWrite(id);
+        var outbound = Channel.CreateUnbounded<Outbound>();
+        var flow = Task.Run(async () =>
+        {
+            var greeting = await session.GreetAsync(otherProtocol: true);
+            await session.AuthenticateAsync(greeting, ExampleKey);
+            await session.RunAsync(greeting, true, new Content(ExampleLayout, [ExampleUpdate], null), outbound.Reader, handlers);
+        });
+        await deck.Expect("handler/hello.json");
+        var hello = Fixture.Object("app/hello.json");
+        hello["protocol"] = 3;
+        hello.Remove("screen");
+        await deck.Send(hello);
+        await deck.Expect("handler/auth.json");
+        await deck.Send("app/auth.json");
+        deck.Encrypt();
+
+        // 화면 상태와 layout 은 보내지 않고, 다른 메시지도 보내지 않는다
+        outbound.Writer.TryWrite(new Outbound.MediaOut(null));
+        outbound.Writer.TryWrite(new Outbound.PowerOut(false));
+        outbound.Writer.TryWrite(new Outbound.AppUpdateOut(ExampleApp));
+        await deck.Expect("handler/app_update.json");
+
+        // 누름과 읽을 수 없는 메시지는 무시한다
+        await deck.Send("app/press.json");
+        await deck.Send(new JsonObject { ["type"] = "press" });
+        await deck.Send(new JsonObject { ["type"] = "need_chunk", ["hash"] = ExampleLayout.Idle!.File!.Hash, ["offset"] = 0 });
+        await deck.Send(NeedApp(8));
+        var rest = await deck.Receive();
+        Assert.Equal(8, (int)rest["offset"]!);
+        Assert.Equal(ExampleAppFile.Skip(8).ToArray(), Convert.FromBase64String((string)rest["data"]!));
+        Assert.Equal<UpdateProgress>(new UpdateProgress.Received(8), await progress.ReadAsync().Soon());
+
+        await deck.Send("app/app_update_status.json");
+        Assert.Equal<UpdateProgress>(new UpdateProgress.Installing(), await progress.ReadAsync().Soon());
+        Assert.False(presses.Reader.TryRead(out _));
+
+        outbound.Writer.Complete();
+        await flow.Soon();
+    }
+}

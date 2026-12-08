@@ -32,6 +32,8 @@ public enum ControlRequest: Codable, Equatable, Sendable {
     case setConnection(ConnectionSettings)
     /// 이 주소에 덱 앱이 있는지 인사만 해 본다. 응답한 덱은 페어링할 수 있는 덱 목록에 들어간다.
     case probe(address: String)
+    /// 이 Mac 프로그램에 든 덱 앱을 연결된 덱에 보내 설치하게 한다.
+    case updateDeckApp
 }
 
 public enum ControlReply: Codable, Equatable, Sendable {
@@ -70,11 +72,16 @@ public struct ControlState: Codable, Equatable, Sendable {
     public var localNetwork: Bool?
     /// 떠 있는 에이전트의 버전. 앱으로 묶지 않고 띄웠으면 nil
     public var agentVersion: String?
+    /// 이 Mac 프로그램에 든 덱 앱의 버전. 넣지 않고 만들었으면 nil
+    public var bundledDeckApp: String?
+    /// 덱 앱 업데이트. 이 Mac 프로그램에 든 덱 앱이 연결된 덱의 것보다 새것일 때만 있다.
+    public var deckUpdate: DeckUpdate?
 
     public init(profile: Profile, link: Link, decks: [NearbyDeck] = [], readings: Readings = Readings(), media: MediaInfo? = nil,
                 artwork: Data? = nil, pairing: PairingStep? = nil, preparingIdle: Bool = false, idlePath: String? = nil,
                 settings: ConnectionSettings = ConnectionSettings(), connection: ConnectionInfo? = nil, pairedAt: Date? = nil,
-                events: [LinkEvent] = [], network: String? = nil, localNetwork: Bool? = nil, agentVersion: String? = nil) {
+                events: [LinkEvent] = [], network: String? = nil, localNetwork: Bool? = nil, agentVersion: String? = nil,
+                bundledDeckApp: String? = nil, deckUpdate: DeckUpdate? = nil) {
         self.profile = profile
         self.link = link
         self.decks = decks
@@ -91,6 +98,34 @@ public struct ControlState: Codable, Equatable, Sendable {
         self.network = network
         self.localNetwork = localNetwork
         self.agentVersion = agentVersion
+        self.bundledDeckApp = bundledDeckApp
+        self.deckUpdate = deckUpdate
+    }
+}
+
+/// 덱 앱 업데이트
+public struct DeckUpdate: Codable, Equatable, Sendable {
+    public enum Step: Codable, Equatable, Sendable {
+        /// 보낼 수 있다. 사람이 누르기를 기다린다.
+        case ready
+        /// 덱이 받는 중. 받은 정도(0...1)
+        case sending(Double)
+        /// 덱이 설치하는 중. 설치되면 덱 앱이 다시 시작되고 저절로 다시 연결된다.
+        case installing
+        /// 받거나 설치하지 못했다. 사람이 읽을 까닭이다. 다시 보낼 수 있다.
+        case failed(String)
+    }
+
+    /// 보낼 덱 앱의 버전
+    public var version: String
+    public var step: Step
+    /// 덱 앱이 옛것이라 통신 규격이 다르다. 덱 앱을 올리기 전에는 덱을 쓸 수 없다.
+    public var required: Bool
+
+    public init(version: String, step: Step = .ready, required: Bool) {
+        self.version = version
+        self.step = step
+        self.required = required
     }
 }
 

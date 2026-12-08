@@ -17,6 +17,7 @@ namespace TFDeck.Agent;
 // 개발용 인자 (일하는 쪽에 그대로 넘긴다)
 //   --idle <파일|off>             대기 화면을 사진·GIF·동영상으로 바꾸거나 끈다
 //   --idle-after <초>             대기 화면까지 기다리는 시간 (10 이상)
+//   --update-deck                 연결되면 설치 폴더의 덱 앱을 덱에 보낸다 (설정 앱의 덱 앱 업데이트와 같음)
 internal static class Program
 {
     [STAThread]
@@ -128,6 +129,7 @@ internal static class Program
         thread.InvokeAsync(async () =>
         {
             agent.Start();
+            agent.UpdateDeckOnConnect = args.Contains("--update-deck");
             var idleSource = Argument(args, "--idle");
             var idleAfter = int.TryParse(Argument(args, "--idle-after"), out var seconds) ? seconds : (int?)null;
             if (idleSource is not null || idleAfter is not null)
