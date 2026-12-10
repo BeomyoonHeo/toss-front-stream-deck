@@ -4,7 +4,7 @@
 #
 #   curl -fsSL https://raw.githubusercontent.com/BeomyoonHeo/toss-front-stream-deck/main/install.sh | bash
 #
-# 덱에는 LineageOS 가 설치돼 있어야 한다(OS 설치는 builder/tf.py). adb 가 없으면 Google 의 platform-tools 를 받는다.
+# 덱에는 LineageOS 가 설치돼 있어야 한다(OS 설치는 설치 도구 tf, builder/native/Tf). adb 가 없으면 Google 의 platform-tools 를 받는다.
 # 시험할 때는 TFDECK_RELEASES 에 releases API 대신 읽을 주소(file:// 도 된다)를 준다.
 set -euo pipefail
 

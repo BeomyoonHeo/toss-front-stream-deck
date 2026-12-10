@@ -21,7 +21,7 @@
     <text x="76" y="146">PC 와 기기를 USB 로 잇고</text>
     <text x="76" y="174">백업한 뒤 LineageOS 설치</text>
     <rect x="70" y="192" width="288" height="32" rx="8" fill="#fff" stroke="#111" stroke-width="3"/>
-    <text x="82" y="214" font-family="Menlo,Consolas,monospace" font-size="16">python tf.py gen1 install</text>
+    <text x="82" y="214" font-family="Menlo,Consolas,monospace" font-size="16">.\tf.exe gen1 install</text>
 
     <line x1="392" y1="140" x2="432" y2="140" stroke="#111" stroke-width="6" marker-end="url(#head)"/>
 

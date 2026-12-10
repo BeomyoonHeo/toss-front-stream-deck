@@ -1,0 +1,66 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- 설치 도구. 운영체제마다 실행 파일 하나(tf.exe, tf)로 내보내서 PC 에 Python·.NET 이 없어도 돈다.
+       내보내기: dotnet publish builder/native/Tf -r win-x64|osx-arm64|osx-x64 -o <폴더>
+       (-o builder 로 내보내면 저장소의 builder/backups 등을 그대로 쓴다. 그래서 이 폴더 이름은 tf 와 겹치지 않게 둔다) -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net9.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <AssemblyName>tf</AssemblyName>
+    <RootNamespace>Tf</RootNamespace>
+    <!-- 버전은 builder/VERSION 한 곳에 적는다 -->
+    <Version>$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)../../VERSION').Trim())</Version>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <SatelliteResourceLanguages>ko</SatelliteResourceLanguages>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' != ''">
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <PublishTrimmed>true</PublishTrimmed>
+    <DebugType>none</DebugType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Tf.Tests" />
+    <!-- 1·1.5세대 boot·vendor 에 넣는 fstab. 실행 파일에 넣어 두고 build 때 꺼내 쓴다. -->
+    <EmbeddedResource Include="../../patches/fstab.rk30board" LogicalName="fstab.rk30board" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- GSI 압축 풀기(xz, 7z). MIT (THIRD-PARTY-NOTICES.txt) -->
+    <PackageReference Include="SharpCompress" Version="0.50.12" />
+  </ItemGroup>
+
+  <!-- libusb: pip 의 libusb-package(전에 Python 도구가 쓰던 것과 같은 판)에서 꺼내 실행 파일 안에 넣는다.
+       실행할 때 tools/libusb/ 에 풀어 불러온다. libusb 는 LGPL-2.1 (THIRD-PARTY-NOTICES.txt). -->
+  <PropertyGroup>
+    <LibUsbRid>$(RuntimeIdentifier)</LibUsbRid>
+    <LibUsbRid Condition="'$(LibUsbRid)' == ''">$(NETCoreSdkRuntimeIdentifier)</LibUsbRid>
+    <LibUsbBase>https://files.pythonhosted.org/packages</LibUsbBase>
+    <LibUsbUrl Condition="'$(LibUsbRid)' == 'win-x64'">$(LibUsbBase)/da/68/08ff45393bf018d40c6a3483830c47a0fcc72b942f51f5b10ec41a214c00/libusb_package-1.0.30.1-py3-none-win_amd64.whl</LibUsbUrl>
+    <LibUsbSha Condition="'$(LibUsbRid)' == 'win-x64'">57ED575796016854A85FB6E58A6735E26B166C46A98A6BD2D636CAAE98638A68</LibUsbSha>
+    <LibUsbName Condition="'$(LibUsbRid)' == 'win-x64'">libusb-1.0.dll</LibUsbName>
+    <LibUsbUrl Condition="'$(LibUsbRid)' == 'osx-arm64'">$(LibUsbBase)/52/39/9da61be368c2d4b72a281e134783500282f723bb706adfe8b608976c5b6c/libusb_package-1.0.30.1-py3-none-macosx_11_0_arm64.whl</LibUsbUrl>
+    <LibUsbSha Condition="'$(LibUsbRid)' == 'osx-arm64'">46C7CA9931C46CD63FF89CE17C947653C3C5DEC46A441C6BC103F1FDA86D52DF</LibUsbSha>
+    <LibUsbName Condition="'$(LibUsbRid)' == 'osx-arm64'">libusb-1.0.dylib</LibUsbName>
+    <LibUsbUrl Condition="'$(LibUsbRid)' == 'osx-x64'">$(LibUsbBase)/fa/96/9a8ee916d1503b4137a5684faacf02c3452c8c3d66959ebceb85ea54ad0b/libusb_package-1.0.30.1-py3-none-macosx_10_9_x86_64.whl</LibUsbUrl>
+    <LibUsbSha Condition="'$(LibUsbRid)' == 'osx-x64'">7EE86D9E1092F22239BE28AE45E12CD47D65F4FA19F71E83F1F1036B97295CDC</LibUsbSha>
+    <LibUsbName Condition="'$(LibUsbRid)' == 'osx-x64'">libusb-1.0.dylib</LibUsbName>
+    <LibUsbDir>$(MSBuildThisFileDirectory)obj/libusb/$(LibUsbRid)/</LibUsbDir>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(LibUsbUrl)' != ''">
+    <EmbeddedResource Include="$(LibUsbDir)libusb_package/$(LibUsbName)" LogicalName="$(LibUsbName)" />
+  </ItemGroup>
+
+  <Target Name="FetchLibUsb" BeforeTargets="PrepareForBuild" Condition="'$(LibUsbUrl)' != '' And !Exists('$(LibUsbDir)libusb_package/$(LibUsbName)')">
+    <DownloadFile SourceUrl="$(LibUsbUrl)" DestinationFolder="$(LibUsbDir)" DestinationFileName="libusb.whl" />
+    <VerifyFileHash File="$(LibUsbDir)libusb.whl" Hash="$(LibUsbSha)" Algorithm="SHA256" />
+    <Unzip SourceFiles="$(LibUsbDir)libusb.whl" DestinationFolder="$(LibUsbDir)" Include="libusb_package/$(LibUsbName)" />
+  </Target>
+</Project>

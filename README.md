@@ -33,7 +33,7 @@
 | 모델 | 순정 펌웨어 | 설치하는 OS | 실기 확인 |
 |---|---|---|---|
 | PLF00WH (프론트 1세대) | 빌드 799 | LineageOS 18.1 | 확인 전 |
-| PLF02WH (프론트 1.5세대) | 빌드 799 | LineageOS 18.1 | 설치, 덱 앱, Mac·Windows 연결 |
+| PLF02WH (프론트 1.5세대) | 빌드 799 | LineageOS 18.1 | 설치(Mac·Windows 에서), 덱 앱, Mac·Windows 연결 |
 | PLF20WH (프론트 2세대) | ABL 2025-05-09 | LineageOS 23.2, Google Play 포함 | 설치, 첫 부팅 |
 
 토스 터미널(PLT01WH) 등 그 밖의 기기는 지원하지 않습니다. 자세한 범위는 [확인한 범위](docs/tested.md)에 있습니다.
@@ -42,16 +42,15 @@
 
 ![설치 세 단계](docs/images/install-steps.svg)
 
-처음이면 PC 준비(Python·Docker·USB 드라이버)와 기기 연결(패드 쇼트 또는 버튼)부터 [설치 안내](docs/install.md)를 따라 합니다. 명령은 Windows PowerShell 기준이고, Mac 은 `python` 을 `python3` 으로 입력합니다.
+처음이면 PC 준비(설치 도구·USB 드라이버)와 기기 연결(패드 쇼트 또는 버튼)부터 [설치 안내](docs/install.md)를 따라 합니다. 설치 도구는 [Releases](https://github.com/BeomyoonHeo/toss-front-stream-deck/releases) 의 실행 파일 하나(`tf.exe`, Mac 은 `tf`)이고 Python 은 필요 없습니다. Windows 의 USB 드라이버도 `setup` 이 설치합니다. 명령은 Windows PowerShell 기준이고, Mac 은 `.\tf.exe` 를 `./tf` 로 입력합니다.
 
 ```powershell
-git clone https://github.com/BeomyoonHeo/toss-front-stream-deck.git C:\tfdeck
-cd C:\tfdeck\builder
-python tf.py setup               # 1·1.5세대 백업만 할 때는 setup gen1
-python tf.py check               # 기기를 MaskROM(1·1.5세대)이나 EDL(2세대)로 연결했는지 봅니다
-python tf.py gen1 backup         # 2세대는 gen1 대신 gen2
-python tf.py gen1 build
-python tf.py gen1 install
+cd C:\tfdeck                     # tf.exe 를 받아 둔 폴더
+.\tf.exe setup                   # 1·1.5세대 백업만 할 때는 setup gen1
+.\tf.exe check                   # 기기를 MaskROM(1·1.5세대)이나 EDL(2세대)로 연결했는지 봅니다
+.\tf.exe gen1 backup             # 2세대는 gen1 대신 gen2
+.\tf.exe gen1 build
+.\tf.exe gen1 install
 ```
 
 OS 를 설치한 덱에 USB 디버깅을 켜고 PC 에 연결한 뒤, 아래 한 줄로 PC 프로그램과 덱 앱을 함께 설치합니다. Python 은 필요 없습니다. 자세한 것은 [한 줄 설치](docs/pc.md#one-line)에 있습니다.

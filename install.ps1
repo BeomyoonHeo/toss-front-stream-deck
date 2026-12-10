@@ -3,7 +3,7 @@
 #
 #   irm https://raw.githubusercontent.com/BeomyoonHeo/toss-front-stream-deck/main/install.ps1 | iex
 #
-# 덱에는 LineageOS 가 설치돼 있어야 한다(OS 설치는 builder/tf.py). adb 가 없으면 Google 의 platform-tools 를 받는다.
+# 덱에는 LineageOS 가 설치돼 있어야 한다(OS 설치는 설치 도구 tf, builder/native/Tf). adb 가 없으면 Google 의 platform-tools 를 받는다.
 # 시험할 때는 $env:TFDECK_RELEASES 에 releases API 대신 읽을 주소를 준다.
 # iex 로 돌므로 exit 를 쓰지 않는다(PowerShell 창이 닫힌다). 멈출 때는 throw 하고 아래 catch 가 알린다.
 # irm 이 UTF-8 로 읽으므로 BOM 없이 둔다.

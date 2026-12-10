@@ -6,7 +6,7 @@
 
 | 폴더 | 내용 |
 |---|---|
-| `builder/` | 백업·설치 이미지 만들기·설치·되돌리기 도구 (`tf.py`) |
+| `builder/` | 백업·설치 이미지 만들기·설치·되돌리기 도구. 소스는 `native/Tf`(C# .NET 9, 실행 파일 `tf.exe`·`tf`), 시험은 `native/Tf.Tests` 입니다. 그전 Python 판(`tf.py` 등)은 새 도구의 실기 확인이 끝나면 지웁니다 |
 | `kiosk/` | 기기에서 도는 덱 앱 (Android, Kotlin) |
 | `macos/` | Mac 프로그램 (Swift): 설정 앱 `TFDeck`, 백그라운드 프로그램 `TFDeckAgent`, 묶기 스크립트 `scripts/bundle.sh` |
 | `windows/` | Windows 프로그램 (C# .NET 9, WPF): 설정 앱 `TFDeck`, 백그라운드 프로그램 `TFDeckAgent`, 설치 파일 `src/Setup`, 개발용 설치 스크립트 `scripts/install.ps1`. 층 나눔은 `macos/` 와 같습니다 |
@@ -23,7 +23,7 @@
 | 덱 앱 | `kiosk/VERSION` | APK 의 versionName. versionCode 는 버전에서 계산합니다(4.1.2 → 40102) |
 | Mac 프로그램 | `macos/VERSION` | `scripts/bundle.sh` 가 앱 Info.plist 에 넣습니다. 백그라운드 프로그램은 앱의 버전을 씁니다 |
 | Windows 프로그램 | `windows/VERSION` | `Directory.Build.props` 가 모든 프로젝트와 설치 파일에 넣습니다. Windows 설정 → 앱 목록에도 나옵니다 |
-| 설치 도구 | `builder/VERSION` | `python tf.py --version` |
+| 설치 도구 | `builder/VERSION` | `native/Tf/Tf.csproj` 가 실행 파일에 넣습니다. `.\tf.exe --version` 으로 봅니다 |
 
 - `주.부.수` 로 적습니다. 덱 앱·Mac·Windows 의 **앞자리는 통신 규격 번호(`protocol`)와 같습니다.** 규격 번호를 올리면 셋의 앞자리를 함께 올리고 뒤 두 자리는 0 으로 둡니다. 플랫폼마다 시험이 이것을 확인합니다.
 - 규격은 그대로이고 기능을 더하면 가운데 자리를, 고치기만 하면 끝자리를 그 플랫폼만 올립니다. 설치 도구는 규격과 상관없이 따로 셉니다.
@@ -35,12 +35,13 @@
 ```bash
 SIGN_IDENTITY=<40자리 값> scripts/release.sh deck mac windows             # dist/release/ 에 TFDeck.apk·TFDeck.dmg·TFDeckSetup.exe 를 만듭니다
 SIGN_IDENTITY=<40자리 값> scripts/release.sh deck mac windows --publish   # 만든 뒤 태그를 붙여 GitHub Releases 에 올립니다
+scripts/release.sh builder                                                # 설치 도구 tf.exe·tf-mac-arm64·tf-mac-x64·THIRD-PARTY-NOTICES.txt 를 만듭니다
 ```
 
-- Mac 에서 실행합니다. 덱 앱은 서명 키 폴더와 Android SDK, Mac 프로그램은 [PC 프로그램 빌드](#build-pc) 의 준비물, Windows 프로그램은 .NET 9 SDK 가 있어야 합니다. 올리려면 GitHub CLI 에 로그인합니다(`brew install gh`, `gh auth login`).
+- Mac 에서 실행합니다. 덱 앱은 서명 키 폴더와 Android SDK, Mac 프로그램은 [PC 프로그램 빌드](#build-pc) 의 준비물, Windows 프로그램과 설치 도구는 .NET 9 SDK 가 있어야 합니다. 설치 도구에는 덱 앱이 들어가지 않아 서명 키 없이 만들 수 있습니다. 올리려면 GitHub CLI 에 로그인합니다(`brew install gh`, `gh auth login`).
 - 올릴 대상만 적습니다. 대상마다 `VERSION` 을 먼저 올리고 커밋합니다. 같은 버전의 태그가 있으면 멈춥니다.
 - 커밋하지 않은 변경은 들어가지 않습니다. 지금 커밋을 임시 폴더에 꺼내 빌드합니다. 올릴 때는 그 커밋이 GitHub 의 `main` 에 있어야 합니다.
-- 대상마다 Release 가 하나씩 생깁니다(제목 `덱 앱 4.0.0`, `Mac 4.0.0`, `Windows 4.0.0`). `python tf.py kiosk` 는 `deck-v` 태그의 가장 최근 Release 에서 APK 를 받습니다. 한 줄 설치(`install.sh`·`install.ps1`)도 같은 태그 앞머리와 파일 이름(`TFDeck.apk`·`TFDeck.dmg`·`TFDeckSetup.exe`)으로 찾으므로, 바꾸면 두 스크립트도 고칩니다.
+- 대상마다 Release 가 하나씩 생깁니다(제목 `덱 앱 4.0.0`, `Mac 4.0.0`, `Windows 4.0.0`, `설치 도구 1.0.0`). [설치 안내](install.md#host-setup)는 제목 `설치 도구` 와 파일 이름(`tf.exe`·`tf-mac-arm64`·`tf-mac-x64`)으로 찾게 안내하므로, 바꾸면 그 문서도 고칩니다. `tf kiosk` 는 `deck-v` 태그의 가장 최근 Release 에서 APK 를 받습니다. 한 줄 설치(`install.sh`·`install.ps1`)도 같은 태그 앞머리와 파일 이름(`TFDeck.apk`·`TFDeck.dmg`·`TFDeckSetup.exe`)으로 찾으므로, 바꾸면 두 스크립트도 고칩니다.
 - `mac`·`windows` 만 적어도 덱 앱을 먼저 빌드해 Mac·Windows 설치 파일에 넣습니다. 설정 앱의 [덱 앱 업데이트](pc.md#deck-update)가 이것을 덱에 보내므로, 덱 앱도 같이 올릴 때는 `deck` 과 PC 프로그램을 같은 커밋에서 함께 냅니다.
 - 덱 앱 글꼴은 모두 SIL Open Font License 1.1 입니다. 저작권 줄과 라이선스 전문을 `kiosk/app/src/main/assets/FONT-LICENSES.txt` 에 두고, 덱 앱·Mac·Windows 프로그램에 함께 넣습니다. 글꼴을 더하면 이 파일에도 적습니다. 빠뜨리면 덱 앱 시험이 실패합니다.
 
@@ -91,14 +92,27 @@ dotnet publish windows\src\Setup -c Release      # dist\TFDeckSetup.exe 를 만�
 
 개발 중에는 설치 파일 없이 바로 빌드해 설치할 수도 있습니다. **관리자 권한이 아닌** PowerShell 에서 `powershell -ExecutionPolicy Bypass -File windows\scripts\install.ps1` 을 실행합니다.
 
+<a id="build-tool"></a>
+
+## 설치 도구 빌드
+
+```bash
+cd builder
+dotnet publish native/Tf -r osx-arm64 -o .     # builder/tf 를 만듭니다. Intel Mac 은 osx-x64, Windows 는 win-x64(tf.exe)
+```
+
+- .NET 9 SDK 가 필요합니다. 결과는 .NET 런타임과 libusb 가 들어 있는 실행 파일 하나입니다(약 18 MB). 다른 운영체제용도 같은 PC 에서 만들 수 있습니다.
+- 데이터 폴더는 실행 파일이 있는 폴더입니다. `builder` 에 내보내면 저장소의 `builder/backups`·`builder/gen2/backups` 등을 그대로 쓰고, 덱 앱은 `kiosk` 에서 직접 만든 APK(release, debug 순)를 먼저 찾습니다. Mac 은 파일 이름의 대소문자를 가리지 않아 `Tf` 폴더와 `tf` 파일이 한 폴더에 있을 수 없으므로, 소스는 `native` 아래에 둡니다.
+- libusb 는 빌드할 때 PyPI 의 `libusb-package` 1.0.30.1 에서 받아 해시를 확인하고 실행 파일에 넣습니다. 실행 파일 옆에 `libusb-1.0.dll`(Windows)·`libusb-1.0.dylib`(Mac)를 두면 그것을 씁니다. 라이선스는 `native/Tf/THIRD-PARTY-NOTICES.txt` 에 적고 배포본에 함께 올립니다.
+- `build` 는 다른 프로그램 없이 이미지를 직접 만듭니다. GSI 압축(.xz, .7z)은 SharpCompress(MIT)로 풀고, sparse·ext4·super·boot·vbmeta 는 `native/Tf` 의 `Sparse.cs`·`Ext4.cs`·`Lp.cs`·`BootImage.cs`·`Avb.cs` 가 읽고 씁니다.
+
 ## 시험
 
 ```powershell
-cd C:\tfdeck\builder
-.\tools\venv\Scripts\python.exe -m unittest discover -s tests     # Mac: tools/venv/bin/python
+dotnet test builder\native\Tf.Tests     # Mac: dotnet test builder/native/Tf.Tests
 ```
 
-- `builder` 시험은 가짜 기기로 백업·설치·되돌리기 흐름을 확인합니다. 실제 기기는 필요 없고, `python tf.py setup` 을 먼저 실행해 둡니다. vendor 검사 시험은 Docker 가 있어야 돕니다.
+- 설치 도구 시험은 가짜 기기로 1·1.5세대 MaskROM, 2세대 Sahara·Firehose, 덱 앱 설치(adb)의 백업·설치·되돌리기 흐름을 확인합니다. 실제 기기는 필요 없습니다. Rockchip 로더와 EDL 프로그램은 `builder/tools`·`builder/gen2/cache` 에 받아 둔 것을 쓰므로 `builder` 에서 `tf setup` 을 먼저 실행해 둡니다. 없으면 그 시험은 건너뜁니다. 이미지 형식 시험 일부는 결과를 예전 도구(lpmake, avbtool, mke2fs·e2fsck·debugfs)와 맞춰 봅니다. 예전 도구는 Docker 컨테이너에서 돌리므로 Docker 가 없으면 그 시험만 건너뜁니다. 설치 도구는 Docker 를 쓰지 않습니다.
 - 덱 앱은 Android Studio 에서 `kiosk` 의 테스트를 실행합니다.
 - Mac 프로그램은 `cd macos; swift test` 로 시험합니다.
 - 한 줄 설치는 `TFDECK_RELEASES` 에 releases API 대신 읽을 주소(가짜 목록, Mac 은 `file://` 도 됨)를 주면 그 목록으로 설치합니다.

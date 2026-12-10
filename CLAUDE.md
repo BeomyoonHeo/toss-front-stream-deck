@@ -10,12 +10,12 @@
 
 | 바꾼 것 | 고칠 곳 |
 |---|---|
-| `builder/tf.py` 의 명령·옵션·폴더 기본값 | `docs/install.md` 1 설치 순서, 5·6 세대별 설치. README 설치 명령 |
+| 설치 도구(`builder/native/Tf/Program.cs`)의 명령·옵션·폴더 기본값 | `docs/install.md` 1 설치 순서, 5·6 세대별 설치. README 설치 명령 |
 | 도구가 내는 오류 문구 | `docs/troubleshooting.md` 표 |
-| `tf.py setup` 이 받는 것, `common.py`(의존성·Docker·adb·Python 버전) | `docs/install.md` 3 PC 준비 |
-| 기기 진입·연결(`gen1.connect`, `common.wait_steady`, Zadig 안내) | `docs/install.md` 3-5 USB 드라이버 설치, 4 기기 연결 |
-| `gen1.py` 의 조립 스크립트, `gen2/build.py` 가 바꾸는 파티션·이미지·GSI | `docs/install.md` 2 설치 OS·변경 영역 |
-| 백업 범위(`gen1.backup`, `gen2/backup.py`) | `docs/install.md` 2 백업 범위 |
+| `tf setup` 이 받는 것, `Common.cs`(adb·libusb), 설치 도구 배포 파일 이름(`scripts/release.sh`) | `docs/install.md` 3 PC 준비 |
+| 기기 진입·연결(`Gen1.Connect`, `Common.WaitSteady`), Windows USB 드라이버 설치(`WinUsbDriver.cs`) | `docs/install.md` 3-3 USB 드라이버 설치, 4 기기 연결 |
+| `Gen1.Assemble`(1·1.5세대 조립), `Gen2Build.cs` 가 바꾸는 파티션·이미지·GSI | `docs/install.md` 2 설치 OS·변경 영역 |
+| 백업 범위(`Gen1.Backup`, `Gen2Backup.Backup`) | `docs/install.md` 2 백업 범위 |
 | 실기에서 새로 확인한 것, 새 기종·펌웨어 | `docs/tested.md`. README 지원 기종 표 |
 | `kiosk/` 의 설치 절차·화면 고정 동작 | `docs/install.md` 7 덱 앱 설치 |
 | `kiosk/` 의 덱 메뉴·위젯·편집·대기 화면 등 덱에서 쓰는 법 | `docs/deck.md` |
@@ -29,9 +29,9 @@
 쓰는 방법:
 
 - 실기에서 확인한 것만 "확인"으로 적는다. 가짜 기기 시험이나 추정은 그렇다고 밝힌다. 확인 범위는 `docs/tested.md` 에 모아 적고, 사용법 문서에는 적지 않는다.
-- 도구 출력이 문서 제목을 가리키는 곳이 있다(`grep -rn 'docs/' builder/*.py`). 제목을 바꾸면 그 문구도 같이 바꾼다. `scripts/release.sh` 의 배포 글은 문서 주소(`docs/install.md#kiosk`, `docs/pc.md#install`)를 가리킨다.
+- 도구 출력이 문서 제목을 가리키는 곳이 있다(`grep -rn 'docs/' builder/native/Tf`). 제목을 바꾸면 그 문구도 같이 바꾼다. `scripts/release.sh` 의 배포 글은 문서 주소(`docs/install.md#kiosk`, `docs/install.md#host-setup`, `docs/pc.md#install`)를 가리킨다.
 - 목차와 절 사이, 문서 사이 링크는 `<a id="..."></a>` 앵커로 건다. 절을 더하면 목차에도 넣는다.
-- 명령은 Windows PowerShell 기준(`python tf.py ...`, `C:\tfdeck`)으로 쓰고 Mac 은 따로 적는다. 문체는 합니다체, 단계는 짧게.
+- 명령은 Windows PowerShell 기준(`.\tf.exe ...`, `C:\tfdeck`)으로 쓰고 Mac 은 따로 적는다. 문체는 합니다체, 단계는 짧게.
 - 기기 시리얼, 백업 내용, 개인 경로는 적지 않는다. 화면 그림에는 사용자 이름·덱 주소·기기 ID 가 보이지 않게 한다.
 - 내부 리팩터링이나 시험만 바꾼 경우처럼 문서에 드러나지 않는 변경이면 고치지 않아도 된다.
 

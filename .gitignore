@@ -9,13 +9,17 @@ builder/gen2/out/
 builder/gen2/work/
 log/
 
-# 내려받은 펌웨어·이미지와 도구 (python tf.py setup·build 가 다시 받는다)
+# 내려받은 펌웨어·이미지와 도구 (tf setup·build 가 다시 받는다)
 builder/cache/
 builder/tools/
 builder/gen2/cache/
 builder/gen2/tools/
 
 # 빌드 산출물·로컬 설정
+builder/tf
+builder/tf.exe
+builder/native/*/bin/
+builder/native/*/obj/
 kiosk/.gradle/
 kiosk/.kotlin/
 kiosk/build/
