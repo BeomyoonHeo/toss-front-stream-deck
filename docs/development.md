@@ -6,7 +6,7 @@
 
 | 폴더 | 내용 |
 |---|---|
-| `builder/` | 백업·설치 이미지 만들기·설치·되돌리기 도구. 소스는 `native/Tf`(C# .NET 9, 실행 파일 `tf.exe`·`tf`), 시험은 `native/Tf.Tests` 입니다. 그전 Python 판(`tf.py` 등)은 새 도구의 실기 확인이 끝나면 지웁니다 |
+| `builder/` | 백업·설치 이미지 만들기·설치·되돌리기 도구. 소스는 `native/Tf`(C# .NET 9, 실행 파일 `tf.exe`·`tf`), 시험은 `native/Tf.Tests` 입니다 |
 | `kiosk/` | 기기에서 도는 덱 앱 (Android, Kotlin) |
 | `macos/` | Mac 프로그램 (Swift): 설정 앱 `TFDeck`, 백그라운드 프로그램 `TFDeckAgent`, 묶기 스크립트 `scripts/bundle.sh` |
 | `windows/` | Windows 프로그램 (C# .NET 9, WPF): 설정 앱 `TFDeck`, 백그라운드 프로그램 `TFDeckAgent`, 설치 파일 `src/Setup`, 개발용 설치 스크립트 `scripts/install.ps1`. 층 나눔은 `macos/` 와 같습니다 |

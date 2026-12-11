@@ -8,8 +8,8 @@ fi
 cd "${CLAUDE_PROJECT_DIR:-.}" 2>/dev/null || exit 0
 git rev-parse --is-inside-work-tree >/dev/null 2>&1 || exit 0
 
-# 기능 코드: 설치 도구, 기기에 들어가는 패치, 덱 앱, Mac 프로그램. 시험 코드는 뺀다.
-paths=('builder/*.py' builder/patches kiosk/app/src/main macos/Sources macos/Package.swift ':(exclude)builder/tests')
+# 기능 코드: 설치 도구, 기기에 들어가는 패치, 덱 앱, Mac 프로그램. 시험 코드(builder/native/Tf.Tests)는 넣지 않는다.
+paths=(builder/native/Tf builder/patches kiosk/app/src/main macos/Sources macos/Package.swift)
 changed=$(git status --porcelain -- "${paths[@]}")
 [ -n "$changed" ] || exit 0
 [ -z "$(git status --porcelain -- README.md 'docs/*.md')" ] || exit 0
