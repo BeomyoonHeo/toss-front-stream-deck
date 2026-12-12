@@ -4,15 +4,20 @@ using TFDeck.Deck;
 
 namespace TFDeck.Store;
 
+/// <summary>페어링과 함께 기억하는 마지막 인증 주소. 직접 입력한 연결 설정과는 별개다.</summary>
+public sealed record SavedEndpoint(string Ip, int Port);
+
 /// <summary>페어링된 덱. 키는 이 파일에만 있다.</summary>
 /// <param name="PairedAt">페어링한 때. 이 값을 넣기 전에 페어링했으면 null</param>
-public sealed record PairedDeck(string DeviceId, string Name, byte[] Key, DateTimeOffset? PairedAt = null)
+public sealed record PairedDeck(string DeviceId, string Name, byte[] Key, DateTimeOffset? PairedAt = null,
+    SavedEndpoint? LastEndpoint = null)
 {
     /// <summary>키는 바이트로 비교한다</summary>
     public bool Equals(PairedDeck? other) =>
-        other is not null && DeviceId == other.DeviceId && Name == other.Name && Key.AsSpan().SequenceEqual(other.Key) && PairedAt == other.PairedAt;
+        other is not null && DeviceId == other.DeviceId && Name == other.Name && Key.AsSpan().SequenceEqual(other.Key)
+        && PairedAt == other.PairedAt && LastEndpoint == other.LastEndpoint;
 
-    public override int GetHashCode() => HashCode.Combine(DeviceId, Name, Key.Length, PairedAt);
+    public override int GetHashCode() => HashCode.Combine(DeviceId, Name, Key.Length, PairedAt, LastEndpoint);
 }
 
 /// <summary>

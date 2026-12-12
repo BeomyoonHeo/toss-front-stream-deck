@@ -11,6 +11,7 @@
     <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="..\src\TFDeckAgent\Reconnect.cs" Link="Reconnect.cs" />
     <ProjectReference Include="..\src\Deck\Deck.csproj" />
     <ProjectReference Include="..\src\Transport\Transport.csproj" />
     <ProjectReference Include="..\src\Session\Session.csproj" />

@@ -253,7 +253,7 @@ internal sealed class ConnectionPane : SettingsPage
 
     public ConnectionPane() : base("연결")
     {
-        automatic = Option("자동으로 찾기", "같은 Wi-Fi에서 덱을 찾아요. 덱 주소가 바뀌어도 따라가요. 대부분 이걸로 충분해요.", false);
+        automatic = Option("자동으로 찾기", "같은 Wi-Fi에서 덱을 찾는 동안 마지막으로 연결한 주소도 시도해요. 주소가 바뀌면 새 주소를 기억해요.", false);
         manualChoice = Option("주소 직접 입력", "공유기가 기기 찾기를 막아 덱이 목록에 안 보일 때 써요.", true);
         check = Ui.Button("확인", Check).With(b => b.MinWidth = 72);
         address.Box.TextChanged += (_, _) => check.IsEnabled = address.Text.Trim(' ', '\t').Length > 0 && !probing;

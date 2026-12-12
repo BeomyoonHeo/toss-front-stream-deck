@@ -173,6 +173,7 @@ internal sealed class Agent
                 }
                 foreach (var endpoint in targets)
                 {
+                    if (pairing != paired || pairTask is not null || !Endpoints(paired).Contains(endpoint)) break;
                     try
                     {
                         await Connect(endpoint, paired);
@@ -388,6 +389,7 @@ internal sealed class Agent
             var greeting = await session.GreetAsync(cancel);
             var key = await session.PairAsync(greeting, (code, asking) => OnAgent(() => Ask(code, asking)), cancel);
             var paired = new PairedDeck(greeting.Device.DeviceId, deck.Name, key, DateTimeOffset.Now);
+            if (fixedDeck is null) paired = Reconnect.Authenticated(paired, link.RemoteAddress, link.Endpoint.Port);
             store.Save(paired);
             pairing = paired;
             pairingStep = null;
@@ -611,9 +613,8 @@ internal sealed class Agent
 
     private List<DeckEndpoint> Endpoints(PairedDeck paired)
     {
-        if (fixedDeck is not null) return [fixedDeck];
-        if (settings.Address is { } address && Endpoint(address) is { } typed) return [typed];
-        return found.Where(d => d.Id == paired.DeviceId).Select(d => d.Endpoint).ToList();
+        var direct = fixedDeck ?? (settings.Address is { } address ? Endpoint(address) : null);
+        return Reconnect.Targets(paired, found, direct);
     }
 
     private async Task Connect(DeckEndpoint endpoint, PairedDeck paired)
@@ -638,7 +639,25 @@ internal sealed class Agent
                 Note(LinkEventKind.Searching, "연결하지 못함", LinkText.Reason(e));
                 throw;
             }
-            await Run(session, greeting, forceLayout: false, paired.Name);
+            // 인증을 기다리는 동안 연결을 해제하거나 다른 덱을 골랐으면 이전 페어링을 되살리지 않는다.
+            if (pairing is not { } current || current.DeviceId != paired.DeviceId || pairTask is not null) return;
+            if (fixedDeck is null)
+            {
+                var updated = Reconnect.Authenticated(current, link.RemoteAddress, endpoint.Port);
+                if (updated.LastEndpoint != current.LastEndpoint)
+                {
+                    try
+                    {
+                        store.Save(updated);
+                        pairing = updated;
+                    }
+                    catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                    {
+                        Log.Write($"마지막 덱 주소를 저장하지 못함: {e.Message}");
+                    }
+                }
+            }
+            await Run(session, greeting, forceLayout: false, current.Name);
         }
         finally
         {
@@ -653,12 +672,14 @@ internal sealed class Agent
         outbound = channel.Writer;
         connectedDeck = name;
         var address = connection?.RemoteAddress ?? "주소 모름";
-        var manual = connection?.Endpoint.Discovered != true;
+        var discovered = connection?.Endpoint.Discovered == true;
+        var manual = !discovered && (forceLayout || fixedDeck is not null || settings.Address is not null);
         info = new ConnectionInfo(address, manual, DateTimeOffset.Now, greeting.Device.ProtocolVersion,
             greeting.Device.Screen.WidthPx, greeting.Device.Screen.HeightPx, AppVersion: greeting.Device.AppVersion);
         dropAlert?.Cancel();
         Alerts.ClearDropped();
-        Note(LinkEventKind.Connected, "연결됨", $"{address} · {(manual ? "입력한 주소" : "자동으로 찾음")}");
+        var source = manual ? "입력한 주소" : discovered ? "자동으로 찾음" : "마지막 연결 주소";
+        Note(LinkEventKind.Connected, "연결됨", $"{address} · {source}");
         var installed = deckUpdate?.Step is DeckUpdateStep.Installing;
         deckUpdate = deckApp?.NewerThan(greeting.Device) is { } newer ? new DeckUpdate(newer.Version, new DeckUpdateStep.Ready(), greeting.OtherProtocol) : null;
         if (installed && deckUpdate is null) Note(LinkEventKind.Note, "덱 앱을 업데이트함", greeting.Device.AppVersion ?? "");
